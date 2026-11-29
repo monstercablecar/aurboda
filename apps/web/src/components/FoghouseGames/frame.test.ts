@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 
 const messages = vi.fn()
-async function launch(embedded = true, game = 'reaction') {
+async function launch(embedded = true, game = 'reaction', mode = 'keyboard') {
   vi.resetModules()
   vi.useFakeTimers({
     toFake: [
@@ -16,7 +16,7 @@ async function launch(embedded = true, game = 'reaction') {
     ],
   })
   document.body.innerHTML = '<div id="clock"></div><main id="experiment"></main>'
-  window.history.replaceState({}, '', `#game=${game}&mode=keyboard&token=test-run`)
+  window.history.replaceState({}, '', `#game=${game}&mode=${mode}&token=test-run`)
   vi.spyOn(window, 'focus').mockImplementation(() => {})
   if (embedded) vi.stubGlobal('parent', { postMessage: messages })
   await import('./frame')
@@ -55,6 +55,47 @@ test('standalone frame navigation never starts a test', async () => {
   await vi.advanceTimersByTimeAsync(200_000)
   expect(document.body.textContent).toContain('Start this test from Home.')
   expect(messages).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['keyboard', 'wait'],
+  ['pointer', 'wait'],
+  ['pointer', 'outside GO'],
+  ['keyboard', 'too fast'],
+])('%s %s miss fails visibly and restarts the entire test', async (mode, phase) => {
+  vi.spyOn(Math, 'random').mockReturnValue(0.5)
+  await launch(true, 'reaction', mode)
+  await vi.advanceTimersByTimeAsync(3000)
+  const pressSpace = () => {
+    for (const type of ['keydown', 'keyup']) {
+      document
+        .querySelector('#experiment')!
+        .dispatchEvent(new KeyboardEvent(type, { key: ' ', code: 'Space', bubbles: true }))
+    }
+  }
+  if (mode === 'pointer') document.querySelector<HTMLButtonElement>('button.go')!.click()
+  else pressSpace()
+  await vi.advanceTimersByTimeAsync(phase === 'wait' ? 500 : 2550)
+  if (mode === 'pointer') {
+    document.querySelector('#experiment')!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  } else {
+    pressSpace()
+  }
+  await vi.advanceTimersByTimeAsync(1)
+  expect(document.body.textContent).toContain('FAIL · Restarting test')
+  expect(messages).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(document.body.textContent).toContain('WAIT')
+  expect(document.querySelector('#clock')!.textContent).toBe('180 seconds remaining')
+  await vi.advanceTimersByTimeAsync(179_000)
+  expect(messages).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1100)
+  const completion = messages.mock.calls.find(([message]) => message.type === 'complete')?.[0]
+  expect(completion).toBeDefined()
+  expect(completion.result.protocol).toBe('foghouse-reaction-3min-v2')
+  expect(completion.result.metrics.valid).toBe(0)
+  expect(completion.result.metrics).not.toHaveProperty('median')
+  expect(completion.result.trials[0].start_ms).toBeLessThan(10)
 })
 
 test('actual timeline interruption discards the entire run', async () => {

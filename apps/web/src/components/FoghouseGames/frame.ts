@@ -139,9 +139,10 @@ async function memory() {
 
 async function reaction() {
   const trials: ReactionTrial[] = []
-  const origin = performance.now()
+  let origin = performance.now()
   const remaining = () => Math.max(0, reactionDuration - (performance.now() - origin))
   let current: ReactionTrial
+  let failed = false
   let windowMs = 2000
   let detach = () => {}
   let clock = 0
@@ -174,6 +175,7 @@ async function reaction() {
             stimulus: '<div class="reactor waiting"><span>WAIT</span></div>',
             trial_duration: 1,
             on_start: (trial: { trial_duration: number }) => {
+              failed = false
               current = {
                 start_ms: round(performance.now() - origin),
                 foreperiod_ms: foreperiod(),
@@ -193,15 +195,8 @@ async function reaction() {
                   return
                 }
                 event.preventDefault()
-                current.anticipations_ms.push(round(performance.now() - origin))
-                if (
-                  trials.reduce(
-                    (sum, trial) => sum + trial.anticipations_ms.length,
-                    current.anticipations_ms.length,
-                  ) >= 10000
-                ) {
-                  cancel()
-                }
+                failed = true
+                jsPsych.finishTrial()
               }
               const eventName = mode === 'keyboard' ? 'keydown' : 'pointerdown'
               document.addEventListener(eventName, early)
@@ -219,17 +214,48 @@ async function reaction() {
                   current.stimulus_ms = round(performance.now() - origin)
                   trial.trial_duration = windowMs
                 },
+                on_load: () => {
+                  if (mode !== 'pointer') return
+                  const miss = (event: Event) => {
+                    if (event.target instanceof Element && event.target.closest('button.reactor.go')) return
+                    event.preventDefault()
+                    failed = true
+                    jsPsych.finishTrial()
+                  }
+                  document.addEventListener('pointerdown', miss)
+                  detach = () => document.removeEventListener('pointerdown', miss)
+                },
                 on_finish: (data: { rt: number | null }) => {
+                  detach()
+                  if (failed) return
                   current.rt_ms = data.rt
                   current.outcome = reactionOutcome(data.rt, performance.now() - origin, windowMs)
+                  failed = current.outcome === 'anticipation'
                 },
               },
             ],
-            conditional_function: () => remaining() > 0,
+            conditional_function: () => !failed && remaining() > 0,
+          },
+          {
+            timeline: [
+              {
+                type: HtmlKeyboardResponse,
+                choices: 'NO_KEYS',
+                stimulus: '<div class="round-feedback"><span>FAIL · Restarting test</span></div>',
+                trial_duration: 1000,
+              },
+            ],
+            conditional_function: () => failed,
           },
         ],
         loop_function: () => {
-          trials.push(current)
+          if (failed) {
+            trials.length = 0
+            origin = performance.now()
+            updateClock()
+          } else {
+            trials.push(current)
+          }
           return remaining() > 0 && !canceled
         },
       },
