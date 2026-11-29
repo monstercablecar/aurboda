@@ -199,8 +199,9 @@ async function reaction() {
                 jsPsych.finishTrial()
               }
               const eventName = mode === 'keyboard' ? 'keydown' : 'pointerdown'
-              document.addEventListener(eventName, early)
-              detach = () => document.removeEventListener(eventName, early)
+              // Observe input before jsPsych advances the timeline during the same bubbling event.
+              document.addEventListener(eventName, early, true)
+              detach = () => document.removeEventListener(eventName, early, true)
             },
             on_finish: () => detach(),
           },

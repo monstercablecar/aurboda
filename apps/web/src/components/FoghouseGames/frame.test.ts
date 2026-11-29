@@ -57,6 +57,32 @@ test('standalone frame navigation never starts a test', async () => {
   expect(messages).not.toHaveBeenCalled()
 })
 
+test.each(['keyboard', 'pointer'])('consecutive valid %s GO responses retain their scores', async (mode) => {
+  vi.spyOn(Math, 'random').mockReturnValue(0.5)
+  await launch(true, 'reaction', mode)
+  for (let round = 0; round < 2; round++) {
+    await vi.advanceTimersByTimeAsync(3000)
+    if (mode === 'pointer') {
+      const button = document.querySelector<HTMLButtonElement>('button.go')!
+      button.querySelector('span')!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      button.click()
+    } else {
+      for (const type of ['keydown', 'keyup']) {
+        document
+          .querySelector('#experiment')!
+          .dispatchEvent(new KeyboardEvent(type, { key: ' ', code: 'Space', bubbles: true }))
+      }
+    }
+    await vi.advanceTimersByTimeAsync(0)
+    expect(document.body.textContent).toContain('WAIT')
+    expect(document.body.textContent).not.toContain('FAIL')
+  }
+  await vi.advanceTimersByTimeAsync(174_100)
+  const completion = messages.mock.calls.find(([message]) => message.type === 'complete')?.[0]
+  expect(completion.result.metrics.valid).toBe(2)
+  expect(completion.result.metrics.median).toBe(500)
+})
+
 test.each([
   ['keyboard', 'wait'],
   ['pointer', 'wait'],
