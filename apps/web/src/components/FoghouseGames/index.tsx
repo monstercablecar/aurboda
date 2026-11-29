@@ -211,7 +211,7 @@ export function FoghouseGames() {
                 <p>
                   {game === 'memory'
                     ? 'Watch the blocks light up, then tap or click them in the same order. One practice round comes first. Two attempts per length; keep going if either is correct. The run ends after two misses at a length or after length nine.'
-                    : 'Wait for GO, then respond once as quickly as you can. Early responses count as anticipations. Each response window lasts up to two seconds. Keep this window focused for all three minutes.'}
+                    : 'Wait for GO, then respond once as quickly as you can. An early response or a click outside the GO ring fails the attempt and restarts the full three-minute test. Each response window lasts up to two seconds. Keep this window focused for all three minutes.'}
                 </p>
                 {game === 'reaction' ? (
                   <label>
