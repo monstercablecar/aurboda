@@ -2,6 +2,7 @@ import base64
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 import zipfile
 from unittest.mock import patch
@@ -12,6 +13,18 @@ import fork_android_release as release
 class ReleaseControls(unittest.TestCase):
     commit = 'a' * 40
     cfg = {'version_code': 1000001, 'certificate_sha256': 'b' * 64}
+
+    def test_missing_tag_accepts_real_github_string_status_only_when_allowed(self):
+        response = SimpleNamespace(returncode=1, stdout=json.dumps({'message': 'Not Found', 'status': '404'}))
+        with patch.object(release.subprocess, 'run', return_value=response):
+            self.assertIsNone(release.api('repos/example/git/ref/tags/new', missing=True))
+            with self.assertRaises(ValueError):
+                release.api('repos/example/git/ref/tags/new')
+        for status in ['403', '500']:
+            response.stdout = json.dumps({'status': status})
+            with patch.object(release.subprocess, 'run', return_value=response):
+                with self.assertRaises(ValueError):
+                    release.api('repos/example/git/ref/tags/new', missing=True)
 
     def test_only_exact_public_branch_head_and_clean_checkout(self):
         args = [release.REPOSITORY, 'refs/heads/' + release.BRANCH, self.commit, self.commit, True]

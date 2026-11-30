@@ -38,7 +38,7 @@ def api(path, method='GET', data=None, missing=False):
                             text=True, capture_output=True)
     value = json.loads(result.stdout or '{}')
     if result.returncode:
-        if missing and value.get('status') == 404:
+        if missing and str(value.get('status')) == '404':
             return None
         raise ValueError(f'GitHub API refused {method} {path}: HTTP {value.get("status", "unknown")}')
     return value
