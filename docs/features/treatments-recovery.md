@@ -1,6 +1,6 @@
 # Treatments, medications, and recovery
 
-Aurboda stores medication, supplement, treatment, assessment, and recovery observations in dedicated normalized PostgreSQL tables. This feature is a personal record and analysis aid. It is not a medication reminder delivery system, medical advice, clinical decision support, or evidence that one observation caused another.
+Aurboda stores medication, supplement, treatment, assessment, and recovery observations in dedicated normalized PostgreSQL tables. This feature is a personal record and analysis aid. It is not medical advice, clinical decision support, or evidence that one observation caused another.
 
 ## Data model
 
@@ -55,14 +55,18 @@ The MCP server exposes equivalent tools for substance and regimen management, da
 
 The JSON export includes all 16 domain tables, including substance/regimen versions, administration revisions, and immutable question definitions, so history can be reconstructed. The CSV export emits one tabular row per domain record with its complete JSON payload. The existing SQL dump automatically includes these tables and remains the authoritative whole-database backup.
 
-Reminder settings are stored as regimen metadata only. Notification delivery is intentionally left to a future PWA/Android layer.
+Regimens support an optional approximate time and IANA timezone in `reminder.scheduled_local_time` and `reminder.timezone`. An item's `scheduled_local_time` overrides the common time. New regimens enable reminders with `minutes_before: [10]` and `minutes_after: [10]`; omitted legacy `minutes_after` uses `[10]`. Existing disabled reminder configurations stay disabled. Untimed items, paused or archived regimens, inactive substances and out-of-range dates do not notify. Elapsed-hour interval, as-needed and unscheduled rules do not send calendar-time reminders. Interval tracking is unchanged; occurrence-specific interval reminders need separate confirmation support.
+
+The central minute scheduler raises `regimen_reminder` notifications, grouping items with the same occurrence and offset. Settings → Notifications → Reminders → **Regimen reminders** provides the standard in-app and push switches, both on by default. No custom reminder needs to be created. The bell, notification list, browser push and Android poller consume the same stored notifications and dated Treatments review link. Native delivery still depends on the installed app's polling schedule and permissions; these are approximate reminders, not exact alarms. Browser push requires the existing subscription and server push configuration.
+
+Any recorded outcome (including skipped or unknown) suppresses that item's reminders; voided entries do not. Concurrent ticks use a per-user transaction lock and stable occurrence keys. A tick can catch a reminder up to five minutes late; longer downtime does not cause a backlog. An upcoming notification expires at the approximate time; a follow-up expires one hour after it is due. On the next tick, completed, disabled, rescheduled and expired reminders are marked read and withdrawn from pending push delivery. Push text is generic and does not include substance or regimen names. Recurrences use the saved timezone, falling back to the user's device timezone for older configurations; DST gaps move forward and repeated times use the first occurrence. Edit the timezone when changing the intended local schedule.
 
 ## First-time setup
 
 1. Open **Treatments → Library → Add substance**.
 2. Enter a display name, category, dose unit, and any useful default dose, formulation, route, tags, or notes. Mark frequently used as-needed entries as PRN favorites.
 3. Repeat for each medication or supplement. Separate formulations that should remain analytically distinct.
-4. Select **Add regimen**, name the stack, choose its recurrence rule, and add each substance with its actual configured dose, unit, route, and local time.
+4. Select **Add regimen**, name the stack, choose its recurrence rule, approximate regimen time and timezone, and add each substance with its configured dose, unit, route and optional item time override.
 5. Save the regimen. It appears under **Treatments → Today** only on matching local dates; opening it does not record a dose.
 6. When the stack is actually taken, open it, deselect or adjust exceptions, verify the administration time, and confirm. Only the selected items become administration events.
 
@@ -85,7 +89,7 @@ Assessment metric names come from the questionnaire editor. Substance exposure m
 
 ## Current limitations
 
-- Regimen reminder metadata remains separate from the new optional session check-in notification delivery. Home-screen shortcuts are not implemented.
+- Regimen reminders remain separate from the optional session check-in notifications.
 - Legacy follow-up interval metadata does not schedule notifications. New sessions use the explicit check-in plan described above.
 - Treatments does not perform medication-interaction checking, pharmacokinetic modeling, dosing guidance, or automatic regimen changes.
 - Its Insights view summarizes data quality and exposure coverage. Advanced adjusted models, automatic confounder control, and ranked causal claims are intentionally not generated; use Aurboda's existing Analyze tools for exploratory comparisons and interpret small or confounded samples cautiously.
