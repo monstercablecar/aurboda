@@ -595,6 +595,7 @@ function Now({ state, send, generation }: { state: AdhdState; send: Send; genera
     [values, setValues] = useState<Record<string, number>>(saved?.values ?? {}),
     [barrier, setBarrier] = useState('cannot start'),
     [showCheck, setShowCheck] = useState(!!activeInvite),
+    [contextOpen, setContextOpen] = useState(() => !saved?.context.target),
     [chosen, setChosen] = useState(''),
     [endpoint, setEndpoint] = useState(''),
     [estimate, setEstimate] = useState(''),
@@ -773,7 +774,7 @@ function Now({ state, send, generation }: { state: AdhdState; send: Send; genera
               }
             }}
           >
-            <details open={!context.target}>
+            <details open={contextOpen} onToggle={(event) => setContextOpen(event.currentTarget.open)}>
               <summary>
                 {context.target || 'Choose a task, or just check in'} · {pack.replaceAll('_', ' ')}
               </summary>
