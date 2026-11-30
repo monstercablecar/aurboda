@@ -14,6 +14,7 @@ export const storeActivityWatch = async (
   records: ProductivityRecord[],
   device: string,
   mobile: boolean,
+  preserveExisting = false,
 ) =>
   withUserTransaction(user, async (tx) => {
     // Serializes observation/projection reconciliation even across server processes.
@@ -31,6 +32,38 @@ export const storeActivityWatch = async (
         ]
       }),
     )
+    if (preserveExisting) {
+      const existing = await tx.query(
+        `SELECT o.bucket_id,o.source_instance,o.event_id FROM activitywatch_observations o
+         JOIN jsonb_to_recordset($2::jsonb) AS i(bucket_id text,source_instance text,event_id text)
+         USING(bucket_id,source_instance,event_id) WHERE o.device_name=$1`,
+        [
+          device,
+          JSON.stringify(
+            [...unique.values()].map(({ event, id }) => ({
+              bucket_id: event.bucket_id ?? '',
+              source_instance: event.source_instance ?? '',
+              event_id: id,
+            })),
+          ),
+        ],
+      )
+      for (const row of existing.rows) {
+        unique.delete(JSON.stringify([row.bucket_id, row.source_instance, row.event_id]))
+      }
+      if (unique.size === 0) {
+        const coverage = await tx.query(
+          `SELECT COUNT(*)::int AS events_total,MIN(start_time) AS earliest_event,MAX(start_time) AS latest_event FROM activitywatch_observations WHERE device_name=$1`,
+          [device],
+        )
+        const row = coverage.rows[0]!
+        return {
+          events_total: row.events_total as number,
+          earliest_event: new Date(row.earliest_event).toISOString(),
+          latest_event: new Date(row.latest_event).toISOString(),
+        }
+      }
+    }
     const identities = [...unique.values()].map(({ event, id }) => ({
       bucket_id: event.bucket_id ?? '',
       source_instance: event.source_instance ?? '',
@@ -44,7 +77,10 @@ export const storeActivityWatch = async (
     )
     const keys = [
       ...old.rows.map((row) => ({ start_time: new Date(row.start_time).toISOString(), app: row.app })),
-      ...events.map((event) => ({ start_time: new Date(event.timestamp).toISOString(), app: event.app })),
+      ...[...unique.values()].map(({ event }) => ({
+        start_time: new Date(event.timestamp).toISOString(),
+        app: event.app,
+      })),
     ]
     const values = [...unique.values()].map(({ event, id, record }) => [
       device,

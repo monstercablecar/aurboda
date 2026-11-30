@@ -29,6 +29,13 @@ export interface DataSourceInfo {
 
 export const dataSources: DataSourceInfo[] = [
   {
+    name: 'Android app usage',
+    doc: 'android-usage.md',
+    provides: 'Foreground app sessions, daily screen time and timeline usage',
+    how: 'Direct Android Usage Access; offline collection and background upload',
+    userSetup: 'Grant Usage Access and enable sync in the Aurboda Android Usage tab',
+  },
+  {
     name: 'Android Health Connect',
     doc: 'health-connect.md',
     provides:

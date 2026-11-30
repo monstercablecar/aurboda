@@ -22,6 +22,7 @@ export const processActivityWatchEvents = async (
   events: ActivityWatchEvent[],
   deviceName: string,
   isMobile = false,
+  preserveExisting = false,
 ): Promise<ActivityWatchSyncResult> => {
   try {
     const records: ProductivityRecord[] = events.map((event) => {
@@ -49,7 +50,7 @@ export const processActivityWatchEvents = async (
       categorizeRecords(records, compiledRules)
     }
 
-    const coverage = await storeActivityWatch(user, events, records, deviceName, isMobile)
+    const coverage = await storeActivityWatch(user, events, records, deviceName, isMobile, preserveExisting)
 
     // Rebuild from persisted records so pagination/replays cannot leave extra spans.
     await rebuildScreentimeSpans(user)

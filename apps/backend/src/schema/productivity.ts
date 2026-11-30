@@ -42,6 +42,19 @@ export const productivityTables: Record<string, string> = {
     );
     CREATE INDEX IF NOT EXISTS activitywatch_observations_time ON activitywatch_observations(start_time)
   `,
+  android_usage_observations: `
+    ALTER TABLE productivity ADD COLUMN IF NOT EXISTS native_usage_retracted BOOLEAN NOT NULL DEFAULT FALSE;
+    CREATE TABLE IF NOT EXISTS android_usage_observations (
+      device_id UUID NOT NULL,
+      package_name TEXT NOT NULL,
+      start_time TIMESTAMPTZ NOT NULL,
+      end_time TIMESTAMPTZ NOT NULL,
+      observation JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY(device_id, package_name, start_time),
+      CHECK(end_time > start_time)
+    )
+  `,
   productivity_indexes: `
     CREATE INDEX IF NOT EXISTS idx_productivity_time ON productivity (start_time DESC);
     CREATE INDEX IF NOT EXISTS idx_productivity_category ON productivity (category, start_time DESC);

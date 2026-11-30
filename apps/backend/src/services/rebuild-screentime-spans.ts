@@ -26,7 +26,7 @@ export interface RebuildScreentimeSpansResult {
   deduplicated: number
 }
 
-const SCREENTIME_SOURCES = ['rescuetime', 'activitywatch']
+const SCREENTIME_SOURCES = ['rescuetime', 'activitywatch', 'android_usage']
 
 const INSERT_BATCH_SIZE = 1000
 

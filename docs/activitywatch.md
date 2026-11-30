@@ -64,3 +64,7 @@ Combined screen-time totals use interval unions, clipped to requested bounds. Si
 ## Verification boundary
 
 Automated tests use synthetic app data, an isolated PostgreSQL database, Android HTTP mocks/Robolectric, and local desktop HTTP servers. They do not prove your physical phone's ActivityWatch server availability, installed version, battery policy, key entry, or APK signing compatibility. Verify a real import by checking the source hostname, event count and historical date range, then opening the activity timeline/chart. Preserve both apps' data during installation; never uninstall ActivityWatch to troubleshoot sync.
+
+## Manual ActivityWatch data
+
+Both ActivityWatch source pages accept JSON bucket exports through **Manual ActivityWatch data**. Imports are additive: existing source identities are skipped without replacing their observations. Files are processed in 500-event batches; interrupted files can safely be retried. See [format and limits](android-usage.md#manual-activitywatch-data). Native Android Usage Access is a separate source and needs no ActivityWatch installation.

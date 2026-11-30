@@ -311,6 +311,7 @@ fun AurbodaApp(
     AppScreen.Main -> {
       val credentials = appState.credentials
       if (credentials != null) {
+        LaunchedEffect(credentials.apiUrl, credentials.username) { if (nativeUsageEnabled(context)) NativeUsageWorker.schedule(context) }
         net.aurboda.ui.screens.MainScreen(
           currentTab = appState.currentTab,
           onTabSelected = { tab ->
@@ -329,6 +330,7 @@ fun AurbodaApp(
               )
             }
           },
+          usageContent = { modifier -> NativeUsageScreen(credentials, modifier) },
           syncContent = { modifier ->
             HealthConnectScreen(
               apiUrl = credentials.apiUrl,
@@ -687,6 +689,7 @@ fun HealthConnectScreen(
 
   /** Perform full sync: aggregates + Health Connect data + outbound + ActivityWatch. */
   suspend fun syncNow(currentContext: Context) {
+    if (nativeUsageEnabled(currentContext)) NativeUsageWorker.schedule(currentContext)
     if (isActivityWatchSyncEnabled(currentContext)) ActivityWatchWorker.enqueue(currentContext)
     if (reporter.state.value.isRunning) return
     reporter.begin()

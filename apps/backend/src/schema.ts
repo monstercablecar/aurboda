@@ -175,6 +175,7 @@ export const tableCreationOrder = [
   'productivity_indexes',
   'activitywatch_projection',
   'activitywatch_observations',
+  'android_usage_observations',
   'screentime_categories',
   'screentime_categories_indexes',
   'lab_results',

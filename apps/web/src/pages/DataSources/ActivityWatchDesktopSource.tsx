@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks'
 
 import { ActivityWatchInstall } from '../../components/ActivityWatchInstall'
 import { ActivityWatchStatus } from '../../components/ActivityWatchStatus'
+import { ManualActivityWatchImport } from '../../components/ManualActivityWatchImport'
 import { generateApiToken } from '../../state/api'
 import { auth } from '../../state/auth'
 import { OverlapNote } from './shared'
@@ -92,6 +93,7 @@ export function ActivityWatchDesktopSource() {
           </a>
         </div>
 
+        <ManualActivityWatchImport />
         <section class="settings-section">
           <h2>Install with one command</h2>
           <p class="section-description">

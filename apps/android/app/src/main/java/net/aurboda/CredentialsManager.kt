@@ -36,6 +36,8 @@ object CredentialsManager {
     }
 
     fun saveCredentials(context: Context, serverUrl: String, username: String, token: String) {
+        val previous = getCredentials(context)
+        if (previous != null && (previous.serverUrl.trimEnd('/') != serverUrl.trimEnd('/') || previous.username != username)) invalidateNativeUsage(context)
         Log.d(TAG, "Saving credentials for user: $username, server: $serverUrl")
         getEncryptedPrefs(context).edit().apply {
             putString(KEY_SERVER_URL, serverUrl)
@@ -61,6 +63,7 @@ object CredentialsManager {
     }
 
     fun clearCredentials(context: Context) {
+        invalidateNativeUsage(context)
         Log.d(TAG, "Clearing credentials")
         getEncryptedPrefs(context).edit().clear().apply()
     }

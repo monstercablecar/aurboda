@@ -1,0 +1,73 @@
+import type { AndroidUsageStatusResponse, SyncAndroidUsageBody } from '@aurboda/api-spec'
+
+import type { ProductivityRecord } from '../db/types.ts'
+
+import { query, withUserTransaction } from '../db/connection.ts'
+import { getScreentimeCategories } from '../db/index.ts'
+import { insertProductivity } from '../db/productivity.ts'
+import { rebuildScreentimeSpans } from './rebuild-screentime-spans.ts'
+import { categorizeRecords, compileRules } from './screentime-categories.ts'
+
+export const importAndroidUsage = async (user: string, body: SyncAndroidUsageBody) => {
+  const records: ProductivityRecord[] = body.sessions
+    .filter((session) => !session.retracted)
+    .map((session) => ({
+      source: 'android_usage',
+      device_name: body.device_id,
+      activity: session.package_name,
+      start_time: new Date(session.start),
+      end_time: new Date(session.end),
+      duration_sec: Math.round((Date.parse(session.end) - Date.parse(session.start)) / 1000),
+      is_mobile: true,
+    }))
+  const categories = await getScreentimeCategories(user)
+  categorizeRecords(records, compileRules(categories))
+  await withUserTransaction(user, async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext('android_usage_projection'))")
+    for (const session of body.sessions) {
+      await tx.query(
+        `INSERT INTO android_usage_observations(device_id,package_name,start_time,end_time,observation)
+        VALUES($1,$2,$3,$4,$5) ON CONFLICT(device_id,package_name,start_time)
+        DO UPDATE SET end_time=EXCLUDED.end_time,observation=EXCLUDED.observation,updated_at=NOW()`,
+        [body.device_id, session.package_name, session.start, session.end, JSON.stringify(session)],
+      )
+    }
+    for (const session of body.sessions) {
+      if (session.retracted) {
+        await tx.query(
+          `UPDATE productivity SET deleted_at=NOW(),native_usage_retracted=TRUE
+          WHERE source='android_usage' AND device_name=$1 AND activity=$2 AND start_time=$3 AND deleted_at IS NULL`,
+          [body.device_id, session.package_name, session.start],
+        )
+      } else {
+        await tx.query(
+          `UPDATE productivity SET deleted_at=NULL,native_usage_retracted=FALSE
+          WHERE source='android_usage' AND device_name=$1 AND activity=$2 AND start_time=$3 AND native_usage_retracted`,
+          [body.device_id, session.package_name, session.start],
+        )
+      }
+    }
+    if (records.length > 0) await insertProductivity(user, records, tx)
+  })
+  await rebuildScreentimeSpans(user)
+  return { success: true, batch_id: body.batch_id, records_stored: body.sessions.length }
+}
+
+export const getAndroidUsageStatus = async (user: string): Promise<AndroidUsageStatusResponse> => {
+  const result = await query(
+    user,
+    `SELECT device_id,COUNT(*)::int AS sessions_total,
+    MIN(start_time) AS earliest,MAX(end_time) AS latest,MAX(updated_at) AS last_received
+    FROM android_usage_observations WHERE COALESCE((observation->>'retracted')::boolean,FALSE)=FALSE GROUP BY device_id ORDER BY device_id`,
+  )
+  return {
+    success: true,
+    devices: result.rows.map((r) => ({
+      device_id: r.device_id,
+      sessions_total: r.sessions_total,
+      earliest: r.earliest?.toISOString() ?? null,
+      latest: r.latest?.toISOString() ?? null,
+      last_received: r.last_received?.toISOString() ?? null,
+    })),
+  }
+}
