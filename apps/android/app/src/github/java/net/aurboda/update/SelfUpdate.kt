@@ -42,11 +42,15 @@ fun SelfUpdate(httpClient: HttpClient) {
         Log.d("UpdateChecker", "Update available: ${result.versionInfo.versionName}")
         updateAvailable = result.versionInfo
 
-        when (val downloadState = getExistingDownloadState(context, result.versionInfo.versionName)) {
+        when (val downloadState = getExistingDownloadState(context, result.versionInfo)) {
           is DownloadState.Downloaded -> {
             Log.d("UpdateChecker", "APK already downloaded: ${downloadState.apkFile.name}")
             downloadedApkFile = downloadState.apkFile
             showInstallDialog = true
+          }
+          is DownloadState.Invalid -> {
+            updateError = downloadState.message
+            showUpdateDialog = true
           }
           is DownloadState.InProgress -> {
             Log.d("UpdateChecker", "Download already in progress")
@@ -74,8 +78,7 @@ fun SelfUpdate(httpClient: HttpClient) {
         showDownloadingDialog = true
         downloadUpdate(
           context = context,
-          downloadUrl = updateAvailable!!.downloadUrl,
-          versionName = updateAvailable!!.versionName,
+          version = updateAvailable!!,
           onDownloadComplete = { apkFile ->
             scope.launch {
               showDownloadingDialog = false
@@ -100,7 +103,7 @@ fun SelfUpdate(httpClient: HttpClient) {
       versionInfo = updateAvailable!!,
       onInstall = {
         showInstallDialog = false
-        installApk(context, downloadedApkFile!!)
+        updateError = installApk(context, downloadedApkFile!!, updateAvailable!!)
       },
       onDismiss = { showInstallDialog = false },
     )

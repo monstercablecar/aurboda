@@ -19,11 +19,14 @@ private const val KEY_DOWNLOAD_VERSION = "pendingDownloadVersion"
 
 sealed class DownloadState {
     data class Downloaded(val apkFile: File) : DownloadState()
+    data class Invalid(val message: String) : DownloadState()
     data object InProgress : DownloadState()
     data object None : DownloadState()
 }
 
-fun getExistingDownloadState(context: Context, versionName: String): DownloadState {
+fun getExistingDownloadState(context: Context, version: VersionInfo): DownloadState {
+    val versionName = version.versionName
+    fun verified(file: File): DownloadState = validateDownloadedUpdate(context, file, version)?.let { DownloadState.Invalid(it) } ?: DownloadState.Downloaded(file)
     val prefs = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
     val savedVersion = prefs.getString(KEY_DOWNLOAD_VERSION, null)
     val savedDownloadId = prefs.getLong(KEY_DOWNLOAD_ID, -1)
@@ -39,7 +42,7 @@ fun getExistingDownloadState(context: Context, versionName: String): DownloadSta
             return when (status) {
                 DownloadManager.STATUS_SUCCESSFUL -> {
                     val apkFile = findDownloadedApk(context, versionName)
-                    if (apkFile != null) DownloadState.Downloaded(apkFile)
+                    if (apkFile != null) verified(apkFile)
                     else {
                         clearSavedDownload(context)
                         DownloadState.None
@@ -63,7 +66,7 @@ fun getExistingDownloadState(context: Context, versionName: String): DownloadSta
     }
 
     val apkFile = findDownloadedApk(context, versionName)
-    if (apkFile != null) return DownloadState.Downloaded(apkFile)
+    if (apkFile != null) return verified(apkFile)
 
     return DownloadState.None
 }
@@ -90,11 +93,16 @@ private fun clearSavedDownload(context: Context) {
 
 fun downloadUpdate(
     context: Context,
-    downloadUrl: String,
-    versionName: String,
+    version: VersionInfo,
     onDownloadComplete: (File) -> Unit,
     onDownloadFailed: (String) -> Unit
 ): Long {
+    validateVersionInfo(version, net.aurboda.BuildConfig.VERSION_JSON_URL)?.let {
+        onDownloadFailed(it)
+        return -1L
+    }
+    val downloadUrl = version.downloadUrl
+    val versionName = version.versionName
     val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     val fileName = "aurboda-$versionName.apk"
 
@@ -129,7 +137,8 @@ fun downloadUpdate(
                     if (status == DownloadManager.STATUS_SUCCESSFUL) {
                         val file = File(downloadDir, fileName)
                         Log.d(TAG, "Download successful: ${file.absolutePath}")
-                        onDownloadComplete(file)
+                        val error = validateDownloadedUpdate(context, file, version)
+                        if (error == null) onDownloadComplete(file) else onDownloadFailed(error)
                     } else {
                         val reasonIndex = cursor.getColumnIndex(DownloadManager.COLUMN_REASON)
                         val reason = cursor.getInt(reasonIndex)
@@ -154,7 +163,8 @@ fun downloadUpdate(
     return downloadId
 }
 
-fun installApk(context: Context, apkFile: File) {
+fun installApk(context: Context, apkFile: File, version: VersionInfo): String? {
+    validateDownloadedUpdate(context, apkFile, version)?.let { return it }
     val uri = FileProvider.getUriForFile(
         context,
         "${context.packageName}.fileprovider",
@@ -165,5 +175,5 @@ fun installApk(context: Context, apkFile: File) {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
     }
     Log.d(TAG, "Starting APK install for: ${apkFile.absolutePath}")
-    context.startActivity(intent)
+    return try { context.startActivity(intent); null } catch (_: Exception) { "Could not open the Android installer." }
 }
