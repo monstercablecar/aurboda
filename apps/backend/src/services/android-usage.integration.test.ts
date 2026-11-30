@@ -171,3 +171,21 @@ test('native replay retractions retain observations, retry safely and preserve u
   await importAndroidUsage(user, body)
   expect(await getProductivity(user, new Date('2026-01-01'), new Date('2026-01-02'))).toHaveLength(0)
 })
+
+test('cross-midnight retraction removes derived usage on both days and retains the original interval', async () => {
+  const user = getTestUser()
+  const session = { ...body.sessions[0], start: '2026-01-01T23:50:00Z', end: '2026-01-02T00:10:00Z' }
+  const batch = { ...body, sessions: [session] }
+  await importAndroidUsage(user, batch)
+  expect(await getProductivity(user, new Date('2026-01-01'), new Date('2026-01-03'))).toHaveLength(1)
+  const retracted = { ...batch, sessions: [{ ...session, retracted: true }] }
+  await importAndroidUsage(user, retracted)
+  await importAndroidUsage(user, retracted)
+  for (const day of ['2026-01-01', '2026-01-02']) {
+    const start = new Date(day)
+    expect(await getProductivity(user, start, new Date(start.getTime() + 86400000))).toHaveLength(0)
+  }
+  const rows = (await query(user, 'SELECT observation FROM android_usage_observations')).rows
+  expect(rows).toHaveLength(1)
+  expect(rows[0].observation).toMatchObject({ start: session.start, end: session.end, retracted: true })
+})

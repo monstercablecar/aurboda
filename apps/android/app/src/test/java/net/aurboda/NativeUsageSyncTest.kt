@@ -127,4 +127,34 @@ class NativeUsageSyncTest {
             assertEquals(java.time.Instant.ofEpochMilli(day+10).toString(), rows.single { it.retracted != true }.start)
         }
     }
+    private suspend fun crossMidnightStartup(acknowledged: Boolean) {
+        val day = 40 * USAGE_DAY_MS
+        val start = day + USAGE_DAY_MS - 600000
+        val end = day + USAGE_DAY_MS + 600000
+        NativeUsageStore(context, usageAccountScope(context)!!).use { it.put("next_day", day.toString()) }
+        var observations = listOf(UsageObservation(start, 1, "test.app", "Main"), UsageObservation(end, 2, "test.app", "Main"))
+        val now = end + 120000
+        val read = { from: Long, until: Long -> observations.filter { it.timestamp >= from && it.timestamp < until } }
+        collectNativeUsage(context, now, read)
+        NativeUsageStore(context, usageAccountScope(context)!!).use { store ->
+            assertEquals(1, store.pending().size)
+            if (acknowledged) store.acknowledge(store.pending())
+        }
+        collectNativeUsage(context, now) { _, _ -> emptyList() }
+        assertEquals(if (acknowledged) 0 else 1, count())
+        observations = observations + UsageObservation(start + 300000, UsageEventKind.STARTUP)
+        collectNativeUsage(context, now, read)
+        NativeUsageStore(context, usageAccountScope(context)!!).use { store ->
+            val retraction = appJson.decodeFromString<UsageUploadSession>(store.pending().single().second)
+            assertEquals(true, retraction.retracted)
+            assertEquals(java.time.Instant.ofEpochMilli(start).toString(), retraction.start)
+            assertEquals(java.time.Instant.ofEpochMilli(end).toString(), retraction.end)
+            store.acknowledge(store.pending())
+        }
+        collectNativeUsage(context, now, read)
+        assertEquals(0, count())
+    }
+    @Test fun `late startup retracts acknowledged cross midnight usage`() = runTest { crossMidnightStartup(true) }
+    @Test fun `late startup retracts queued cross midnight usage`() = runTest { crossMidnightStartup(false) }
+
 }

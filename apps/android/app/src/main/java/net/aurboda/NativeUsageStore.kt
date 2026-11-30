@@ -47,7 +47,7 @@ class NativeUsageStore(context: Context, val scope: String) : AutoCloseable {
         db.execSQL("INSERT INTO sessions(id,body,start,end) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,end=excluded.end,sent=0 WHERE sessions.body<>excluded.body", arrayOf<Any>(id, body, java.time.Instant.parse(session.start).toEpochMilli(), java.time.Instant.parse(session.end).toEpochMilli()))
     }
     fun reconcile(day: Long, end: Long, events: List<UsageObservation>, parsed: List<NativeUsageSession>) {
-        val existing = db.rawQuery("SELECT body FROM sessions WHERE end>=? AND end<?", arrayOf(day.toString(), end.toString())).use {
+        val existing = db.rawQuery("SELECT body FROM sessions WHERE end>=? AND start<?", arrayOf(day.toString(), end.toString())).use {
             buildList { while (it.moveToNext()) add(appJson.decodeFromString<UsageUploadSession>(it.getString(0))) }
         }
         for (old in existing) {
