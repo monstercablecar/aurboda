@@ -8,13 +8,10 @@ export const androidUsageSessionSchema = z
     end: z.iso.datetime({ offset: true }),
     end_reason: z.number().int(),
     parser_version: z.literal(1),
-    retracted: z
-      .boolean()
-      .optional()
-      .meta({
-        description:
-          'Retain original observation but remove its derived time when replay supplies explicit invalidation evidence',
-      }),
+    retracted: z.boolean().optional().meta({
+      description:
+        'Retain original observation but remove its derived time when replay supplies explicit invalidation evidence',
+    }),
   })
   .refine(
     (s) =>
