@@ -13,6 +13,41 @@ const bucket = (count = 1) => ({
   })),
 })
 describe('ActivityWatch JSON export compatibility', () => {
+  it('imports Android export-all with browser, media and unlock buckets alongside app usage', () => {
+    const input = {
+      buckets: {
+        'aw-watcher-android-web': {
+          ...bucket(),
+          id: 'aw-watcher-android-web',
+          type: 'web.tab.current',
+          events: [
+            {
+              id: 1,
+              timestamp: '2026-01-02T01:02:03.123456789Z',
+              duration: 1,
+              data: { browser: 'test.browser', url: 'https://example.test' },
+            },
+          ],
+        },
+        'aw-watcher-android': { ...bucket(), id: 'aw-watcher-android' },
+        'aw-watcher-android-media': { ...bucket(), id: 'aw-watcher-android-media', type: 'media.playback' },
+        'aw-watcher-android-unlock': {
+          ...bucket(),
+          id: 'aw-watcher-android-unlock',
+          type: 'os.lockscreen.unlocks',
+          events: [],
+        },
+      },
+    }
+    const result = parseActivityWatchExport(input)
+    expect(result.eventCount).toBe(1)
+    expect(result.skippedBuckets).toBe(3)
+    expect(result.batches[0].events[0].bucket_id).toBe('aw-watcher-android')
+  })
+  it('accepts Rust exports with null optional creation times', () => {
+    const result = parseActivityWatchExport({ buckets: { test: { ...bucket(), created: null } } })
+    expect(result.batches[0].events[0].source_instance).toBe('')
+  })
   it('preserves source identities, original precision and original data', () => {
     const result = parseActivityWatchExport({ buckets: { test: bucket() } })
     expect(result.batches[0].events[0]).toMatchObject({
