@@ -794,3 +794,18 @@ export const federationDeliveryFailuresResponseSchema = baseResponseSchema
   .meta({ id: 'FederationDeliveryFailuresResponse' })
 
 export type FederationDeliveryFailuresResponse = z.infer<typeof federationDeliveryFailuresResponseSchema>
+
+export const connectedGrantSchema = z
+  .object({
+    id: z.string().uuid(),
+    client_id: z.string(),
+    client_name: z.string(),
+    created_at: z.string().datetime(),
+    revoked_at: z.string().datetime().nullable(),
+  })
+  .meta({ id: 'ConnectedGrant', description: 'An account-owned MCP OAuth authorization.' })
+export const connectedGrantsResponseSchema = baseResponseSchema
+  .extend({ data: z.array(connectedGrantSchema) })
+  .meta({ id: 'ConnectedGrantsResponse', description: 'Connected MCP clients, without credentials.' })
+export type ConnectedGrant = z.infer<typeof connectedGrantSchema>
+export type ConnectedGrantsResponse = z.infer<typeof connectedGrantsResponseSchema>

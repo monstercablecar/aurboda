@@ -35,7 +35,7 @@ No staging, commit, push, deployment, or production data access was performed.
 
 ## Deployed — November 12, 2026
 
-User approved the preview and deployment. Release `foghouse-celebrations-20261112-01` is live at https://stats.foghouse.org. The deployment source matched the last release manifest before the 11 reviewed implementation/test/documentation files were copied; preview files were not copied. Existing deployment target files matched their pre-change baseline.
+User approved the preview and deployment. Release `foghouse-celebrations-20261112-01` is live at https://your-server.example. The deployment source matched the last release manifest before the 11 reviewed implementation/test/documentation files were copied; preview files were not copied. Existing deployment target files matched their pre-change baseline.
 
 Production-copy shared API types were rebuilt to resolve stale local generated types from the preceding People release. Web typecheck then passed, all 15 focused celebration tests passed, and the full web suite passed: 171 files / 1,640 tests. The prior DST process-permission failure passed with appropriate process access. Existing unrelated Work lint issue remains as documented above.
 

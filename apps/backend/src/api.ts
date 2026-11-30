@@ -22,7 +22,7 @@ import { mountRestRouters, postChartDeps } from './api/rest-routes.ts'
 import { mountSyncRouter } from './api/sync-setup.ts'
 import { createUsageMiddleware } from './api/usage-middleware.ts'
 import { setupGarminPush, setupOuraWebhook, setupStravaWebhook } from './api/webhooks-setup.ts'
-import { createAuth } from './auth.ts'
+import { createPersistentAuth } from './auth.ts'
 import { closeAllUserPools, dropUserDb, getDbForUser } from './db/connection.ts'
 import { getLargestTables, getUserDatabaseSizes } from './db/database-sizes.ts'
 import {
@@ -281,7 +281,7 @@ const main = async () => {
   const forbidden = httpError(403, 'Forbidden')
 
   const sessionSecret = process.env.SESSION_SECRET ?? ''
-  const auth = createAuth(sessionSecret)
+  const auth = createPersistentAuth(getCentralDb())
   const invitationAuth = createInvitationAuth(sessionSecret)
   const exportTokens = createExportTokens(sessionSecret)
 
@@ -661,7 +661,7 @@ const main = async () => {
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
     clearFailedLogins: rateLimits.failedLogins.clear,
-    createSessionToken: (user) => auth.createToken(user),
+    createSessionToken: (user, generation) => centralDb.issueSession(user, generation),
     isValidUsername,
     mailer,
     pruneAuditLog: async (user) => pruneAuditLog(user, await centralDb.getAuditLogRetentionDays()),
@@ -701,7 +701,7 @@ const main = async () => {
     service: createOidcService({
       audit: (user, message, details) => auditError(user, 'auth', message, details),
       createAccount: (input) => createAccount(signupDeps, input),
-      createSessionToken: (user) => auth.createToken(user),
+      createSessionToken: (user, generation) => centralDb.issueSession(user, generation),
       discardAccount: async (user) => {
         await dropUserDb(userDb, user)
         await centralDb.deleteAllCentralUserData(user)

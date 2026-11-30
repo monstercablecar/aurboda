@@ -16,7 +16,6 @@ vi.mock('./state/api', () => ({
   fetchUserSettings: vi.fn(async () => ({ success: true, hidden_pages: [], sidebar_order: [] })),
   updateUserSettings: vi.fn(),
 }))
-vi.mock('./state/api/family-photos', () => ({ useFamilyAccess: () => ({ data: { allowed: false } }) }))
 vi.mock('./state/auth', () => ({
   auth: signal<{ token?: string; user?: string; is_admin?: boolean }>({}),
   ensureStatusLoaded: vi.fn(),

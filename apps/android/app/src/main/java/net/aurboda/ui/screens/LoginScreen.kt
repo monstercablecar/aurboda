@@ -143,7 +143,7 @@ fun LoginScreen(
   val autofillTree = LocalAutofillTree.current
   val uriHandler = LocalUriHandler.current
 
-  var serverUrl by remember { mutableStateOf(initialServerUrl ?: "https://stats.foghouse.org") }
+  var serverUrl by remember { mutableStateOf(initialServerUrl ?: "") }
   var username by remember { mutableStateOf("") }
   var password by remember { mutableStateOf("") }
   var isLoading by remember { mutableStateOf(false) }
@@ -260,7 +260,7 @@ fun LoginScreen(
       value = serverUrl,
       onValueChange = { serverUrl = it },
       label = { Text("Server URL") },
-      placeholder = { Text("https://stats.foghouse.org") },
+      placeholder = { Text("https://your-server.example") },
       modifier = Modifier.fillMaxWidth(),
       singleLine = true,
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),

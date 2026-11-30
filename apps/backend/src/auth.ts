@@ -1,6 +1,12 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 
+import type { AuthSessionsApi } from './services/central-auth-sessions.ts'
+
 export interface Auth {
+  generation?: (username: string) => Promise<number>
+  issue?: (username: string, generation: number, parent?: string) => Promise<string>
+  authenticate?: (token: string) => Promise<string | null>
+  revoke?: (token: string) => Promise<void>
   createToken: (username: string) => string
   getUsernameFromToken: (token: string) => string
 }
@@ -39,3 +45,29 @@ export function createAuth(sessionSalt: string): Auth {
     },
   }
 }
+
+export const createPersistentAuth = (sessions: AuthSessionsApi): Auth => ({
+  createToken: () => {
+    throw new Error('Persistent sessions require asynchronous issuance')
+  },
+  getUsernameFromToken: () => {
+    throw new Error('Persistent sessions require database validation')
+  },
+  generation: sessions.getAuthGeneration,
+  issue: sessions.issueSession,
+  authenticate: sessions.resolveSession,
+  revoke: sessions.revokeSession,
+})
+
+export const authenticate = async (auth: Auth, token: string): Promise<string | null> =>
+  auth.authenticate ? auth.authenticate(token) : auth.getUsernameFromToken(token)
+
+export const issueSession = async (
+  auth: Auth,
+  user: string,
+  generation: number,
+  parent?: string,
+): Promise<string> => (auth.issue ? auth.issue(user, generation, parent) : auth.createToken(user))
+
+export const authGeneration = async (auth: Auth, user: string): Promise<number> =>
+  auth.generation ? auth.generation(user) : 0

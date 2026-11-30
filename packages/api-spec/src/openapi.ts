@@ -24,6 +24,7 @@ import {
   activityTypeCatalogResponseSchema,
 } from './schemas/activity-type-catalog.ts'
 import {
+  connectedGrantsResponseSchema,
   addRelayBodySchema,
   adminTestEmailBodySchema,
   adminTestEmailResponseSchema,
@@ -1611,9 +1612,50 @@ const openApiDocument = createDocument({
         tags: ['Auth'],
       },
     },
+    '/auth/logout': {
+      post: {
+        summary: 'Revoke the current session',
+        tags: ['Auth'],
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Session revoked',
+            content: { 'application/json': { schema: baseResponseSchema } },
+          },
+        },
+      },
+    },
+    '/auth/connections': {
+      get: {
+        summary: 'List your connected MCP clients',
+        tags: ['Auth'],
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Account-owned authorizations',
+            content: { 'application/json': { schema: connectedGrantsResponseSchema } },
+          },
+        },
+      },
+    },
+    '/auth/connections/{id}': {
+      delete: {
+        summary: 'Revoke a connected MCP client',
+        tags: ['Auth'],
+        security: [{ bearerAuth: [] }],
+        requestParams: { path: z.object({ id: z.string().uuid() }) },
+        responses: {
+          200: {
+            description: 'Authorization revoked',
+            content: { 'application/json': { schema: baseResponseSchema } },
+          },
+          404: { description: 'Connection not found' },
+        },
+      },
+    },
     '/login': {
       post: {
-        description: 'Authenticate with username and password to receive access and refresh tokens.',
+        description: 'Authenticate with username and password to receive a revocable session token.',
         requestBody: {
           content: { 'application/json': { schema: loginBodySchema } },
         },
