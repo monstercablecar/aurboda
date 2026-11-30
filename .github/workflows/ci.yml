@@ -35,10 +35,14 @@ jobs:
               - 'pnpm-workspace.yaml'
               - 'patches/**'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/fork-android.yml'
+              - '.github/fork-android-release.json'
             android:
               - 'apps/android/**'
               - 'packages/api-spec/**'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/fork-android.yml'
+              - '.github/fork-android-release.json'
 
   format:
     name: Format
@@ -101,6 +105,9 @@ jobs:
           heif-enc -q 70 -o "$encoder_probe_dir/probe.heic" "$encoder_probe_dir/input.png"
           heif-convert "$encoder_probe_dir/probe.heic" "$encoder_probe_dir/roundtrip.png"
           test -s "$encoder_probe_dir/roundtrip.png"
+
+      - name: Test fork Android release controls
+        run: python3 -m unittest discover -s scripts -p 'fork_android_release_test.py'
 
       - name: Run backend tests
         run: pnpm --filter aurboda-backend test
