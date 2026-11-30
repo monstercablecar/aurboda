@@ -178,11 +178,16 @@ def audit_apk(path, cfg, commit):
         names = archive.namelist()
         require(not any(n.lower().endswith(('.jks', '.keystore', '.env', 'local.properties')) for n in names),
                 'Private build material found in APK')
-        dex = b'\n'.join(archive.read(n) for n in names if re.fullmatch(r'classes\d*\.dex', n))
+        dex_parts = []
+        credential = re.compile(rb'(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\r\n]+[A-Za-z0-9+/=\r\n]{64,})')
+        for name in names:
+            content = archive.read(name)
+            require(credential.search(content) is None, 'Potential embedded credential found in APK')
+            if re.fullmatch(r'classes\d*\.dex', name):
+                dex_parts.append(content)
+        dex = b'\n'.join(dex_parts)
         require(CHANNEL.encode() in dex, 'Fork update channel is missing from compiled APK')
         require(commit.encode() in dex, 'Release source commit is missing from compiled APK')
-        require(re.search(rb'(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)', dex) is None,
-                'Potential embedded credential found in APK')
 
 
 def digest(path):

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 import fork_android_release as release
@@ -91,6 +92,25 @@ class ReleaseControls(unittest.TestCase):
                 ('', badge), (cert, badge.replace('1.0.1000001', '1.0.1000002'))]:
             with self.assertRaises(ValueError):
                 release.validate_apk_report(wrong_cert, wrong_badge, self.cfg)
+
+    def test_apk_contents_require_channel_source_and_no_private_material(self):
+        cert = 'Signer #1 certificate SHA-256 digest: ' + self.cfg['certificate_sha256']
+        badge = "package: name='net.aurboda' versionCode='1000001' versionName='1.0.1000001'"
+        good = {'classes.dex': (release.CHANNEL + self.commit).encode()}
+        cases = [good, {'classes.dex': self.commit.encode()}, {'classes.dex': release.CHANNEL.encode()},
+                 {**good, 'assets/config.json': ('ghp_' + 'A' * 36).encode()}, {**good, 'secret.jks': b'private'}]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'test.apk'
+            for index, contents in enumerate(cases):
+                with zipfile.ZipFile(path, 'w') as archive:
+                    for name, data in contents.items():
+                        archive.writestr(name, data)
+                with patch.dict('os.environ', {'ANDROID_HOME': '/unused'}), patch.object(release, 'run', side_effect=[cert, badge]):
+                    if index == 0:
+                        release.audit_apk(path, self.cfg, self.commit)
+                    else:
+                        with self.assertRaises(ValueError):
+                            release.audit_apk(path, self.cfg, self.commit)
 
     def test_manifest_uses_immutable_apk_url_and_binds_source(self):
         with tempfile.TemporaryDirectory() as directory:
