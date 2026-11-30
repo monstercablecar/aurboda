@@ -68,3 +68,11 @@ Automated tests use synthetic app data, an isolated PostgreSQL database, Android
 ## Manual ActivityWatch data
 
 Both ActivityWatch source pages accept JSON bucket exports through **Manual ActivityWatch data**. Imports are additive: existing source identities are skipped without replacing their observations. Files are processed in 500-event batches; interrupted files can safely be retried. See [format and limits](android-usage.md#manual-activitywatch-data). Native Android Usage Access is a separate source and needs no ActivityWatch installation.
+
+### Android export-all compatibility
+
+Manual import accepts the JSON `buckets` map from ActivityWatch's **Export all buckets as JSON**, including files containing several watcher types. Only foreground app/window buckets become screen time. Browser (`web.tab.current`), media (`media.playback`), lock/unlock and AFK buckets are counted as skipped; they are not foreground app sessions. Optional Rust bucket `created` values may be null. App event timestamps, durations, original data and bucket/device identities are preserved, with requests limited to500events. Reimporting the same source events is safe.
+
+The wire format is documented in [ActivityWatch's REST API](https://docs.activitywatch.net/en/latest/api/rest.html) and its [Rust bucket/export model](https://github.com/ActivityWatch/aw-server-rust/blob/master/aw-models/src/bucket.rs). Regression fixtures reproduce an Android export containing app, web, media and unlock buckets without copying personal history.
+
+Native Android uploads use `/sync/android-usage`. Register that specific router before the generic Health Connect `/sync/:recordType` route; otherwise valid usage uploads are incorrectly validated as Health Connect and rejected with HTTP400. Collection can still queue sessions on the phone while that server failure occurs. After a server correction, **Usage → Setup → Sync Now / Retry** uploads those retained sessions.

@@ -79,6 +79,7 @@ import {
 
 import type { SourceArrival } from './services/source-identity.ts'
 
+import { createAndroidUsageRouter, createManualActivityWatchRouter } from './routes/android-usage-router.ts'
 import { maxOf, minOf } from './services/numeric-extremes.ts'
 import { type TypedRouter, typedRouter } from './typed-router.ts'
 import { validateBody } from './validation.ts'
@@ -218,6 +219,10 @@ export interface SyncRouterDeps {
  */
 export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHandler): TypedRouter => {
   const router = typedRouter()
+
+  // Register device-specific routers before the generic Health Connect route.
+  router.use('/android-usage', createAndroidUsageRouter(authMiddleware))
+  router.use('/activitywatch/import', createManualActivityWatchRouter(authMiddleware))
 
   // Specific sync routes - MUST be defined BEFORE /sync/:recordType
 

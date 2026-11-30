@@ -2,6 +2,17 @@ import express from 'express'
 import request from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { importAndroidUsage } from './services/android-usage.ts'
+
+vi.mock('./services/android-usage.ts', () => ({
+  importAndroidUsage: vi.fn(async (_user, body) => ({
+    success: true,
+    batch_id: body.batch_id,
+    records_stored: body.sessions.length,
+  })),
+  getAndroidUsageStatus: vi.fn(async () => ({ success: true, devices: [] })),
+}))
+
 import { createSyncRouter, type SyncRouterDeps } from './sync-router.ts'
 
 describe('sync router', () => {
@@ -62,6 +73,52 @@ describe('sync router', () => {
   })
 
   describe('route ordering - specific routes before generic', () => {
+    test('native usage reaches its own handler before the Health Connect catch-all', async () => {
+      const body = {
+        device_id: '11111111-1111-4111-8111-111111111111',
+        batch_id: '22222222-2222-4222-8222-222222222222',
+        sessions: [
+          {
+            package_name: 'test.app',
+            start: '2026-01-01T12:00:00Z',
+            end: '2026-01-01T12:01:00Z',
+            end_reason: 2,
+            parser_version: 1,
+          },
+        ],
+      }
+      const response = await request(createTestApp()).post('/sync/android-usage').send(body)
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ success: true, batch_id: body.batch_id, records_stored: 1 })
+      expect(importAndroidUsage).toHaveBeenCalledWith('testuser', body)
+      expect(mockDeps.processHealthConnectBatch).not.toHaveBeenCalled()
+      expect((await request(createTestApp()).get('/sync/android-usage/status')).body).toEqual({
+        success: true,
+        devices: [],
+      })
+    })
+
+    test('native usage and manual import retain authentication and body validation', async () => {
+      const app = express()
+      app.use(express.json())
+      app.use(
+        '/sync',
+        createSyncRouter(mockDeps, (req, res, next) => {
+          if (req.headers.authorization !== 'Bearer synthetic') return void res.status(401).end()
+          req.user = 'testuser'
+          next()
+        }),
+      )
+      for (const path of ['/sync/android-usage', '/sync/activitywatch/import']) {
+        expect((await request(app).post(path).send({})).status).toBe(401)
+        expect((await request(app).post(path).set('Authorization', 'Bearer synthetic').send({})).status).toBe(
+          400,
+        )
+      }
+      expect(importAndroidUsage).not.toHaveBeenCalled()
+      expect(mockDeps.processHealthConnectBatch).not.toHaveBeenCalled()
+    })
+
     test('POST /sync/daily-aggregates calls processDailyAggregate, not processHealthConnectBatch', async () => {
       const app = createTestApp()
       const response = await request(app)

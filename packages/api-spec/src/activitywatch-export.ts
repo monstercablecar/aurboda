@@ -14,7 +14,7 @@ const bucketSchema = z.object({
   id: z.string().min(1).max(255).optional(),
   type: z.string().optional(),
   hostname: z.string().min(1).max(100),
-  created: z.string().max(100).optional(),
+  created: z.string().max(100).nullish(),
   events: z.array(eventSchema),
 })
 const exportSchema = z.object({ buckets: z.record(z.string(), bucketSchema) })
@@ -34,11 +34,14 @@ export const parseActivityWatchExport = (
   for (const [key, bucket] of Object.entries(parsed.data.buckets)) {
     const id = bucket.id ?? key
     if (
+      (bucket.type !== undefined && bucket.type !== 'currentwindow') ||
       !(
         bucket.type === 'currentwindow' ||
         id.startsWith('aw-watcher-window') ||
         id.startsWith('aw-android-appevents') ||
-        (id.startsWith('aw-watcher-android') && !id.includes('unlock'))
+        (bucket.type === undefined &&
+          id.startsWith('aw-watcher-android') &&
+          !/(?:^|[-_])(web|media|unlock|afk)(?:$|[-_])/.test(id))
       )
     ) {
       skippedBuckets++
