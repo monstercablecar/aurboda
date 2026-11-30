@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
 
+import { ActivityWatchStatus } from '../../components/ActivityWatchStatus'
+import { ManualActivityWatchImport } from '../../components/ManualActivityWatchImport'
 import { fetchProductivity } from '../../state/api'
 import { auth } from '../../state/auth'
 import './style.css'
@@ -44,8 +46,9 @@ export function ActivityWatchAndroidSource() {
           <a href="https://activitywatch.net" target="_blank" rel="noopener noreferrer">
             ActivityWatch for Android
           </a>{' '}
-          tracks which apps you use on your phone. The Aurboda Android app acts as a companion, syncing
-          ActivityWatch data to your Aurboda server automatically.
+          tracks which apps you use on your phone. You can import its JSON exports below. Automatic
+          ActivityWatch sync requires a working local API; native phone usage is available separately in
+          Aurboda’s Usage tab.
         </p>
 
         <div class="data-types-section">
@@ -59,10 +62,7 @@ export function ActivityWatchAndroidSource() {
           </div>
         </div>
 
-        <div class={`status-banner ${hasData ? 'connected' : 'not-connected'}`}>
-          <span class={`status-dot ${hasData ? 'connected' : 'not-connected'}`} />
-          {hasData ? 'Mobile screen time data syncing' : 'ActivityWatch mobile not set up'}
-        </div>
+        <ActivityWatchStatus mobile={true} />
 
         <div class="links-row">
           <a
@@ -97,12 +97,21 @@ export function ActivityWatchAndroidSource() {
                 from GitHub.
               </li>
               <li>Install the Aurboda Android app.</li>
-              <li>In the Aurboda app, go to the Sync tab and enable &quot;ActivityWatch Sync&quot;.</li>
+              <li>
+                For automatic sync, first verify that ActivityWatch exposes a working local API. An API key is
+                optional and only applies if your build enables authentication. Otherwise use manual JSON
+                import below or Aurboda’s native Usage tab.
+              </li>
+              <li>
+                Initial sync imports all available history. Keep both apps allowed to run in the background.
+                Use “Import all history again” to reconcile older changes.
+              </li>
             </ol>
           </div>
         )}
       </div>
 
+      <ManualActivityWatchImport />
       <section class="settings-section">
         <a href="/screentime-categories" class="manage-link">
           Manage screentime categories

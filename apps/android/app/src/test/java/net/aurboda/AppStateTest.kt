@@ -18,14 +18,15 @@ class AppStateTest {
     }
 
     @Test
-    fun `MainTab has Home, Add, Feed, Sync and More values`() {
+    fun `MainTab preserves existing tabs and adds Usage`() {
         val tabs = MainTab.entries
-        assertEquals(5, tabs.size)
+        assertEquals(6, tabs.size)
         assertTrue(tabs.contains(MainTab.Home))
         assertTrue(tabs.contains(MainTab.Add))
         assertTrue(tabs.contains(MainTab.Feed))
         assertTrue(tabs.contains(MainTab.Sync))
         assertTrue(tabs.contains(MainTab.More))
+        assertTrue(tabs.contains(MainTab.Usage))
     }
 
     @Test

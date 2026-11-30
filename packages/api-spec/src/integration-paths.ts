@@ -29,6 +29,22 @@ const op = (
   },
 })
 export const integrationPaths = {
+  '/sync/android-usage': {
+    post: op('Import native Android app usage', s.androidUsageSyncResponseSchema, {
+      body: s.syncAndroidUsageBodySchema,
+      tag: 'Sync',
+    }),
+  },
+  '/sync/android-usage/status': {
+    get: op('Native Android usage coverage', s.androidUsageStatusResponseSchema, { tag: 'Sync' }),
+  },
+  '/sync/activitywatch/import': {
+    post: op(
+      'Add ActivityWatch export data without replacing existing observations',
+      s.activityWatchSyncResponseSchema,
+      { body: s.syncActivityWatchBodySchema, tag: 'Sync' },
+    ),
+  },
   '/check-in-forms': {
     get: op('List reusable forms', s.checkInFormsResponseSchema, { query: s.checkInFormsQuerySchema }),
     post: op('Create a private reusable form', s.checkInFormResponseSchema, {

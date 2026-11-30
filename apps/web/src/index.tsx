@@ -33,6 +33,7 @@ const Chart = lazyPage(() => import('./pages/Chart/index.jsx'), 'Chart')
 const Correlations = lazyPage(() => import('./pages/Correlations/index.jsx'), 'Correlations')
 const Dashboards = lazyPage(() => import('./pages/Dashboards/index.jsx'), 'Dashboards')
 const Data = lazyPage(() => import('./pages/Data/index.jsx'), 'Data')
+const Usage = lazyPage(() => import('./pages/Usage/index.jsx'), 'Usage')
 const ActivityWatchAndroidSource = lazyPage(
   () => import('./pages/DataSources/ActivityWatchAndroidSource.jsx'),
   'ActivityWatchAndroidSource',
@@ -229,6 +230,7 @@ function AppShell() {
             <Route path="/data-sources/strava" component={StravaSource} />
             <Route path="/data-sources/gravl" component={GravlSource} />
             <Route path="/data-sources/activitywatch-desktop" component={ActivityWatchDesktopSource} />
+            <Route path="/usage" component={Usage} />
             <Route path="/data-sources/activitywatch-android" component={ActivityWatchAndroidSource} />
             <Route path="/data-sources/rescue-time" component={RescueTimeSource} />
             <Route path="/data-sources/lastfm" component={LastFmSource} />

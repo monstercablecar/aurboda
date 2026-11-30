@@ -10,13 +10,14 @@ implementations of the same UI.
 A bottom navigation bar (`ui/screens/MainScreen.kt`, tabs in `AppState.kt`'s
 `MainTab`) hosts five tabs:
 
-| Tab  | Kind     | Why                                                                             |
-| ---- | -------- | ------------------------------------------------------------------------------- |
-| Home | Embedded | Web `/` (the dashboard); the default tab on launch                              |
-| Add  | Native   | Native date/time pickers, offline entry queue; skips `list` data fields (#1316) |
-| Feed | Embedded | Web `/feed`                                                                     |
-| Sync | Native   | Health Connect permissions, background sync management                          |
-| More | Hub      | Native list of everything else (`ui/screens/MoreScreen.kt`)                     |
+| Tab   | Kind              | Why                                                                             |
+| ----- | ----------------- | ------------------------------------------------------------------------------- |
+| Home  | Embedded          | Web `/` (the dashboard); the default tab on launch                              |
+| Add   | Native            | Native date/time pickers, offline entry queue; skips `list` data fields (#1316) |
+| Feed  | Embedded          | Web `/feed`                                                                     |
+| Sync  | Native            | Health Connect permissions, background sync management                          |
+| Usage | Native + embedded | Usage Access setup, offline collection, web graphs and Timeline                 |
+| More  | Hub               | Native list of everything else (`ui/screens/MoreScreen.kt`)                     |
 
 The Add tab's Activity form starts with **Log a strength session**, which opens the web
 [strength session page](features/strength-logging.md) (`/strength`) in the More tab's web view:
@@ -405,3 +406,5 @@ channel. The tag is `beta`, not `develop`: a tag named like a branch shadows the
 git ref resolution (`git fetch origin develop` would fetch the tag). `versionCode` is `git rev-list --count HEAD` (`scripts/release-version.sh`), monotonic within each channel. On `main`
 every release builds the APK, whether or not it touches `apps/android`, because `v1.0.<versionCode>` is also the
 release's Docker image tag (`.github/workflows/release.yml`); its release notes are the release PR's change list.
+
+Native usage tracking is documented in [Android app usage](android-usage.md). ActivityWatch stays optional; its source pages include additive manual JSON import.
