@@ -71,3 +71,22 @@ export const getAndroidUsageStatus = async (user: string): Promise<AndroidUsageS
     })),
   }
 }
+
+export const getAndroidUsageAppLabels = async (
+  user: string,
+  packages: string[],
+): Promise<Map<string, string>> => {
+  if (packages.length === 0) return new Map()
+  const result = await query(
+    user,
+    `SELECT DISTINCT ON (package_name) package_name, observation->>'app_label' AS app_label
+     FROM android_usage_observations
+     WHERE package_name = ANY($1::text[])
+       AND COALESCE((observation->>'retracted')::boolean, FALSE) = FALSE
+       AND jsonb_typeof(observation->'app_label') = 'string'
+       AND observation->>'app_label' ~ '[^[:space:]]'
+     ORDER BY package_name, start_time DESC, updated_at DESC, device_id`,
+    [packages],
+  )
+  return new Map(result.rows.map((row) => [row.package_name, row.app_label.trim()]))
+}

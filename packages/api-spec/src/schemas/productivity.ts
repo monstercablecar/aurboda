@@ -172,7 +172,11 @@ export type TopAppsQuery = z.infer<typeof topAppsQuerySchema>
 export const topAppSchema = z
   .object({
     hours: z.number().meta({ description: 'Hours in the window, one decimal' }),
-    name: z.string().meta({ description: 'Application or site name' }),
+    name: z.string().meta({ description: 'Stable application identifier or site name' }),
+    display_name: z
+      .string()
+      .optional()
+      .meta({ description: 'Latest saved Android app label, when available' }),
   })
   .meta({ id: 'TopApp' })
 
