@@ -18,9 +18,10 @@ const mocks = vi.hoisted(() => ({
     items: [
       { name: 'test.app', display_name: 'Test app', hours: 1 },
       { name: 'unknown.package', hours: 0.5 },
+      { name: 'empty.package', display_name: '', hours: 0.1 },
     ],
-    distinct_apps: 2,
-    total_hours: 1.5,
+    distinct_apps: 3,
+    total_hours: 1.6,
   }),
   status: vi.fn().mockResolvedValue({
     data: {
@@ -63,6 +64,7 @@ it('renders persisted usage as a daily graph with coverage and timeline navigati
     expect(root.querySelector('.usage-app-row')?.textContent).toContain('Test app1.0 h')
     expect(root.querySelector('.usage-app-name')?.getAttribute('title')).toBe('test.app')
     expect(root.querySelectorAll('.usage-app-name')[1]?.textContent).toBe('unknown.package')
+    expect(root.querySelectorAll('.usage-app-name')[2]?.textContent).toBe('empty.package')
     expect(root.querySelector('a[href="/timeline"]')).not.toBeNull()
     expect(root.textContent).not.toContain('ActivityWatch connected')
   } finally {

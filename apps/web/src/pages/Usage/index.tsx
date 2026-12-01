@@ -98,7 +98,7 @@ export function Usage() {
                     <div class="usage-app-detail">
                       <div class="usage-app-label">
                         <span class="usage-app-name" title={app.name}>
-                          {app.display_name ?? app.name}
+                          {app.display_name || app.name}
                         </span>
                         <span class="usage-duration">{app.hours.toFixed(1)} h</span>
                       </div>

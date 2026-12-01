@@ -236,6 +236,32 @@ test('labels come from the latest valid saved native observation without changin
       },
       {
         ...body.sessions[0],
+        app_label: '\u00a0',
+        start: '2026-01-06T12:00:00Z',
+        end: '2026-01-06T13:00:00Z',
+      },
+      {
+        ...body.sessions[0],
+        app_label: '\ufeff',
+        start: '2026-01-07T12:00:00Z',
+        end: '2026-01-07T13:00:00Z',
+      },
+      {
+        ...body.sessions[0],
+        package_name: 'blank.package',
+        app_label: '\u00a0',
+        start: '2026-01-01T14:00:00Z',
+        end: '2026-01-01T14:01:00Z',
+      },
+      {
+        ...body.sessions[0],
+        package_name: 'blank.package',
+        app_label: '\ufeff',
+        start: '2026-01-01T14:02:00Z',
+        end: '2026-01-01T14:03:00Z',
+      },
+      {
+        ...body.sessions[0],
         package_name: 'unknown.package',
         app_label: undefined,
         start: '2026-01-01T13:00:00Z',
@@ -246,9 +272,9 @@ test('labels come from the latest valid saved native observation without changin
   const before = (
     await query(user, 'SELECT * FROM android_usage_observations ORDER BY package_name, start_time')
   ).rows
-  expect(await getAndroidUsageAppLabels(user, ['test.app', 'unknown.package', 'missing.package'])).toEqual(
-    new Map([['test.app', 'Current app name']]),
-  )
+  expect(
+    await getAndroidUsageAppLabels(user, ['test.app', 'unknown.package', 'missing.package', 'blank.package']),
+  ).toEqual(new Map([['test.app', 'Current app name']]))
   expect(await getAndroidUsageAppLabels(user, [])).toEqual(new Map())
   const top = await request(app)
     .get('/productivity/top-apps')
@@ -257,6 +283,7 @@ test('labels come from the latest valid saved native observation without changin
   expect(top.status).toBe(200)
   expect(top.body.data.items).toContainEqual({ name: 'test.app', display_name: 'Current app name', hours: 0 })
   expect(top.body.data.items).toContainEqual({ name: 'unknown.package', hours: 0 })
+  expect(top.body.data.items).toContainEqual({ name: 'blank.package', hours: 0 })
   expect(
     (await query(user, 'SELECT * FROM android_usage_observations ORDER BY package_name, start_time')).rows,
   ).toEqual(before)
