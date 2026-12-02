@@ -19,6 +19,7 @@ import {
   stopTestDb,
 } from '../test/db-test-helper.ts'
 import { importAndroidUsage, getAndroidUsageStatus, getAndroidUsageAppLabels } from './android-usage.ts'
+import { getProductivityCoverage } from './queries/productivity-coverage.ts'
 beforeAll(startTestDb, 120000)
 afterAll(stopTestDb, 120000)
 beforeEach(async () => {
@@ -153,6 +154,12 @@ test('identical device and session identities stay isolated between accounts', a
       ...body,
       sessions: [{ ...body.sessions[0], app_label: 'Other account label', end: '2026-01-01T12:02:00Z' }],
     })
+    await importAndroidUsage('native-other', {
+      ...body,
+      sessions: [{ ...body.sessions[0], start: '2000-01-01T12:00:00Z', end: '2000-01-01T13:00:00Z' }],
+    })
+    expect((await getProductivityCoverage('native-other')).earliest).toBe('2000-01-01T12:00:00.000Z')
+    expect((await getProductivityCoverage(getTestUser())).earliest).toBe(body.sessions[0].start)
     expect(await getAndroidUsageAppLabels(getTestUser(), ['test.app'])).toEqual(
       new Map([['test.app', 'Test']]),
     )
@@ -287,4 +294,43 @@ test('labels come from the latest valid saved native observation without changin
   expect(
     (await query(user, 'SELECT * FROM android_usage_observations ORDER BY package_name, start_time')).rows,
   ).toEqual(before)
+})
+
+test('stored usage coverage authenticates, includes old imported history, and excludes deleted rows', async () => {
+  await request(app).get('/productivity/coverage').expect(401)
+  const empty = await request(app)
+    .get('/productivity/coverage')
+    .set('Authorization', 'Bearer synthetic')
+    .expect(200)
+  expect(empty.body).toEqual({ success: true, data: { earliest: null, latest: null } })
+  await importAndroidUsage(getTestUser(), body)
+  await processActivityWatchEvents(
+    getTestUser(),
+    [
+      {
+        app: 'Old imported app',
+        timestamp: '2009-03-14T18:00:00Z',
+        duration: 60,
+        source_event_id: '1',
+        bucket_id: 'aw-old-test',
+      },
+    ],
+    'old-device',
+    true,
+  )
+  await query(
+    getTestUser(),
+    `INSERT INTO productivity(source, activity, start_time, end_time, duration_sec, deleted_at)
+    VALUES('rescuetime', 'Deleted history', '1990-01-01T12:00:00Z', '1990-01-01T12:01:00Z', 60, NOW())`,
+  )
+  const before = (await query(getTestUser(), 'SELECT * FROM productivity ORDER BY id')).rows
+  const coverage = await request(app)
+    .get('/productivity/coverage')
+    .set('Authorization', 'Bearer synthetic')
+    .expect(200)
+  expect(coverage.body).toEqual({
+    success: true,
+    data: { earliest: '2009-03-14T18:00:00.000Z', latest: body.sessions[0].end },
+  })
+  expect((await query(getTestUser(), 'SELECT * FROM productivity ORDER BY id')).rows).toEqual(before)
 })

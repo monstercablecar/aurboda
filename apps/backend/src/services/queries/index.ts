@@ -92,3 +92,5 @@ export {
 export { getPlacesSummary, type PlacesSummaryDeps } from './places-summary.ts'
 export { getTopApps, type TopAppsDeps } from './top-apps.ts'
 export { getTopMedia, type TopMediaDeps } from './top-media.ts'
+
+export { getProductivityCoverage } from './productivity-coverage.ts'

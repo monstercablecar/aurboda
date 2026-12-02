@@ -2,24 +2,32 @@ import type { AndroidUsageStatusResponse } from '@aurboda/api-spec'
 
 import { useQuery } from '@tanstack/react-query'
 import axios from 'axios'
-import { startOfDay, subDays } from 'date-fns'
 import { useState } from 'preact/hooks'
 
 import { API_URL } from '../../config'
-import { fetchScreentimeBucketed, fetchTopApps } from '../../state/api/productivity'
+import {
+  fetchScreentimeBucketed,
+  fetchTopApps,
+  fetchProductivityCoverage,
+} from '../../state/api/productivity'
 import { auth } from '../../state/auth'
+import { usageStart, type UsagePeriod } from './history'
+import { UsageChart } from './UsageChart'
 import './style.css'
 
 export function Usage() {
-  const [days, setDays] = useState(7)
+  const [period, setPeriod] = useState<UsagePeriod>('7')
   const token = auth.value.token
   const user = auth.value.user
   const end = new Date()
-  const start = startOfDay(subDays(end, days - 1))
+  const anchor = usageStart(period, end)
+  const monthly = period === 'year' || period === 'all'
   const usage = useQuery({
-    queryKey: ['usage-page', user, days, start.toISOString()],
+    queryKey: ['usage-page', user, period, anchor.toISOString()],
     enabled: !!token,
     queryFn: async () => {
+      const coverage = period === 'all' ? await fetchProductivityCoverage() : null
+      const start = usageStart(period, end, coverage?.earliest)
       const [buckets, apps, status] = await Promise.all([
         fetchScreentimeBucketed(start, end, '1d', Intl.DateTimeFormat().resolvedOptions().timeZone),
         fetchTopApps({ start: start.toISOString(), end: end.toISOString(), limit: 10 }),
@@ -31,8 +39,6 @@ export function Usage() {
     },
   })
   if (!token) return <p>Please sign in to see usage.</p>
-  const buckets = usage.data?.buckets ?? []
-  const max = Math.max(1, ...buckets.map((b) => b.total_sec))
   const apps = usage.data?.apps?.items ?? []
   const maxAppHours = Math.max(1, ...apps.map((app) => app.hours))
   return (
@@ -44,9 +50,15 @@ export function Usage() {
         </div>
         <div class="usage-controls">
           <label for="usage-period">Show</label>
-          <select id="usage-period" value={days} onChange={(e) => setDays(Number(e.currentTarget.value))}>
-            <option value={7}>Last 7 days</option>
-            <option value={30}>Last 30 days</option>
+          <select
+            id="usage-period"
+            value={period}
+            onChange={(e) => setPeriod(e.currentTarget.value as UsagePeriod)}
+          >
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="year">Last year</option>
+            <option value="all">All time</option>
           </select>
           <button onClick={() => void usage.refetch()} disabled={usage.isFetching}>
             {usage.isFetching ? 'Refreshing…' : 'Refresh'}
@@ -57,29 +69,7 @@ export function Usage() {
       {usage.isError && <p role="alert">Usage could not be loaded. Check your connection and try Refresh.</p>}
       {usage.data && (
         <div class="usage-overview">
-          <section class="usage-card" aria-labelledby="usage-daily-heading">
-            <div class="usage-section-heading">
-              <h2 id="usage-daily-heading">Daily screen time</h2>
-              <span>Hours per day</span>
-            </div>
-            {!buckets.some((b) => b.total_sec > 0) && <p>No usage recorded for this period.</p>}
-            <div class="usage-bars" aria-label="Daily screen time">
-              {buckets.map((b) => {
-                const date = b.start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-                return (
-                  <div class="usage-bar-row" key={b.start.toISOString()}>
-                    <time dateTime={b.start.toISOString()} title={b.start.toLocaleDateString()}>
-                      {date}
-                    </time>
-                    <meter min={0} max={max} value={b.total_sec} aria-label={`${date} screen time`}>
-                      {(b.total_sec / 3600).toFixed(1)} h
-                    </meter>
-                    <span class="usage-duration">{(b.total_sec / 3600).toFixed(1)} h</span>
-                  </div>
-                )
-              })}
-            </div>
-          </section>
+          <UsageChart rows={usage.data.buckets} monthly={monthly} />
           <section class="usage-card" aria-labelledby="usage-apps-heading">
             <div class="usage-section-heading">
               <h2 id="usage-apps-heading">Most used apps</h2>

@@ -199,3 +199,19 @@ export type TopApps = z.infer<typeof topAppsSchema>
 export const topAppsResponseSchema = createDataResponseSchema(topAppsSchema).meta({ id: 'TopAppsResponse' })
 
 export type TopAppsResponse = z.infer<typeof topAppsResponseSchema>
+
+export const productivityCoverageSchema = z
+  .object({
+    earliest: iso8601DateTimeSchema
+      .nullable()
+      .meta({ description: 'Earliest active usage record, or null when empty' }),
+    latest: iso8601DateTimeSchema
+      .nullable()
+      .meta({ description: 'Latest active usage end, or null when empty' }),
+  })
+  .meta({ id: 'ProductivityCoverage' })
+export type ProductivityCoverage = z.infer<typeof productivityCoverageSchema>
+export const productivityCoverageResponseSchema = createDataResponseSchema(productivityCoverageSchema).meta({
+  id: 'ProductivityCoverageResponse',
+})
+export type ProductivityCoverageResponse = z.infer<typeof productivityCoverageResponseSchema>

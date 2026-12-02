@@ -5,6 +5,7 @@
 import {
   type DistinctAppsResponse,
   type ProductivityQuery,
+  type ProductivityCoverageResponse,
   productivityQuerySchema,
   type ProductivityRecordResponse,
   type ProductivityResponse,
@@ -21,6 +22,7 @@ import { deleteProductivity, restoreProductivity } from '../services/mutations.t
 import {
   assembleScreentimeBuckets,
   getTopApps,
+  getProductivityCoverage,
   parseBucketSize,
   queryProductivity,
   type SyncProvider,
@@ -33,6 +35,14 @@ export const createProductivityRouter = (
   syncProvider?: SyncProvider,
 ): TypedRouter => {
   const router = typedRouter()
+
+  router.get<Record<string, never>, ProductivityCoverageResponse>(
+    '/coverage',
+    authMiddleware,
+    async (req, res) => {
+      res.json({ success: true, data: await getProductivityCoverage(req.user!) })
+    },
+  )
 
   router.get<Record<string, never>, ScreentimeBucketedResponse, unknown, ScreentimeBucketedQuery>(
     '/bucketed',
