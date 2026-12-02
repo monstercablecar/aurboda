@@ -4,21 +4,8 @@ import type { CentralDb } from './central-db.ts'
 import type { InvitationAuth } from './invitation.ts'
 
 import { recordNewAccount } from './account-plan.ts'
+import { RESERVED_USERNAMES, USERNAME_REGEX, USERNAME_RULE_MESSAGE } from './account-username.ts'
 import { saveSignupProfile, type SignupProfileDeps } from './signup-profile.ts'
-
-export const RESERVED_USERNAMES = [
-  'postgres',
-  'admin',
-  'root',
-  'administrator',
-  'superuser',
-  'system',
-  'public',
-  'guest',
-  'test',
-  'aurboda',
-  'tags',
-]
 
 /**
  * Username format: a valid lowercase PostgreSQL role name. This also selects
@@ -26,14 +13,12 @@ export const RESERVED_USERNAMES = [
  * username to a database (e.g. public sharing routes) MUST validate against
  * this same rule — reuse `isValidUsername` rather than re-declaring the regex.
  */
-export const USERNAME_REGEX = /^[a-z][a-z0-9_]{2,30}$/
-
-/** True when `user` is a well-formed, non-reserved username. */
-export const isValidUsername = (user: string): boolean =>
-  USERNAME_REGEX.test(user) && !RESERVED_USERNAMES.includes(user)
-
-export const USERNAME_RULE_MESSAGE =
-  'Username must be 3-31 characters, start with a letter, and contain only lowercase letters, numbers, and underscores'
+export {
+  isValidUsername,
+  RESERVED_USERNAMES,
+  USERNAME_REGEX,
+  USERNAME_RULE_MESSAGE,
+} from './account-username.ts'
 
 export interface AccountSignupDeps {
   centralDb: Pick<

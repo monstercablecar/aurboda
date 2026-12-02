@@ -4,6 +4,9 @@ import format from 'pg-format'
 import type { Queryable } from '../db/pool.ts'
 import type { CentralDbDeps } from './central-db.ts'
 
+import { scramSha256Verifier } from '../db/scram.ts'
+import { isValidUsername } from './account-username.ts'
+
 export const CREATE_AUTH_TABLES = `
 CREATE TABLE IF NOT EXISTS account_auth_state (
   username VARCHAR(255) PRIMARY KEY, generation INTEGER NOT NULL DEFAULT 0
@@ -73,7 +76,19 @@ export interface AuthSessionsApi {
 
 export const createAuthSessionsApi = ({ getClient, withTransaction }: CentralDbDeps): AuthSessionsApi => ({
   authTransaction: withTransaction,
-  getAuthGeneration: (username) => withTransaction((tx) => lockAuthAccount(tx, username)),
+  getAuthGeneration: async (username) => {
+    // Credential checks only take a snapshot. Initialize state under the account
+    // lock at successful issuance, so failed logins cannot persist arbitrary names.
+    const result = await (
+      await getClient()
+    ).query<{ generation: number; deleted: boolean }>(
+      `SELECT COALESCE((SELECT generation FROM account_auth_state WHERE username=$1),0) AS generation,
+       EXISTS(SELECT 1 FROM deleted_usernames WHERE username=$1) AS deleted`,
+      [username],
+    )
+    if (result.rows[0].deleted) throw new Error('unauthenticated')
+    return result.rows[0].generation
+  },
   getAuthGenerationAt: (username, startedAt) =>
     withTransaction(async (tx) => {
       const generation = await lockAuthAccount(tx, username)
@@ -128,6 +143,7 @@ export const createAuthSessionsApi = ({ getClient, withTransaction }: CentralDbD
       )
       if (!lookup.rows[0]) return null
       const username = lookup.rows[0].username
+      if (!isValidUsername(username)) return null
       const generation = await lockAuthAccount(tx, username)
       const valid = await tx.query<{ email: string }>(
         `SELECT t.email FROM account_email_tokens t JOIN user_accounts a USING(username)
@@ -138,7 +154,9 @@ export const createAuthSessionsApi = ({ getClient, withTransaction }: CentralDbD
       if (!valid.rows[0]) return null
       if (password !== undefined) {
         if (!password) throw new Error('A password must not be empty')
-        await tx.query(format('ALTER ROLE %I WITH ENCRYPTED PASSWORD %L', username, password))
+        await tx.query(
+          format('ALTER ROLE %I WITH ENCRYPTED PASSWORD %L', username, scramSha256Verifier(password)),
+        )
         await tx.query('UPDATE user_accounts SET password_login=TRUE WHERE username=$1', [username])
       }
       await tx.query(

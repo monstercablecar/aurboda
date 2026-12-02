@@ -1,6 +1,7 @@
 import express from 'express'
 import { createHash, randomUUID } from 'node:crypto'
 import pg from 'pg'
+import format from 'pg-format'
 import supertest from 'supertest'
 import { beforeAll, beforeEach, afterAll, describe, expect, test, vi } from 'vitest'
 
@@ -10,6 +11,7 @@ import { closeAllUserPools, _setDbForUser } from '../db/connection.ts'
 import { withTransaction } from '../db/pool.ts'
 import { httpError } from '../http-error.ts'
 import { createMcpRouter } from '../mcp.ts'
+import { createOAuthRouter } from '../routes/oauth-router.ts'
 import { createResourcesRouter } from '../routes/resources-router.ts'
 import { createTestDatabase, type TestDatabase } from '../test/db-test-helper.ts'
 import { CREATE_AUTH_TABLES } from './central-auth-sessions.ts'
@@ -31,9 +33,18 @@ describe('durable authentication boundaries in PostgreSQL', () => {
   let database: TestDatabase
   let userDatabase: TestDatabase
   let pool: pg.Pool
+  const statements: string[] = []
   const db = createCentralDb({
     getClient: async () => pool,
-    withTransaction: (fn) => withTransaction(pool, fn),
+    withTransaction: (fn) =>
+      withTransaction(pool, (tx) =>
+        fn({
+          query: (text, params) => {
+            statements.push(text)
+            return tx.query(text, params)
+          },
+        }),
+      ),
   })
   const deps = { centralDb: db }
   const verifier = 'synthetic-code-verifier-long-enough-for-pkce'
@@ -230,6 +241,9 @@ describe('durable authentication boundaries in PostgreSQL', () => {
       pending = await code(),
       hash = await resetLink()
     const result = await db.completeAuthRecovery(hash, 'after')
+    const passwordStatement = statements.findLast((text) => text.startsWith('ALTER ROLE '))!
+    expect(passwordStatement).toContain('SCRAM-SHA-256$')
+    expect(passwordStatement).not.toContain('after')
     expect(result).not.toBeNull()
     expect(await db.resolveSession(old)).toBeNull()
     expect(await db.resolveSession(result!.token)).toBe(alice)
@@ -246,6 +260,93 @@ describe('durable authentication boundaries in PostgreSQL', () => {
     const login = new pg.Client({ connectionString: loginUri.toString() })
     await login.connect()
     await login.end()
+  })
+  test.each(['reserved', 'invalid'])(
+    'recovery refuses a %s target before mutating role, token or authentication state',
+    async (kind) => {
+      const username = kind === 'reserved' ? 'root' : `1invalid_${suffix}`
+      // Only create a synthetic role in the disposable PostgreSQL test container.
+      expect((await pool.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [username])).rowCount).toBe(0)
+      await pool.query(format('CREATE ROLE %I LOGIN PASSWORD %L', username, 'synthetic-before'))
+      try {
+        await pool.query('INSERT INTO user_accounts(username,email,email_verified_at) VALUES($1,$2,NOW())', [
+          username,
+          'legacy@example.invalid',
+        ])
+        const tokenHash = randomUUID()
+        await db.issueAccountEmailToken({
+          token_hash: tokenHash,
+          username,
+          purpose: 'reset',
+          email: 'legacy@example.invalid',
+          expires_at: new Date(Date.now() + 60000),
+        })
+        // A legacy recovery link can predate the authentication-state table.
+        await pool.query('DELETE FROM account_auth_state WHERE username=$1', [username])
+        const originalPassword = (
+          await pool.query('SELECT rolpassword FROM pg_authid WHERE rolname=$1', [username])
+        ).rows[0].rolpassword
+        expect(await db.completeAuthRecovery(tokenHash, 'synthetic-after')).toBeNull()
+        expect(
+          (
+            await pool.query('SELECT count(*)::int AS n FROM account_auth_state WHERE username=$1', [
+              username,
+            ])
+          ).rows[0].n,
+        ).toBe(0)
+        const existing = await db.issueSession(username, 0)
+        expect(await db.completeAuthRecovery(tokenHash, 'synthetic-after')).toBeNull()
+        expect(await db.resolveSession(existing)).toBe(username)
+        expect(await db.getAuthGeneration(username)).toBe(0)
+        expect(
+          (await pool.query('SELECT used_at FROM account_email_tokens WHERE token_hash=$1', [tokenHash]))
+            .rows[0].used_at,
+        ).toBeNull()
+        expect(
+          (await pool.query('SELECT rolpassword FROM pg_authid WHERE rolname=$1', [username])).rows[0]
+            .rolpassword,
+        ).toBe(originalPassword)
+      } finally {
+        await pool.query(format('DROP ROLE %I', username))
+      }
+    },
+  )
+  test('failed OAuth credentials persist no arbitrary account state; snapshots still fence a concurrent reset', async () => {
+    const username = `missing_${suffix}`
+    const app = express().use(
+      createOAuthRouter({
+        centralDb: db,
+        failedLogins: {
+          begin: () => ({ allowed: true, inconclusive: () => {}, succeeded: () => {} }),
+        } as never,
+        loginToUserDb: async () => {
+          throw new Error('password authentication failed for user')
+        },
+        webHost: 'https://aurboda.invalid',
+      }),
+    )
+    const response = await supertest(app).post('/authorize').type('form').send({
+      consent: 'authorize',
+      client_id: client,
+      redirect_uri: 'https://client.invalid/callback',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      username,
+      password: 'synthetic-wrong',
+    })
+    expect(response.text).toContain('Invalid username or password')
+    expect(
+      (await pool.query('SELECT count(*)::int AS n FROM account_auth_state WHERE username=$1', [username]))
+        .rows[0].n,
+    ).toBe(0)
+    const generation = await db.getAuthGeneration(alice)
+    expect(
+      (await pool.query('SELECT count(*)::int AS n FROM account_auth_state WHERE username=$1', [alice]))
+        .rows[0].n,
+    ).toBe(0)
+    await db.completeAuthRecovery(await resetLink(), 'after')
+    await expect(code(alice, generation)).rejects.toThrow('Authentication expired')
+    await expect(db.issueSession(alice, generation)).rejects.toThrow('unauthenticated')
   })
   test('failure after ALTER ROLE rolls back password, recovery token, session and generation together', async () => {
     const old = await session(),
