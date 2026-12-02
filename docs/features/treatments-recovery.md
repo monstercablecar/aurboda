@@ -63,6 +63,8 @@ Reminder settings are stored as regimen metadata only. Notification delivery is 
 2. Enter a display name, category, dose unit, and any useful default dose, formulation, route, tags, or notes. Mark frequently used as-needed entries as PRN favorites.
 3. Repeat for each medication or supplement. Separate formulations that should remain analytically distinct.
 4. Select **Add regimen**, name the stack, choose its recurrence rule, and add each substance with its actual configured dose, unit, route, and local time.
+   The **Days taken** buttons are visible for daily and selected-weekday schedules. Choose individual days, **Weekdays only**, **Weekends only**, or **Every day**. Unselected days are planned off days and do not appear as missing doses in Today.
+   To keep some items daily while others take weekends off, enable **Use different days or schedule for this item** on the relevant item and select its days. Separate regimen items can hold different doses or times on different days. Item schedules replace the regimen recurrence for that item; they remain subject to active/paused status and date bounds. You can also create separate named weekday and weekend regimens. Editing a schedule changes the plan without rewriting recorded administrations.
 5. Save the regimen. It appears under **Treatments → Today** only on matching local dates; opening it does not record a dose.
 6. When the stack is actually taken, open it, deselect or adjust exceptions, verify the administration time, and confirm. Only the selected items become administration events.
 
