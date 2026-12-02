@@ -265,7 +265,7 @@ test('concurrent schema checks share rejection, retry once, and cache only succe
     secondNext = vi.fn()
   const first = middleware(request(), {} as express.Response, firstNext)
   const second = middleware(request(), {} as express.Response, secondNext)
-  expect(db.migrateSchemaIfNeeded).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => expect(db.migrateSchemaIfNeeded).toHaveBeenCalledTimes(1))
   expect(firstNext).not.toHaveBeenCalled()
   expect(secondNext).not.toHaveBeenCalled()
   rejectCheck(new Error('private SQL error'))

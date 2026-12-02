@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 
 import type { AccountSignupInput, AccountSignupResult } from '../services/account-signup.ts'
 
+import { createAuthSessionsApi } from '../services/central-auth-sessions.ts'
 import {
   ALTER_OIDC_FLOWS_COLUMNS,
   createOidcApi,
@@ -153,6 +154,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
     const oidcStore = createOidcApi(getClient, async (fn) => fn(getTestDbClient()))
     const accounts = createUserAccountsApi(getClient)
     const store = {
+      ...createAuthSessionsApi({ getClient, withTransaction: async (fn) => fn(getTestDbClient()) }),
       ...oidcStore,
       ...accounts,
       getSignupMode: async () => 'open' as const,
@@ -199,6 +201,8 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
     await startTestDb()
     const client = getTestDbClient()
     for (const stmt of [
+      'CREATE TABLE IF NOT EXISTS account_auth_state(username TEXT PRIMARY KEY,generation INTEGER NOT NULL DEFAULT 0,reset_at TIMESTAMPTZ)',
+      'CREATE TABLE IF NOT EXISTS deleted_usernames(username TEXT PRIMARY KEY)',
       CREATE_OIDC_PROVIDERS_TABLE,
       CREATE_OIDC_LINKS_TABLE,
       CREATE_OIDC_FLOWS_TABLE,

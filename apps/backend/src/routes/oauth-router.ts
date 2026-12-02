@@ -25,6 +25,7 @@ export interface OAuthRouterDeps {
 }
 
 const loginFormHtml = (params: {
+  client_name: string
   client_id: string
   redirect_uri: string
   state: string
@@ -54,7 +55,9 @@ const loginFormHtml = (params: {
 <body>
   <div class="card">
     <h1>Aurboda</h1>
-    <p class="sub">Sign in to authorize access to your health data.</p>
+    <p class="sub">Connect <strong>${escapeHtml(params.client_name)}</strong> (name supplied by the client).<br>Client ID: ${escapeHtml(params.client_id)}<br>Return address: ${escapeHtml(params.redirect_uri)}</p>
+    <p>This client can read, create, change and delete data through available MCP tools, including private Journal text, health and location data, People and relationships, Work and tasks, and Resources. It may use account settings, export, sharing and administrator actions your account is allowed to perform. Your account and plan restrictions still apply.</p>
+    <p>Only connect a client you trust. Revoke its access in Settings → Connected apps.</p>
     ${params.error ? `<div class="error">${params.error}</div>` : ''}
     <form method="POST" action="/authorize">
       <input type="hidden" name="client_id" value="${escapeHtml(params.client_id)}">
@@ -66,7 +69,8 @@ const loginFormHtml = (params: {
       <input type="text" id="username" name="username" required autocomplete="username">
       <label for="password">Password</label>
       <input type="password" id="password" name="password" required autocomplete="current-password">
-      <button type="submit">Sign In</button>
+      <label><input type="checkbox" name="consent" value="authorize" required> I authorize this access.</label>
+      <button type="submit">Authorize connection</button>
     </form>
   </div>
 </body>
@@ -104,7 +108,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
     })
   })
 
-  router.get('/authorize', (req: Request, res: Response) => {
+  router.get('/authorize', async (req: Request, res: Response) => {
     const { client_id, redirect_uri, state, code_challenge, code_challenge_method } = req.query as Record<
       string,
       string
@@ -115,17 +119,27 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
       return
     }
 
-    res.type('html').send(
-      loginFormHtml({
-        client_id,
-        redirect_uri,
-        state: state ?? '',
-        code_challenge,
-        code_challenge_method,
-      }),
-    )
+    const client = await centralDb.getOAuthClient(client_id)
+    if (!client || !client.redirect_uris.includes(redirect_uri) || code_challenge_method !== 'S256') {
+      res.status(400).send('Invalid OAuth request')
+      return
+    }
+    res
+      .set('Cache-Control', 'no-store')
+      .type('html')
+      .send(
+        loginFormHtml({
+          client_name: client.client_name,
+          client_id,
+          redirect_uri,
+          state: state ?? '',
+          code_challenge,
+          code_challenge_method,
+        }),
+      )
   })
 
+  // eslint-disable-next-line complexity -- validates consent and client binding before the existing throttled credential flow
   router.post('/authorize', express.urlencoded({ extended: false }), async (req: Request, res: Response) => {
     const { client_id, redirect_uri, state, code_challenge, code_challenge_method, username, password } =
       req.body
@@ -135,7 +149,28 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
       return
     }
 
-    const form = { client_id, redirect_uri, state: state ?? '', code_challenge, code_challenge_method }
+    if (
+      [client_id, redirect_uri, code_challenge, code_challenge_method, username, password].some(
+        (value) => typeof value !== 'string',
+      ) ||
+      req.body.consent !== 'authorize'
+    ) {
+      res.status(400).send('Explicit authorization is required')
+      return
+    }
+    const client = await centralDb.getOAuthClient(client_id)
+    if (!client || !client.redirect_uris.includes(redirect_uri) || code_challenge_method !== 'S256') {
+      res.status(400).send('Invalid OAuth request')
+      return
+    }
+    const form = {
+      client_name: client.client_name,
+      client_id,
+      redirect_uri,
+      state: typeof state === 'string' ? state : '',
+      code_challenge,
+      code_challenge_method,
+    }
     const attempt = failedLogins.begin(req, username)
     if (!attempt.allowed) {
       const wait = attempt.retry_after_seconds
@@ -149,6 +184,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
 
     // A database we cannot reach is not a bad password: report it as one and
     // the user goes off changing a credential that was fine.
+    const generation = await centralDb.getAuthGeneration(username)
     try {
       await loginToUserDb(username, password)
     } catch (err) {
@@ -171,6 +207,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
 
     try {
       const code = await createAuthorizationCode(oauthDeps, {
+        generation,
         client_id,
         username,
         redirect_uri,
@@ -209,7 +246,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
           code_verifier,
         })
 
-        res.json(result)
+        res.set('Cache-Control', 'no-store').json(result)
       } else if (grant_type === 'refresh_token') {
         const { refresh_token, client_id } = req.body
         if (!refresh_token || !client_id) {
@@ -218,7 +255,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
         }
 
         const result = await refreshAccessToken(oauthDeps, { refresh_token, client_id })
-        res.json(result)
+        res.set('Cache-Control', 'no-store').json(result)
       } else {
         res.status(400).json({ error: 'unsupported_grant_type' })
       }

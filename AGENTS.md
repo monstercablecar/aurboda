@@ -1,6 +1,6 @@
 ## Fork context
 
-This is Brighton Marcroft's customized Aurboda fork. Read [fork scope and changes](docs/foghouse-fork.md) and [publication validation](docs/fork-validation.md) before making changes. The upstream instructions below remain the engineering baseline.
+This is a customized Aurboda fork. Read [fork scope and changes](docs/foghouse-fork.md) and [publication validation](docs/fork-validation.md) before making changes. The upstream instructions below remain the engineering baseline.
 
 - Preserve Fredrik Liljegren's existing authorship and license. New fork commits use the actual contributor's identity, never Fredrik's identity from the upstream cloud-session example.
 - Keep the Aurboda product name and original icons on public and signed-in pages. Do not reintroduce host-specific product branding. Existing hosting identifiers, data keys and contributor provenance remain distinct from the application presentation; see [branding](docs/branding.md).
@@ -51,8 +51,6 @@ The REST API and MCP tools should have the same capabilities:
   twin; REST's equivalent is the OpenAPI document
 
 When adding new features, implement both the MCP tool and REST API endpoint.
-
-Local privacy exception: Family Photos (`docs/family-photos.md`) is REST-only. Never add it to MCP, public OpenAPI paths, personal exports, Feed or federation. Membership stays outside broad account serialization.
 
 ## Native (Android) and Web Parity
 

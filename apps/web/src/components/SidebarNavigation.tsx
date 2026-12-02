@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 
 import type { NavigationLink } from './nav-links'
 
-import { useFamilyAccess } from '../state/api/family-photos'
 import { auth } from '../state/auth'
 import { currentSessionGeneration } from '../state/sessionBoundary'
 import { isPageVisible, setPageVisibility } from './feature-control'
@@ -35,7 +34,6 @@ export function SidebarNavigation({
   beforeReorganize?: JSX.Element
 }) {
   const visible = usePageVisibility()
-  const { data: family } = useFamilyAccess()
   const preferences = useSidebarPreferences()
   const { query, busy, message, failed, save } = preferences
   const [editing, setEditing] = useState(false)
@@ -58,11 +56,7 @@ export function SidebarNavigation({
   const entries = orderSidebarEntries(
     sidebarEntries(Boolean(auth.value.is_admin)),
     query.data?.sidebar_order,
-  ).filter(
-    (entry) =>
-      (entry.href !== '/family-photos' || family?.allowed === true) &&
-      (entry.children || visible(entry.href) || editing),
-  )
+  ).filter((entry) => entry.children || visible(entry.href) || editing)
   const ordered = draft ? orderSidebarEntries(entries, draft) : entries
   const keys = entries.map((entry) => entry.key)
   const disabled = busy || query.status !== 'success'

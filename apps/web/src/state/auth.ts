@@ -8,7 +8,6 @@ import { API_URL } from '../config'
 import { readNativeAuth } from '../embed'
 import { apiErrorText } from '../utils/profile'
 import { clearCachedDashboards } from './dashboardCache'
-import { initializeFamilyIdentity, rotateFamilyIdentity } from './familyIdentity'
 import { clearPeriodData } from './periodDataCache'
 import { resetQuerySession } from './queryClient'
 import { currentSessionGeneration, installSessionResponseFence } from './sessionBoundary'
@@ -37,13 +36,11 @@ export const acceptSessionResponse = (
 }
 
 installSessionResponseFence(axios)
-initializeFamilyIdentity(Boolean(nativeAuth && savedAuth !== JSON.stringify(nativeAuth)))
 let sessionIdentity = JSON.stringify([auth.value.user, auth.value.token])
 auth.subscribe((value) => {
   const identity = JSON.stringify([value.user, value.token])
   if (identity !== sessionIdentity) {
     sessionIdentity = identity
-    rotateFamilyIdentity()
     resetQuerySession()
     clearCachedDashboards(() => localStorage)
     clearPeriodData(() => sessionStorage)
@@ -190,11 +187,26 @@ export const signup = async (
 }
 
 export const logout = () => {
+  const previous = auth.value
+  const server = API_URL
   // Clear the narrowly scoped resource-media cookie as well as browser credentials.
   void axios.delete(`${API_URL}/resources/session`, { withCredentials: true }).catch(() => undefined)
   clearCachedDashboards(() => localStorage)
   clearPeriodData(() => sessionStorage)
   auth.value = {}
+  const logoutGeneration = currentSessionGeneration()
+  if (previous.token) {
+    void axios
+      .create()
+      .post(`${server}/auth/logout`, {}, { headers: { Authorization: `Bearer ${previous.token}` } })
+      .catch(() => {
+        if (!auth.value.token && currentSessionGeneration() === logoutGeneration) {
+          window.alert(
+            'Signed out on this device. The server could not revoke this session. Sign in and reset your password to end retained access.',
+          )
+        }
+      })
+  }
 }
 
 /**

@@ -49,6 +49,7 @@ export interface AccountRecovery {
 export interface AccountRecoveryDeps {
   centralDb: Pick<
     CentralDb,
+    | 'completeAuthRecovery'
     | 'consumeAccountEmailToken'
     | 'getUserAccount'
     | 'isAdmin'
@@ -61,7 +62,7 @@ export interface AccountRecoveryDeps {
   isValidUsername: (username: string) => boolean
   /** Sets the account's (Postgres role's) password. */
   setPassword: (username: string, password: string) => Promise<void>
-  createSessionToken: (username: string) => string
+  createSessionToken: (username: string, generation: number) => string | Promise<string>
   clearFailedLogins: (username: string) => void
   verificationLimiter: TokenBucketLimiter
   recoveryLimiter: TokenBucketLimiter
@@ -82,8 +83,6 @@ export const createAccountRecovery = ({
   mailer,
   webHost,
   isValidUsername,
-  setPassword,
-  createSessionToken,
   clearFailedLogins,
   verificationLimiter,
   recoveryLimiter,
@@ -139,28 +138,19 @@ export const createAccountRecovery = ({
 
   return {
     completeRecovery: async (token, newPassword) => {
-      const recovered: { account?: UserAccount & { email: string } } = {}
-      await centralDb.consumeAccountEmailToken(hashEmailLinkToken(token), 'reset', async (consumed) => {
-        if (!isValidUsername(consumed.username)) return
-        const found = await centralDb.getUserAccount(consumed.username)
-        if (!isVerified(found) || found.email !== consumed.email) return
-        if (newPassword !== undefined) await setPassword(found.username, newPassword)
-        recovered.account = found
-      })
-      const { account } = recovered
-      if (!account) return { ok: false }
-      const { username } = account
+      const result = await centralDb.completeAuthRecovery(hashEmailLinkToken(token), newPassword)
+      if (!result || !isValidUsername(result.username)) return { ok: false }
+      const { username, email } = result
       if (newPassword !== undefined) clearFailedLogins(username)
       const kind: RecoveryNoticeKind = newPassword !== undefined ? 'password_reset' : 'recovery_sign_in'
-      await audit(username, kind === 'password_reset' ? 'Password reset by email' : 'Recovery sign-in')
-      sendNotice(account.email, username, kind)
-      void pruneAuditLog(username).catch(() => log.error(`⚠️ Pruning the audit log of ${username} failed`))
-      return {
-        is_admin: await centralDb.isAdmin(username),
-        ok: true,
-        token: createSessionToken(username),
-        username,
-      }
+      await Promise.resolve()
+        .then(() =>
+          audit(username, kind === 'password_reset' ? 'Password reset by email' : 'Recovery sign-in'),
+        )
+        .catch(() => log.error('Recovery audit could not be recorded'))
+      void pruneAuditLog(username).catch(() => log.error('Pruning recovery audit failed'))
+      sendNotice(email, username, kind)
+      return { is_admin: result.is_admin, ok: true, token: result.token, username }
     },
 
     requestRecovery: async (identifier) => {

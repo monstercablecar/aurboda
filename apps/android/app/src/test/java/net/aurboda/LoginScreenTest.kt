@@ -32,6 +32,7 @@ class LoginScreenTest {
     fun `login screen displays all fields`() {
         composeTestRule.setContent {
             LoginScreen(
+                initialServerUrl = "https://your-server.example",
                 onSaveCredentials = { _, _, _ -> },
                 onLoginSuccess = {}
             )
@@ -45,7 +46,7 @@ class LoginScreenTest {
     }
 
     @Test
-    fun `login screen shows default server URL`() {
+    fun `first login requires an explicit server URL`() {
         composeTestRule.setContent {
             LoginScreen(
                 onSaveCredentials = { _, _, _ -> },
@@ -53,7 +54,10 @@ class LoginScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText("https://stats.foghouse.org").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Server URL").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Username").performScrollTo().performTextInput("testuser")
+        composeTestRule.onNodeWithText("Password").performScrollTo().performTextInput("testpass")
+        composeTestRule.onNodeWithText("Login").performScrollTo().assertIsNotEnabled()
     }
 
     @Test
@@ -73,6 +77,7 @@ class LoginScreenTest {
     fun `login button is disabled when fields are empty`() {
         composeTestRule.setContent {
             LoginScreen(
+                initialServerUrl = "https://your-server.example",
                 onSaveCredentials = { _, _, _ -> },
                 onLoginSuccess = {}
             )
@@ -85,6 +90,7 @@ class LoginScreenTest {
     fun `login button is disabled when only username is filled`() {
         composeTestRule.setContent {
             LoginScreen(
+                initialServerUrl = "https://your-server.example",
                 onSaveCredentials = { _, _, _ -> },
                 onLoginSuccess = {}
             )
@@ -98,6 +104,7 @@ class LoginScreenTest {
     fun `login button is disabled when only password is filled`() {
         composeTestRule.setContent {
             LoginScreen(
+                initialServerUrl = "https://your-server.example",
                 onSaveCredentials = { _, _, _ -> },
                 onLoginSuccess = {}
             )
@@ -111,6 +118,7 @@ class LoginScreenTest {
     fun `login button is enabled when all fields are filled`() {
         composeTestRule.setContent {
             LoginScreen(
+                initialServerUrl = "https://your-server.example",
                 onSaveCredentials = { _, _, _ -> },
                 onLoginSuccess = {}
             )
@@ -125,6 +133,7 @@ class LoginScreenTest {
     fun `login button is disabled when server URL is cleared`() {
         composeTestRule.setContent {
             LoginScreen(
+                initialServerUrl = "https://your-server.example",
                 onSaveCredentials = { _, _, _ -> },
                 onLoginSuccess = {}
             )
@@ -132,7 +141,7 @@ class LoginScreenTest {
 
         composeTestRule.onNodeWithText("Username").performTextInput("testuser")
         composeTestRule.onNodeWithText("Password").performTextInput("testpass")
-        composeTestRule.onNodeWithText("https://stats.foghouse.org").performTextClearance()
+        composeTestRule.onNodeWithText("https://your-server.example").performTextClearance()
         composeTestRule.onNodeWithText("Login").assertIsNotEnabled()
     }
 
@@ -149,6 +158,7 @@ class LoginScreenTest {
 
         composeTestRule.setContent {
             LoginScreen(
+                initialServerUrl = "https://your-server.example",
                 authApi = mockAuthApi,
                 onSaveCredentials = { serverUrl, username, token ->
                     savedServerUrl = serverUrl
@@ -165,8 +175,8 @@ class LoginScreenTest {
 
         composeTestRule.waitForIdle()
 
-        coVerify { mockAuthApi.login("https://stats.foghouse.org", "testuser", "testpass") }
-        assertEquals("https://stats.foghouse.org", savedServerUrl)
+        coVerify { mockAuthApi.login("https://your-server.example", "testuser", "testpass") }
+        assertEquals("https://your-server.example", savedServerUrl)
         assertEquals("testuser", savedUsername)
         assertEquals("test-token", savedToken)
         assertTrue(loginSuccessCalled)
@@ -182,6 +192,7 @@ class LoginScreenTest {
 
         composeTestRule.setContent {
             LoginScreen(
+                initialServerUrl = "https://your-server.example",
                 authApi = mockAuthApi,
                 onSaveCredentials = { _, username, _ -> savedUsername = username },
                 onLoginSuccess = {}
@@ -194,7 +205,7 @@ class LoginScreenTest {
 
         composeTestRule.waitForIdle()
 
-        coVerify { mockAuthApi.login("https://stats.foghouse.org", "testuser", " testpass ") }
+        coVerify { mockAuthApi.login("https://your-server.example", "testuser", " testpass ") }
         assertEquals("testuser", savedUsername)
     }
 
@@ -207,6 +218,7 @@ class LoginScreenTest {
 
         composeTestRule.setContent {
             LoginScreen(
+                initialServerUrl = "https://your-server.example",
                 authApi = mockAuthApi,
                 onSaveCredentials = { _, _, _ -> },
                 onLoginSuccess = {}
@@ -232,6 +244,7 @@ class LoginScreenTest {
 
         composeTestRule.setContent {
             LoginScreen(
+                initialServerUrl = "https://your-server.example",
                 authApi = mockAuthApi,
                 onSaveCredentials = { _, _, _ -> },
                 onLoginSuccess = { loginSuccessCalled = true }

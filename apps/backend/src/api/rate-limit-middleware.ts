@@ -1,7 +1,6 @@
 import type { Express, Request, RequestHandler, Response } from 'express'
 
-import type { Auth } from '../auth.ts'
-
+import { authenticate, type Auth } from '../auth.ts'
 import {
   createFailureBackoff,
   createTokenBucketLimiter,
@@ -54,9 +53,12 @@ export const sendTooManyRequests = (res: Response, retryAfterSeconds: number, er
 }
 
 export const limitBy =
-  (limiter: TokenBucketLimiter, keyOf: (req: Request) => string | undefined): RequestHandler =>
-  (req, res, next) => {
-    const key = keyOf(req)
+  (
+    limiter: TokenBucketLimiter,
+    keyOf: (req: Request) => string | undefined | Promise<string | undefined>,
+  ): RequestHandler =>
+  async (req, res, next) => {
+    const key = await keyOf(req)
     if (key === undefined) return next()
     const decision = limiter.take(key)
     if (decision.allowed) return next()
@@ -102,7 +104,7 @@ export interface RateLimitsDeps {
   now: () => number
   clientIp: (req: Request) => string | undefined
   /** The account a request's bearer token names, without the auth middleware's checks. */
-  accountOf: (req: Request) => string | undefined
+  accountOf: (req: Request) => string | undefined | Promise<string | undefined>
   uploadLimiter: TokenBucketLimiter
 }
 
@@ -145,12 +147,12 @@ export const createRateLimits = ({ now, clientIp, accountOf, uploadLimiter }: Ra
 }
 
 export const bearerAccount =
-  (auth: Pick<Auth, 'getUsernameFromToken'>) =>
-  (req: Request): string | undefined => {
+  (auth: Auth) =>
+  async (req: Request): Promise<string | undefined> => {
     const header = req.headers.authorization
     if (typeof header !== 'string') return undefined
     try {
-      return auth.getUsernameFromToken(header.slice('bearer '.length))
+      return (await authenticate(auth, header.slice('bearer '.length))) ?? undefined
     } catch {
       return undefined
     }
