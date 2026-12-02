@@ -312,3 +312,32 @@
     gap: 0.5rem;
   }
 }
+
+.usage-history-note {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  margin-bottom: 0.75rem !important;
+}
+
+.usage-bars-history {
+  max-height: 32rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-right: 0.25rem;
+}
+
+.usage-bars-history .usage-bar-row {
+  grid-template-columns: 5rem minmax(0, 1fr) 4.5rem;
+}
+
+.usage-bars-history:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+@media (max-width: 30em) {
+  .usage-bars-history .usage-bar-row {
+    grid-template-columns: 4.5rem minmax(0, 1fr) 4rem;
+    gap: 0.5rem;
+  }
+}

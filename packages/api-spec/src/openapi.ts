@@ -216,6 +216,7 @@ import {
 } from './schemas/plans.ts'
 import {
   productivityResponseSchema,
+  productivityCoverageResponseSchema,
   topAppsQuerySchema,
   topAppsResponseSchema,
 } from './schemas/productivity.ts'
@@ -1761,6 +1762,25 @@ const openApiDocument = createDocument({
         },
         security: [{ bearerAuth: [] }],
         summary: 'Get productivity data',
+        tags: ['Productivity'],
+      },
+    },
+    '/productivity/coverage': {
+      get: {
+        description:
+          'Earliest and latest active stored app-usage timestamps across all sources for the authenticated account. Empty history returns null bounds.',
+        responses: {
+          200: {
+            content: { 'application/json': { schema: productivityCoverageResponseSchema } },
+            description: 'Successful response',
+          },
+          401: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Authentication required',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'Get stored usage coverage',
         tags: ['Productivity'],
       },
     },
