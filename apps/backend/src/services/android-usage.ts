@@ -71,3 +71,30 @@ export const getAndroidUsageStatus = async (user: string): Promise<AndroidUsageS
     })),
   }
 }
+
+// Use one explicit trim set in SQL so label selection and returned text agree across database locales.
+const appLabelWhitespace =
+  '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
+
+export const getAndroidUsageAppLabels = async (
+  user: string,
+  packages: string[],
+): Promise<Map<string, string>> => {
+  if (packages.length === 0) return new Map()
+  const result = await query(
+    user,
+    `WITH labels AS (
+       SELECT package_name, btrim(observation->>'app_label', $2::text) AS app_label,
+              start_time, updated_at, device_id
+       FROM android_usage_observations
+       WHERE package_name = ANY($1::text[])
+         AND COALESCE((observation->>'retracted')::boolean, FALSE) = FALSE
+         AND jsonb_typeof(observation->'app_label') = 'string'
+     )
+     SELECT DISTINCT ON (package_name) package_name, app_label
+     FROM labels WHERE app_label <> ''
+     ORDER BY package_name, start_time DESC, updated_at DESC, device_id`,
+    [packages, appLabelWhitespace],
+  )
+  return new Map(result.rows.map((row) => [row.package_name, row.app_label]))
+}

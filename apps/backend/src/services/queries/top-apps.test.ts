@@ -32,6 +32,7 @@ const category = (name: string[], exclude_from_screentime?: boolean): Screentime
 })
 
 const deps = (records: ProductivityRecord[], categories: ScreentimeCategory[] = []): TopAppsDeps => ({
+  getAndroidUsageAppLabels: vi.fn().mockResolvedValue(new Map()),
   getProductivity: vi.fn().mockResolvedValue(records),
   getScreentimeCategories: vi.fn().mockResolvedValue(categories),
 })
@@ -100,4 +101,41 @@ test('overlapping devices do not inflate combined app hours', async () => {
   const b = { ...a, activity: 'Phone', device_name: 'phone', source: 'activitywatch' as const }
   const result = await getTopApps('u', window, 10, deps([a, b]))
   expect(result.total_hours).toBe(1)
+})
+
+test('adds native labels without merging identifiers, changing totals or renaming other sources', async () => {
+  const d = deps([
+    { ...record('first.package', 60), source: 'android_usage' },
+    { ...record('second.package', 30), source: 'android_usage' },
+    record('ActivityWatch title', 10),
+    { ...record('unknown.package', 5), source: 'android_usage' },
+  ])
+  vi.mocked(d.getAndroidUsageAppLabels).mockResolvedValue(
+    new Map([
+      ['first.package', 'Same app label'],
+      ['second.package', 'Same app label'],
+    ]),
+  )
+  const top = await getTopApps('account', window, 10, d)
+  expect(top).toEqual({
+    distinct_apps: 4,
+    items: [
+      { name: 'first.package', display_name: 'Same app label', hours: 1 },
+      { name: 'second.package', display_name: 'Same app label', hours: 0.5 },
+      { name: 'ActivityWatch title', hours: 0.2 },
+      { name: 'unknown.package', hours: 0.1 },
+    ],
+    total_hours: 1.8,
+  })
+  expect(d.getAndroidUsageAppLabels).toHaveBeenCalledWith('account', [
+    'first.package',
+    'second.package',
+    'unknown.package',
+  ])
+})
+
+test('looks up labels only for ranked native apps and skips lookup for other sources', async () => {
+  const d = deps([record('Browser', 90), { ...record('native.package', 5), source: 'android_usage' }])
+  await getTopApps('account', window, 1, d)
+  expect(d.getAndroidUsageAppLabels).not.toHaveBeenCalled()
 })

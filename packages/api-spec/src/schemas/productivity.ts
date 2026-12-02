@@ -172,7 +172,11 @@ export type TopAppsQuery = z.infer<typeof topAppsQuerySchema>
 export const topAppSchema = z
   .object({
     hours: z.number().meta({ description: 'Hours in the window, one decimal' }),
-    name: z.string().meta({ description: 'Application or site name' }),
+    name: z.string().meta({ description: 'Stable application identifier or site name' }),
+    display_name: z
+      .string()
+      .optional()
+      .meta({ description: 'Latest saved Android app label, when available' }),
   })
   .meta({ id: 'TopApp' })
 
@@ -195,3 +199,19 @@ export type TopApps = z.infer<typeof topAppsSchema>
 export const topAppsResponseSchema = createDataResponseSchema(topAppsSchema).meta({ id: 'TopAppsResponse' })
 
 export type TopAppsResponse = z.infer<typeof topAppsResponseSchema>
+
+export const productivityCoverageSchema = z
+  .object({
+    earliest: iso8601DateTimeSchema
+      .nullable()
+      .meta({ description: 'Earliest active usage record, or null when empty' }),
+    latest: iso8601DateTimeSchema
+      .nullable()
+      .meta({ description: 'Latest active usage end, or null when empty' }),
+  })
+  .meta({ id: 'ProductivityCoverage' })
+export type ProductivityCoverage = z.infer<typeof productivityCoverageSchema>
+export const productivityCoverageResponseSchema = createDataResponseSchema(productivityCoverageSchema).meta({
+  id: 'ProductivityCoverageResponse',
+})
+export type ProductivityCoverageResponse = z.infer<typeof productivityCoverageResponseSchema>

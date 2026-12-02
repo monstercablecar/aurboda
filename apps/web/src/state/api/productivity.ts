@@ -1,6 +1,8 @@
 import type {
   ProductivityRecord as ApiProductivityRecord,
   ProductivityQuery,
+  ProductivityCoverage,
+  ProductivityCoverageResponse,
   ProductivityResponse,
   TopApps,
   TopAppsQuery,
@@ -152,4 +154,12 @@ export const fetchTopApps = async (query: TopAppsQuery): Promise<TopApps | null>
     params: query,
   })
   return response.data.data ?? null
+}
+
+export const fetchProductivityCoverage = async (): Promise<ProductivityCoverage> => {
+  const response = await axios.get<ProductivityCoverageResponse>(`${API_URL}/productivity/coverage`, {
+    headers: { Authorization: `Bearer ${auth.value.token}` },
+  })
+  if (!response.data.success || !response.data.data) throw new Error('Usage coverage could not be loaded')
+  return response.data.data
 }

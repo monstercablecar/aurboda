@@ -68,7 +68,6 @@ import { createAdhdRouter } from '../routes/adhd-router.ts'
 import { createAdminOidcRouter } from '../routes/admin-oidc-router.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
 import { createAgentsRouter } from '../routes/agents-router.ts'
-import { createAndroidUsageRouter, createManualActivityWatchRouter } from '../routes/android-usage-router.ts'
 import { createAuditLogRouter } from '../routes/audit-log-router.ts'
 import { createAutoshareRulesRouter } from '../routes/autoshare-rules-router.ts'
 import { createBrowserPushRouter } from '../routes/browser-push-router.ts'
@@ -355,8 +354,6 @@ export const mountRestRouters = ({
       },
     ),
   )
-  httpd.use('/sync/activitywatch/import', createManualActivityWatchRouter(authMiddleware))
-  httpd.use('/sync/android-usage', createAndroidUsageRouter(authMiddleware))
   httpd.use('/productivity', createProductivityRouter(authMiddleware, syncProvider))
   httpd.use('/activity-types', createActivityTypesRouter(authMiddleware))
   httpd.use(

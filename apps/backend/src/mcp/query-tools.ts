@@ -49,6 +49,7 @@ import {
   getPlacesSummary,
   getRecentActivities,
   getTopApps,
+  getProductivityCoverage,
   getTopMedia,
   parseActivityId,
   parseDataFilter,
@@ -446,6 +447,13 @@ Each play has url, title, artist, album, player, device, started_at/ended_at, pl
       const top = await getTopMedia(user, { end: new Date(end), start: new Date(start) }, by, limit, source)
       return tzJsonResponse({ data: top, success: true }, tz)
     },
+  )
+
+  server.tool(
+    'get_productivity_coverage',
+    'Get the earliest and latest stored active app-usage timestamps for this account across all sources. Empty history returns null bounds.',
+    { tz: tzSchema },
+    async ({ tz }) => tzJsonResponse({ success: true, data: await getProductivityCoverage(user) }, tz),
   )
 
   server.tool(
