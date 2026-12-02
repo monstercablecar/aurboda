@@ -18,7 +18,7 @@ import {
   startTestDb,
   stopTestDb,
 } from '../test/db-test-helper.ts'
-import { importAndroidUsage, getAndroidUsageStatus } from './android-usage.ts'
+import { importAndroidUsage, getAndroidUsageStatus, getAndroidUsageAppLabels } from './android-usage.ts'
 beforeAll(startTestDb, 120000)
 afterAll(stopTestDb, 120000)
 beforeEach(async () => {
@@ -65,6 +65,12 @@ test('native REST persists exact sessions idempotently and serves charts without
   expect(raw.rows).toHaveLength(1)
   expect(raw.rows[0].observation).toEqual(body.sessions[0])
   expect((await getAndroidUsageStatus(getTestUser())).devices[0].sessions_total).toBe(1)
+  const top = await request(app)
+    .get('/productivity/top-apps')
+    .set('Authorization', 'Bearer synthetic')
+    .query({ start: '2026-01-01T00:00:00Z', end: '2026-01-02T00:00:00Z' })
+  expect(top.status).toBe(200)
+  expect(top.body.data.items).toEqual([{ name: 'test.app', display_name: 'Test', hours: 0 }])
   expect(await getActivityWatchDevices(getTestUser())).toEqual([])
   const records = await getProductivity(getTestUser(), new Date('2026-01-01'), new Date('2026-01-02'))
   expect(records).toHaveLength(1)
@@ -142,10 +148,17 @@ test('identical device and session identities stay isolated between accounts', a
   try {
     await importAndroidUsage(getTestUser(), body)
     expect((await getAndroidUsageStatus('native-other')).devices).toEqual([])
+    expect(await getAndroidUsageAppLabels('native-other', ['test.app'])).toEqual(new Map())
     await importAndroidUsage('native-other', {
       ...body,
-      sessions: [{ ...body.sessions[0], end: '2026-01-01T12:02:00Z' }],
+      sessions: [{ ...body.sessions[0], app_label: 'Other account label', end: '2026-01-01T12:02:00Z' }],
     })
+    expect(await getAndroidUsageAppLabels(getTestUser(), ['test.app'])).toEqual(
+      new Map([['test.app', 'Test']]),
+    )
+    expect(await getAndroidUsageAppLabels('native-other', ['test.app'])).toEqual(
+      new Map([['test.app', 'Other account label']]),
+    )
     expect(
       (await query(getTestUser(), 'SELECT observation FROM android_usage_observations')).rows[0].observation
         .end,
@@ -188,4 +201,90 @@ test('cross-midnight retraction removes derived usage on both days and retains t
   const rows = (await query(user, 'SELECT observation FROM android_usage_observations')).rows
   expect(rows).toHaveLength(1)
   expect(rows[0].observation).toMatchObject({ start: session.start, end: session.end, retracted: true })
+})
+
+test('labels come from the latest valid saved native observation without changing raw history', async () => {
+  const user = getTestUser()
+  await importAndroidUsage(user, {
+    ...body,
+    sessions: [
+      body.sessions[0],
+      {
+        ...body.sessions[0],
+        app_label: '  Current app name  ',
+        start: '2026-01-02T12:00:00Z',
+        end: '2026-01-02T13:00:00Z',
+      },
+      {
+        ...body.sessions[0],
+        app_label: ' \t\n ',
+        start: '2026-01-03T12:00:00Z',
+        end: '2026-01-03T13:00:00Z',
+      },
+      {
+        ...body.sessions[0],
+        app_label: undefined,
+        start: '2026-01-04T12:00:00Z',
+        end: '2026-01-04T13:00:00Z',
+      },
+      {
+        ...body.sessions[0],
+        app_label: 'Retracted label',
+        retracted: true,
+        start: '2026-01-05T12:00:00Z',
+        end: '2026-01-05T13:00:00Z',
+      },
+      {
+        ...body.sessions[0],
+        app_label: '\u00a0',
+        start: '2026-01-06T12:00:00Z',
+        end: '2026-01-06T13:00:00Z',
+      },
+      {
+        ...body.sessions[0],
+        app_label: '\ufeff',
+        start: '2026-01-07T12:00:00Z',
+        end: '2026-01-07T13:00:00Z',
+      },
+      {
+        ...body.sessions[0],
+        package_name: 'blank.package',
+        app_label: '\u00a0',
+        start: '2026-01-01T14:00:00Z',
+        end: '2026-01-01T14:01:00Z',
+      },
+      {
+        ...body.sessions[0],
+        package_name: 'blank.package',
+        app_label: '\ufeff',
+        start: '2026-01-01T14:02:00Z',
+        end: '2026-01-01T14:03:00Z',
+      },
+      {
+        ...body.sessions[0],
+        package_name: 'unknown.package',
+        app_label: undefined,
+        start: '2026-01-01T13:00:00Z',
+        end: '2026-01-01T13:01:00Z',
+      },
+    ],
+  })
+  const before = (
+    await query(user, 'SELECT * FROM android_usage_observations ORDER BY package_name, start_time')
+  ).rows
+  expect(
+    await getAndroidUsageAppLabels(user, ['test.app', 'unknown.package', 'missing.package', 'blank.package']),
+  ).toEqual(new Map([['test.app', 'Current app name']]))
+  expect(await getAndroidUsageAppLabels(user, [])).toEqual(new Map())
+  const top = await request(app)
+    .get('/productivity/top-apps')
+    .set('Authorization', 'Bearer synthetic')
+    .query({ start: '2026-01-01T00:00:00Z', end: '2026-01-02T00:00:00Z' })
+  expect(top.status).toBe(200)
+  expect(top.body.data.items).toContainEqual({ name: 'test.app', display_name: 'Current app name', hours: 0 })
+  expect(top.body.data.items).toContainEqual({ name: 'unknown.package', hours: 0 })
+  expect(top.body.data.items).toContainEqual({ name: 'blank.package', hours: 0 })
+  expect(
+    (await query(user, 'SELECT * FROM android_usage_observations ORDER BY package_name, start_time')).rows,
+  ).toEqual(before)
 })
