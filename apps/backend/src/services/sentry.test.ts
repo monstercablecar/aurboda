@@ -80,3 +80,18 @@ describe('initSentry', () => {
     expect(filter(normal, {})).toBe(normal)
   })
 })
+
+test.each(['/api/feedback', '/api/feedback/export', '/api/feedback/screenshots/private-id'])(
+  'drops feedback event %s before external reporting',
+  async (path) => {
+    await initSentry(makeCentralDb('https://abc@o1.ingest.sentry.io/2'))
+    const filter = vi.mocked(Sentry.init).mock.calls.at(-1)?.[0]?.beforeSend
+    if (!filter) throw new Error('Missing filter')
+    expect(
+      filter(
+        { type: undefined, request: { url: 'https://example.com' + path, data: 'PRIVATE_FEEDBACK' } },
+        {},
+      ),
+    ).toBeNull()
+  },
+)

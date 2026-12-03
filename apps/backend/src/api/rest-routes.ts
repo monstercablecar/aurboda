@@ -90,6 +90,7 @@ import { createFeedImageRouter } from '../routes/feed-image-router.ts'
 import { createFeedImagesRouter } from '../routes/feed-images-router.ts'
 import { createFeedPublicRouter } from '../routes/feed-public-router.ts'
 import { createFeedRouter, type FeedDeliver } from '../routes/feed-router.ts'
+import { createFeedbackRouter } from '../routes/feedback-router.ts'
 import { createFoodItemsRouter } from '../routes/food-items-router.ts'
 import { createHomeAssistantRouter } from '../routes/home-assistant-router.ts'
 import { createIconsRouter } from '../routes/icons-router.ts'
@@ -307,6 +308,7 @@ export const mountRestRouters = ({
   wellKnown,
   userDb,
 }: RestRoutesDeps): void => {
+  httpd.use('/feedback', createFeedbackRouter(authMiddleware, centralDb))
   httpd.use('/adhd', createAdhdRouter(authMiddleware))
   httpd.use(createMetricsRouter(authMiddleware, syncProvider))
   httpd.use(createAgentsRouter(apiBaseUrl))

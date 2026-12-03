@@ -16,6 +16,8 @@ import * as Sentry from '@sentry/node'
 
 import type { CentralDb } from './central-db.ts'
 
+import { isFeedbackPath } from './feedback-privacy.ts'
+
 /**
  * Sentry's own process-level integrations, disabled because `api.ts` installs
  * its own handlers that capture and flush before exiting. Left enabled they
@@ -32,7 +34,10 @@ export const initSentry = async (centralDb: CentralDb): Promise<boolean> => {
     integrations: (defaults) =>
       defaults.filter((integration) => !OWN_PROCESS_HANDLER_INTEGRATIONS.includes(integration.name)),
     sendDefaultPii: true,
-    beforeSend: (event) => (event.request?.url?.includes('/family-photos') ? null : event),
+    beforeSend: (event) =>
+      event.request?.url?.includes('/family-photos') || isFeedbackPath(event.request?.url ?? '')
+        ? null
+        : event,
   })
   console.info('🛡️ Sentry error reporting enabled')
   return true

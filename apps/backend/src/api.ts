@@ -178,6 +178,7 @@ import {
 } from './services/feed-refresh.ts'
 import { configureStructuredChallenge } from './services/feed-structured-challenge.ts'
 import { expandFeedActivityWindow, resolveFeedActivity } from './services/feed.ts'
+import { isFeedbackPath } from './services/feedback-privacy.ts'
 import {
   approveFollower,
   type FollowerActions,
@@ -1484,9 +1485,12 @@ const main = async () => {
 
   httpd.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
     const status = isHttpError(err) ? err.status : 500
-    if (status >= 500) console.error(err)
+    if (status >= 500) {
+      if (isFeedbackPath(req.path)) console.error('Feedback request failed')
+      else console.error(err)
+    }
 
-    if (req.user) {
+    if (req.user && !isFeedbackPath(req.path)) {
       auditError(req.user, 'system', auditOperation(req.method, req.route?.path), {
         status,
         ...summarizeAuditError(err),

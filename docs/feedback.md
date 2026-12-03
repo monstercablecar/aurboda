@@ -1,0 +1,13 @@
+# Feedback
+
+Signed-in website users can use **Feedback** in the top right to send a bug report, feature request or general feedback. A subject and details are required. Up to three still PNG, JPEG or WebP screenshots, 3 MiB each and 16 megapixels, may be attached. Images are decoded and re-encoded as WebP with metadata removed. No page URL, browser diagnostics or health records are collected automatically. The form explains that administrators can read the submitted content and account name.
+
+Administrators have a **Feedback** navigation entry at `/admin/feedback`, with type/status filters, paginated submissions, private screenshot viewing/downloading and New/Reviewing/Resolved review states. Every read, screenshot, update and export requires current administrator status. Losing admin access unmounts the inbox; bearer credentials are never placed in image URLs.
+
+**Export all feedback (.json)** appears only on this page. Its dedicated session-authenticated endpoint `/feedback/export` produces a consistent complete snapshot independently of the inbox filters, including sanitized screenshots encoded as `data_base64`. The file identifies its format and version. A failed/canceled export is incomplete and must be retried. No feedback import is offered.
+
+Feedback and attachment bytes live in the instance's central database, outside all personal account databases, health exports, SQL account dumps, Feed and federation. Feedback requests are excluded from personal request/error audits and external Sentry events. This instance-administration feature is intentionally REST-only, like user administration: existing delegated OAuth/MCP health clients must not gain access to users' feedback merely because the authorizing account is an admin. Personal health and MCP schemas/scopes are unchanged. Instance database backups include feedback; ordinary account downloads do not.
+
+Submissions retain their server-authenticated account attribution; deleting a health account does not delete its instance feedback. There is no new feedback deletion endpoint. Limits are ten submissions per account per rolling 24 hours, 10,000 total submissions and 256 MiB sanitized screenshot storage. Quotas are transactionally enforced across accounts, with idempotent submission IDs for safe retries. Upload receiving/decoding has byte, pixel, time and concurrency bounds. Full storage rejects new submissions without affecting existing feedback. Standard central database backups preserve this additive schema; older application images leave it intact.
+
+The feedback form and inbox are website features; no signed Android APK is published by this change.
