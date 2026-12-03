@@ -322,3 +322,17 @@ test('selected query validation audit excludes dynamic paths, keys and error det
     issue_count: 1,
   })
 })
+
+test.each(['body', 'query'] as const)(
+  'feedback %s validation failures leave no personal audit records',
+  (kind) => {
+    vi.mocked(auditWarn).mockClear()
+    const req = createMockReq({ originalUrl: '/feedback', user: 'alice', body: {}, query: {} })
+    const res = createMockRes()
+    const next = vi.fn()
+    if (kind === 'body') validateBody(z.object({ name: z.string() }))(req, res, next)
+    else validateQuery(z.object({ name: z.string() }))(req, res, next)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(auditWarn).not.toHaveBeenCalled()
+  },
+)

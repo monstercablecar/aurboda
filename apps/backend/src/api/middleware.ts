@@ -14,6 +14,7 @@ import { auditError, auditInfo, auditWarn } from '../services/audit-log.ts'
 import { backfillMealFoodItemNames } from '../services/backfill-meal-food-item-names.ts'
 import { backfillScreentimeActivities } from '../services/backfill-screentime-activities.ts'
 import { reconcileExportedSharedFoodItems } from '../services/exported-shared-food.ts'
+import { isFeedbackPath } from '../services/feedback-privacy.ts'
 import { redactGarminLoginAudit } from '../services/redact-garmin-login-audit.ts'
 import { retypeLegacyScreentime } from '../services/retype-legacy-screentime.ts'
 import { summarizeAuditBody, auditOperation } from './audit-body.ts'
@@ -25,6 +26,7 @@ import { summarizeAuditBody, auditOperation } from './audit-body.ts'
 export const createAuditLogMiddleware =
   (auth: Auth, isDeletedUser: (user: string) => boolean = () => false): RequestHandler =>
   (req, res, next) => {
+    if (isFeedbackPath(req.path)) return next()
     if (req.method !== 'GET' && req.method !== 'OPTIONS' && req.method !== 'HEAD') {
       const user = (() => {
         try {

@@ -196,6 +196,7 @@ describe('createAuthMiddleware with an account gate', () => {
     }
     httpd.get('/activities', authMiddleware, ok)
     httpd.post('/activities', authMiddleware, ok)
+    httpd.post('/feedback', authMiddleware, ok)
     httpd.patch('/user/settings', authMiddleware, ok)
     const exportRouter = express.Router()
     exportRouter.post('/dump-link', authMiddleware, ok)
@@ -235,6 +236,12 @@ describe('createAuthMiddleware with an account gate', () => {
     expect(gate.refusal).not.toHaveBeenCalled()
     expect((await supertest(httpd).post('/activities').set(as('alice'))).status).toBe(200)
     expect(gate.refusal).toHaveBeenCalledWith('alice')
+  })
+
+  test('lets a read-only account send feedback while retaining authentication', async () => {
+    const httpd = buildGatedApp()
+    expect((await supertest(httpd).post('/feedback').set(as('expired'))).status).toBe(200)
+    expect((await supertest(httpd).post('/feedback')).status).toBe(401)
   })
 
   test('fails open when the gate lookup throws', async () => {
@@ -333,3 +340,20 @@ test('audit operations retain static route templates, never dynamic paths or unm
     response: undefined,
   })
 })
+
+test.each([200, 400, 500])(
+  'feedback requests leave no personal audit entries, including failures %i',
+  async (status) => {
+    const app = express()
+    app.use(express.json())
+    app.use(createAuditLogMiddleware(auth))
+    app.post('/feedback', (_req, res) => res.status(status).json({ message: 'PRIVATE_FEEDBACK' }))
+    await supertest(app)
+      .post('/feedback')
+      .set('Authorization', 'Bearer token-alice')
+      .send({ title: 'private title' })
+    expect(audit.auditInfo).not.toHaveBeenCalled()
+    expect(audit.auditWarn).not.toHaveBeenCalled()
+    expect(audit.auditError).not.toHaveBeenCalled()
+  },
+)

@@ -4,6 +4,7 @@ import axios from 'axios'
 import { render } from 'preact'
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
 
+import { FeedbackControl } from './components/FeedbackControl'
 import { Footer } from './components/Footer.jsx'
 import { GuestBar } from './components/GuestBar.jsx'
 import { Header } from './components/Header.jsx'
@@ -23,6 +24,7 @@ const ActivityTypeMeta = lazyPage(() => import('./pages/ActivityTypeMeta/index.j
 const MuscleGroup = lazyPage(() => import('./pages/MuscleGroup/index.jsx'), 'MuscleGroup')
 const ActivityTypes = lazyPage(() => import('./pages/ActivityTypes/index.jsx'), 'ActivityTypes')
 const AddData = lazyPage(() => import('./pages/AddData/index.jsx'), 'AddData')
+const Feedback = lazyPage(() => import('./pages/Feedback/index'), 'Feedback')
 const AdminSettings = lazyPage(() => import('./pages/AdminSettings/index.jsx'), 'AdminSettings')
 const AdminUsers = lazyPage(() => import('./pages/AdminUsers/index.jsx'), 'AdminUsers')
 const AdminUserDetail = lazyPage(() => import('./pages/AdminUsers/Detail.jsx'), 'AdminUserDetail')
@@ -149,7 +151,9 @@ function AppShell() {
     <>
       {showNav && <Header />}
       {showNav && <Sidebar />}
+      {showNav && isLoggedIn && <FeedbackControl />}
       <div class="app-content">
+        {showNav && isLoggedIn && <div class="feedback-desktop-space" />}
         {showGuestBar && <GuestBar />}
         {showPlanBanner && <PlanBanner />}
         <main>
@@ -245,6 +249,7 @@ function AppShell() {
             <Route path="/settings" component={Settings} />
             <Route path="/notifications" component={Notifications} />
             <Route path="/audit-log" component={AuditLog} />
+            <Route path="/admin/feedback" component={Feedback} />
             <Route path="/admin" component={AdminSettings} />
             <Route path="/admin/users" component={AdminUsers} />
             <Route path="/admin/users/:username" component={AdminUserDetail} />
