@@ -10,6 +10,10 @@ import { validateBody, validateQuery } from '../validation.ts'
 
 export const createJournalRouter = (auth: AnyMiddleware) => {
   const router = typedRouter()
+  router.get<Record<string, never>, spec.JournalTagUsageResponse>('/tags', auth, async (req, res) => {
+    res.set('Cache-Control', 'private, no-store')
+    res.json({ success: true, data: await service.listJournalTagUsage(req.user ?? '') })
+  })
   router.post<Record<string, never>, spec.MergeJournalTagsResponse, spec.MergeJournalTagsBody>(
     '/tags/merge',
     auth,

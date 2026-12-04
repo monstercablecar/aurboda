@@ -241,6 +241,42 @@ const writeField = (labelText: string, value: string) =>
   })
 
 describe('People presentation', () => {
+  test('finds original and preferred names with or without accents', async () => {
+    const therese = { ...person('friend'), name: 'Thérèse', preferred_name: 'Réz' }
+    const other = { ...person('spouse'), id: '00000000-0000-4000-8000-000000000002', name: 'Other person' }
+    vi.mocked(axios.get).mockImplementation(async (url) => ({
+      data: {
+        success: true,
+        data: String(url).endsWith('/options')
+          ? options
+          : String(url).endsWith('/dashboard')
+            ? dashboard('friend')
+            : [therese, other],
+      },
+    }))
+    act(() =>
+      render(
+        <QueryClientProvider client={client}>
+          <LocationProvider>
+            <People />
+          </LocationProvider>
+        </QueryClientProvider>,
+        container,
+      ),
+    )
+    await settle()
+    expect(container.querySelectorAll('.people-person-card')).toHaveLength(2)
+    for (const term of ['therese', 'rez']) {
+      writeField('Find a person', term)
+      expect(container.querySelectorAll('.people-person-card')).toHaveLength(1)
+      expect(container.querySelector('.people-person-card strong')?.textContent).toBe('Réz')
+    }
+    writeField('Find a person', 'Missing name')
+    expect(container.textContent).toContain('No people match your search.')
+    writeField('Find a person', '')
+    expect(container.querySelectorAll('.people-person-card')).toHaveLength(2)
+  })
+
   test('a fresh account has the exact empty state and no fake dashboard', async () => {
     vi.mocked(axios.get).mockImplementation(async (url) => ({
       data: { success: true, data: String(url).endsWith('/options') ? options : [] },

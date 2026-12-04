@@ -18,6 +18,10 @@ export const validMetrics = [
   'height',
   'basal_metabolic_rate',
   'steps',
+  'weather_code',
+  'weather_temperature',
+  'weather_precipitation',
+  'weather_wind_speed',
   'distance',
   'floors_climbed',
   'calories_active',
@@ -174,6 +178,7 @@ export const dataSourceSchema = z
     'lastfm-auto',
     'mpris',
     'location-detection',
+    'open_meteo',
   ])
   .meta({
     description: 'Source of the data',
@@ -247,6 +252,10 @@ export const metricUnits: Record<MetricType, string> = {
   sleep_total_score: 'score',
   spo2: 'percent',
   steps: 'count',
+  weather_code: 'wmo',
+  weather_temperature: 'celsius',
+  weather_precipitation: 'mm',
+  weather_wind_speed: 'm/s',
   training_impulse: 'TRIMP',
   stress_level: 'score',
   body_battery: 'score',
@@ -404,6 +413,10 @@ export const metricLabels: Record<string, string> = {
   sleep_score: 'Sleep Score',
   spo2: 'SpO2',
   steps: 'Steps',
+  weather_code: 'Weather Code (WMO)',
+  weather_temperature: 'Outdoor Temperature',
+  weather_precipitation: 'Precipitation',
+  weather_wind_speed: 'Wind Speed',
   vo2_max: 'VO2 Max',
   weight: 'Weight',
   zone2_weekly: 'Zone 2 (Weekly)',
@@ -446,6 +459,7 @@ export const sumMetrics: MetricType[] = [
   'hr_zone_5_sec',
   'training_impulse',
   'activity_impulse',
+  'weather_precipitation',
 ]
 
 export const getMetricAggregation = (

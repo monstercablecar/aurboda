@@ -17,3 +17,4 @@ export * from './actor-host.ts'
 export * from './day-overview.ts'
 
 export * from './activitywatch-export.ts'
+export * from './weather.ts'

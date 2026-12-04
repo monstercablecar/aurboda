@@ -24,6 +24,8 @@ Records use stable identifiers, inclusive minimum/exclusive maximum ages, relati
 
 ## User flows
 
+Search the People directory, the activity **With** picker, or Journal's related-record picker by original or preferred name without typing accents. Results keep each existing profile's name and identity.
+
 - Add/edit one of Child, Parent, Lover, Spouse or Friend; specify a birth date or approximate age as of a date, and select support contexts separately from relationship status, goals and interests.
 - Optionally record gender and pronouns, where/when/how you met, and repeatable important dates. Birthdays derive from a recorded birth date; additional annual dates can omit the year. Upcoming dates use the account timezone (UTC fallback); February 29 falls on February 28 in non-leap years. Dates do not automatically schedule reminders.
 - Add private journal entries and memories with optional titles and locations. These remain editable timestamped records and do not produce numeric metrics or inferred advice.

@@ -16,7 +16,9 @@ Shared types and validation are in `packages/api-spec/src/schemas/journal.ts`. J
 
 Workbook attempts are journal entries with a stored definition snapshot, answers keyed by stable prompt identifiers, completed sections, resume section and status. The server chooses the definition when starting an attempt and refuses later definition replacement. A repeat creates a new attempt. Catalog updates do not rewrite past responses.
 
-The API prefix is `/journal`, with `/entries`, `/areas`, `/templates`, `/catalog`, entry `/revisions` and `/attachments`, and authenticated `/attachments/:id` downloads. All owner selection comes from authenticated server context. MCP domain tools call the same services; existing authorization and opt-in AI connection behavior remain unchanged.
+The editor suggests frequently used tags from this account's active entries while keeping typed spellings and comma-separated entry. Select a suggestion to apply it. The list shows the total matching the active filters, and a saved entry can open the existing Timeline around its occurrence time.
+
+The API prefix is `/journal`, with `/tags`, `/entries`, `/areas`, `/templates`, `/catalog`, entry `/revisions` and `/attachments`, and authenticated `/attachments/:id` downloads. All owner selection comes from authenticated server context. MCP domain tools call the same services; existing authorization and opt-in AI connection behavior remain unchanged.
 
 ## Export and other-agent handoff
 

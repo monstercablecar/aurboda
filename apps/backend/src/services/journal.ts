@@ -13,6 +13,7 @@ import type {
   JournalRevision,
   JournalWorkbookState,
   MergeJournalTagsBody,
+  JournalTagUsage,
 } from '@aurboda/api-spec'
 
 import {
@@ -31,7 +32,7 @@ import { z } from 'zod'
 
 import type { Queryable } from '../db/pool.ts'
 
-import { withUserTransaction } from '../db/connection.ts'
+import { query, withUserTransaction } from '../db/connection.ts'
 import { httpError } from '../http-error.ts'
 import { JOURNAL_CATALOG } from './journal-catalog.ts'
 import { validateJournalLinks } from './private-links.ts'
@@ -470,6 +471,20 @@ export const deleteJournalAttachment = (user: string, id: string) =>
       throw httpError(404, 'Journal attachment not found.')
     }
   })
+
+export const listJournalTagUsage = async (user: string): Promise<JournalTagUsage[]> =>
+  (
+    await query<JournalTagUsage>(
+      user,
+      `SELECT tag.value, count(DISTINCT e.id)::int AS count
+       FROM journal_entries e
+       CROSS JOIN LATERAL jsonb_array_elements_text(e.payload->'tags') AS tag(value)
+       WHERE e.deleted_at IS NULL
+       GROUP BY tag.value
+       ORDER BY count DESC, tag.value
+       LIMIT 200`,
+    )
+  ).rows
 
 export const mergeJournalTags = (user: string, input: MergeJournalTagsBody) =>
   transact(user, async (tx) => {

@@ -89,6 +89,31 @@ test('links use canonical IDs and fresh names; deleting a person leaves activiti
   ).toEqual(e.links)
   expect((await getTestDbClient().query('SELECT id FROM activities WHERE id=$1', [a])).rowCount).toBe(1)
 })
+test('private record search finds both full and preferred names without accents', async () => {
+  const p = await person()
+  await people.updatePerson(user, p.id, { name: 'Thérèse', preferred_name: 'Réz' })
+  const other = await createTestDatabase()
+  const pool = createRolePool({ connectionString: other.uri, max: 2 })
+  _setDbForUser('other_link_search_owner', pool)
+  try {
+    expect(await links.privateLinkTargets(user, 'therese')).toContainEqual({
+      id: p.id,
+      kind: 'person',
+      name: 'Réz',
+    })
+    expect(await links.privateLinkTargets(user, 'Rez')).toContainEqual({
+      id: p.id,
+      kind: 'person',
+      name: 'Réz',
+    })
+    expect(await links.privateLinkTargets(user, '%')).toEqual([])
+    expect(await links.privateLinkTargets('other_link_search_owner', 'therese')).toEqual([])
+  } finally {
+    await pool.end()
+    await other.drop()
+  }
+})
+
 test('merged source associations update every member and leave unrelated activities alone', async () => {
   const p = await person(),
     a = await activity(),

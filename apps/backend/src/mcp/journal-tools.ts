@@ -8,6 +8,12 @@ import { jsonResponse, type McpServer } from './helpers.ts'
 
 export const registerJournalTools = (server: McpServer, user: string) => {
   server.tool(
+    'list_journal_tags',
+    'List up to 200 of your most used private Journal tags. Counts include live entries only.',
+    {},
+    async () => jsonResponse({ success: true, data: await service.listJournalTagUsage(user) }),
+  )
+  server.tool(
     'merge_journal_tags',
     'Merge an exact Journal tag, including trashed entries; each changed entry retains a revision.',
     { ...spec.mergeJournalTagsBodySchema.shape },
