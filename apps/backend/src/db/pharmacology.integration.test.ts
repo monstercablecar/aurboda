@@ -16,12 +16,14 @@ import {
   createTreatmentSession,
   createTreatmentType,
   exportPharmacology,
+  getAssessment,
   listAdministrations,
   listTreatmentTypes,
   getTreatmentSession,
   listQuestionnaires,
   updateAdministration,
   updateContextEvent,
+  updateQuestionnaire,
   updateSubstance,
 } from './pharmacology.ts'
 
@@ -49,6 +51,78 @@ describe('pharmacology database and service integration', () => {
     expect(first[2].default_follow_up_hours).toEqual([24, 48, 72, 168])
     await query(user, pharmacologyTables.treatment_types_seed)
     expect(await listTreatmentTypes(user)).toEqual(first)
+  })
+
+  test('adds optional mood ratings to daily check-ins and preserves responses and later customizations', async () => {
+    const user = getTestUser()
+    const morning = await createQuestionnaire(user, {
+      stable_key: 'morning',
+      display_name: 'My morning check-in',
+      moment: 'morning',
+      enabled: true,
+      questions: [
+        {
+          stable_key: 'my_notes',
+          prompt: 'Morning thoughts',
+          response_type: 'long_text',
+          required: false,
+          enabled: true,
+          sort_order: 10,
+          anchors: {},
+          config: {},
+        },
+      ],
+    })
+    const first = morning.questions[0]
+    const assessment = await createAssessment(user, {
+      template_id: morning.id,
+      assessed_at: '2026-11-09T15:00:00Z',
+      timezone: 'UTC',
+      responses: [{ question_id: first.id, question_version: first.version, value: 'Prior answer' }],
+    })
+    const seed = async () => {
+      await query(user, pharmacologyTables.questionnaire_templates_seed)
+      await query(user, pharmacologyTables.assessment_questions_seed)
+      await query(user, pharmacologyTables.assessment_question_versions_seed)
+    }
+
+    await seed()
+    const templates = await listQuestionnaires(user)
+    for (const moment of ['morning', 'midday', 'evening']) {
+      const daily = templates.find((template) => template.stable_key === moment)!
+      const mood = daily.questions.filter((question) => question.stable_key === 'mood_rating')
+      expect(mood).toHaveLength(1)
+      expect(mood[0]).toMatchObject({
+        config: { min: 0, max: 10, step: 1 },
+        enabled: true,
+        prompt: 'Mood',
+        required: false,
+        response_type: 'likert',
+      })
+    }
+    const seededMorning = templates.find((template) => template.id === morning.id)!
+    expect(seededMorning.display_name).toBe(morning.display_name)
+    expect(seededMorning.questions.find((question) => question.id === first.id)).toEqual(first)
+    const mood = seededMorning.questions.find((question) => question.stable_key === 'mood_rating')!
+    const zero = await createAssessment(user, {
+      template_id: morning.id,
+      assessed_at: '2026-11-10T15:00:00Z',
+      timezone: 'UTC',
+      responses: [{ question_id: mood.id, question_version: mood.version, value: 0 }],
+    })
+    const edited = await updateQuestionnaire(user, morning.id, {
+      questions: seededMorning.questions.map((question) =>
+        question.id === mood.id ? { ...question, enabled: false, prompt: 'Morning mood' } : question,
+      ),
+    })
+
+    await seed()
+    expect((await listQuestionnaires(user)).find((template) => template.id === morning.id)).toEqual(edited)
+    expect(await getAssessment(user, assessment.id)).toEqual(assessment)
+    expect((await getAssessment(user, zero.id))?.responses[0]).toMatchObject({
+      question_prompt: 'Mood',
+      value: 0,
+    })
   })
 
   test('upgrades existing catalogs while preserving customized types, questionnaires and session facts', async () => {

@@ -388,6 +388,25 @@
   border-color: color-mix(in srgb, var(--treatment-green) 35%, var(--color-border));
 }
 
+.assessment-card-actions {
+  display: grid;
+  flex-shrink: 0;
+}
+
+.assessment-customize {
+  background: transparent;
+  border: 0;
+  color: var(--color-accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  justify-self: end;
+  min-height: 32px;
+  padding: 0.2rem 0.35rem;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
 .two-column-sections,
 .library-columns {
   display: grid;
@@ -755,13 +774,13 @@
 }
 
 .likert-segments {
-  flex-wrap: nowrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
 }
 
 .likert-segments .segment {
   border-radius: 0.5rem;
-  flex: 1;
-  min-width: 44px;
+  padding-inline: 0.3rem;
 }
 
 .anchor-labels {
