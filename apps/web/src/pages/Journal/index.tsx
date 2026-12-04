@@ -9,15 +9,20 @@ import type {
   JournalEntriesQuery,
 } from '@aurboda/api-spec'
 
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { journalApi } from '../../state/api/journal'
 import { auth } from '../../state/auth'
+import { currentSessionGeneration } from '../../state/sessionBoundary'
+import { timelineHref } from '../Timeline/viewHash'
 import { AudioRecorder, AttachmentView } from './Audio'
 import { JournalDraft, blankEntry, entryFields } from './drafts'
+import { JournalWeather } from './JournalWeather'
 import { PrivatePreview } from './PrivatePreview'
 import { RelatedRecords } from './RelatedRecords'
+import { TagsInput } from './TagsInput'
 import './journal.css'
 
 const download = (name: string, data: string, type: string) => {
@@ -62,6 +67,38 @@ const localDate = (iso: string) => {
 const currentSection = (workbook: NonNullable<JournalEntry['workbook']>) =>
   workbook.definition.sections.find((s) => s.id === workbook.current_section) ??
   workbook.definition.sections[0]
+function EntryNavigation({
+  entry,
+  time,
+  neighbors,
+  onNavigate,
+}: {
+  entry?: JournalEntry
+  time: string
+  neighbors: { previous: JournalEntry | null; next: JournalEntry | null }
+  onNavigate: (entry: JournalEntry) => void
+}) {
+  const instant = new Date(time)
+  const timeline =
+    entry && !entry.deleted_at && Number.isFinite(instant.getTime()) ? timelineHref(instant) : undefined
+  if (!timeline && !neighbors.previous && !neighbors.next) return null
+  return (
+    <nav class="journal-row" aria-label="Journal entry navigation">
+      {timeline && <a href={timeline}>View on Timeline</a>}
+      {(['previous', 'next'] as const).map((direction) => {
+        const neighbor = neighbors[direction]
+        return (
+          neighbor && (
+            <button key={direction} onClick={() => onNavigate(neighbor)}>
+              {direction === 'previous' ? '← Previous' : 'Next →'}: {neighbor.title || 'Untitled entry'}
+            </button>
+          )
+        )
+      })}
+    </nav>
+  )
+}
+
 function Editor({
   initial,
   areas,
@@ -96,6 +133,11 @@ function Editor({
     else pendingMedia.current.delete(key)
   }
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const tagUsage = useQuery({
+    queryKey: ['journal-tag-usage', currentSessionGeneration()],
+    queryFn: journalApi.tags,
+    staleTime: 60_000,
+  })
   const value = draft.value
   const edit = (patch: Partial<CreateJournalEntryBody>) => draft.edit({ ...draft.value, ...patch })
   useEffect(() => {
@@ -211,6 +253,7 @@ function Editor({
         value={value.title}
         onInput={(e) => edit({ title: e.currentTarget.value })}
       />
+      <JournalWeather occurredAt={value.occurred_at} />
       <div class="journal-row">
         <label>
           Date{' '}
@@ -389,24 +432,15 @@ function Editor({
           onInput={(e) => edit({ content: e.currentTarget.value })}
         />
       )}
-      <label>
-        Tags, separated by commas{' '}
-        <input
-          value={value.tags.join(', ')}
-          onChange={(e) =>
-            edit({
-              tags: [
-                ...new Set(
-                  e.currentTarget.value
-                    .split(',')
-                    .map((t) => t.trim())
-                    .filter(Boolean),
-                ),
-              ].slice(0, 30),
-            })
-          }
+      <div>
+        <label for="journal-entry-tags">Tags, separated by commas</label>
+        <TagsInput
+          id="journal-entry-tags"
+          tags={value.tags}
+          options={tagUsage.data}
+          onChange={(tags) => edit({ tags })}
         />
-      </label>
+      </div>
       <div class="journal-row">
         {(['favorite', 'pinned', 'resurface'] as const).map((field) => (
           <label>
@@ -449,24 +483,17 @@ function Editor({
         ))}
       </details>
       <RelatedRecords links={value.links} onChange={(links) => edit({ links })} />
-      <nav class="journal-row" aria-label="Adjacent entries">
-        {(['previous', 'next'] as const).map(
-          (direction) =>
-            neighbors[direction] && (
-              <button
-                onClick={() =>
-                  void action(async () => {
-                    const saved = await draft.flush()
-                    if (saved) onNavigate(neighbors[direction]!)
-                  })
-                }
-              >
-                {direction === 'previous' ? '← Previous' : 'Next →'}:{' '}
-                {neighbors[direction]!.title || 'Untitled entry'}
-              </button>
-            ),
-        )}
-      </nav>
+      <EntryNavigation
+        entry={draft.server}
+        time={value.occurred_at}
+        neighbors={neighbors}
+        onNavigate={(neighbor) =>
+          void action(async () => {
+            const saved = await draft.flush()
+            if (saved) onNavigate(neighbor)
+          })
+        }
+      />
       <div class="journal-row">
         <button
           onClick={() =>
@@ -578,6 +605,7 @@ function Source({ definition }: { definition: JournalWorkbookDefinition }) {
 // eslint-disable-next-line complexity
 export function Journal() {
   const location = useLocation()
+  const queryClient = useQueryClient()
   const [areas, setAreas] = useState<JournalArea[]>([])
   const [templates, setTemplates] = useState<JournalTemplate[]>([])
   const [catalog, setCatalog] = useState<JournalWorkbookDefinition[]>([])
@@ -603,8 +631,21 @@ export function Journal() {
   const [category, setCategory] = useState('')
   const [audience, setAudience] = useState('')
   const [format, setFormat] = useState('')
+  const hasFilters = [
+    query.area_id,
+    query.search,
+    query.tag,
+    query.from,
+    query.to,
+    query.kind,
+    query.favorite,
+    query.related_id,
+  ].some(Boolean)
   const prompted = location.path === '/journal/prompted'
-  const refresh = () => setReload((n) => n + 1)
+  const refresh = () => {
+    setReload((n) => n + 1)
+    void queryClient.invalidateQueries({ queryKey: ['journal-tag-usage'] })
+  }
   const action = async (fn: () => Promise<unknown>) => {
     setError('')
     setBusy(true)
@@ -1085,7 +1126,12 @@ export function Journal() {
               )}
               <div class="journal-row">
                 <h2>{query.deleted === 'true' ? 'Trash' : prompted ? 'Your reflections' : 'All entries'}</h2>
-                <span>{total} entries</span>
+                {!busy && !error && (
+                  <span role="status">
+                    {total.toLocaleString()} {hasFilters ? 'matching ' : ''}
+                    {total === 1 ? 'entry' : 'entries'}
+                  </span>
+                )}
               </div>
               <div class="journal-filters">
                 <input

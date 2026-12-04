@@ -14,6 +14,7 @@ import {
   updatePerson,
 } from '../../state/api/people'
 import { auth } from '../../state/auth'
+import { searchFold } from '../../utils/searchFold'
 import { CareEthicsGuide } from './CareEthicsGuide'
 import { PersonDashboard } from './Dashboard'
 import { HelpTree } from './HelpTree'
@@ -69,6 +70,7 @@ function PeopleForUser() {
   const ethicsButton = useRef<HTMLButtonElement>(null)
   const [editor, setEditor] = useState<'add' | 'edit' | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [search, setSearch] = useState('')
   const personId = query.person
   const selectPerson = (id?: string) => {
     const params = new URLSearchParams(query)
@@ -152,6 +154,11 @@ function PeopleForUser() {
       </div>
     )
   }
+  const needle = searchFold(search)
+  const matchingPeople = people.data.filter(
+    ({ name, preferred_name }) =>
+      searchFold(name).includes(needle) || searchFold(preferred_name ?? '').includes(needle),
+  )
   return (
     <div class="people-page">
       {helpOpen && (
@@ -245,8 +252,13 @@ function PeopleForUser() {
                 Add Person
               </button>
             </header>
+            <label>
+              Find a person{' '}
+              <input type="search" value={search} onInput={(event) => setSearch(event.currentTarget.value)} />
+            </label>
+            {matchingPeople.length === 0 && <p role="status">No people match your search.</p>}
             <div class="people-grid">
-              {people.data.map((person) => (
+              {matchingPeople.map((person) => (
                 <PersonCard
                   key={person.id}
                   person={person}

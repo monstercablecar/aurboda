@@ -182,6 +182,11 @@ export const DATA_SOURCE_LINKS: (Omit<NavigationLink, 'href'> & { path: string }
     description: 'Connect phone location from Home Assistant.',
   },
   {
+    label: 'Weather',
+    path: '/data-sources/weather',
+    description: 'The weather where you were, from Open-Meteo.',
+  },
+  {
     label: 'Calendars',
     path: '/data-sources/calendars',
     description: 'Connect calendar events through ICS feeds.',

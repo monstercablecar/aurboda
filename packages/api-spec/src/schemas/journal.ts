@@ -170,6 +170,12 @@ export const journalEntryResponseSchema = z
 export const journalEntriesResponseSchema = z
   .object({ success: z.literal(true), data: z.array(journalEntrySchema), total: z.number() })
   .meta({ id: 'JournalEntriesResponse' })
+export const journalTagUsageSchema = z
+  .object({ value: z.string(), count: z.number().int().positive() })
+  .meta({ id: 'JournalTagUsage' })
+export const journalTagUsageResponseSchema = z
+  .object({ success: z.literal(true), data: z.array(journalTagUsageSchema) })
+  .meta({ id: 'JournalTagUsageResponse' })
 export const journalAreasResponseSchema = z
   .object({ success: z.literal(true), data: z.array(journalAreaSchema) })
   .meta({ id: 'JournalAreasResponse' })
@@ -199,6 +205,8 @@ export type CreateJournalEntryBody = z.infer<typeof createJournalEntryBodySchema
 export type UpdateJournalEntryBody = z.infer<typeof updateJournalEntryBodySchema>
 export type JournalEntriesQuery = z.infer<typeof journalEntriesQuerySchema>
 export type JournalDeleteQuery = z.infer<typeof journalDeleteQuerySchema>
+export type JournalTagUsage = z.infer<typeof journalTagUsageSchema>
+export type JournalTagUsageResponse = z.infer<typeof journalTagUsageResponseSchema>
 export type JournalArea = z.infer<typeof journalAreaSchema>
 export type CreateJournalAreaBody = z.infer<typeof createJournalAreaBodySchema>
 export type UpdateJournalAreaBody = z.infer<typeof updateJournalAreaBodySchema>

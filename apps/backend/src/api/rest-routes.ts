@@ -131,6 +131,7 @@ import { createTracksRouter } from '../routes/tracks-router.ts'
 import { createTrainingLoadRouter } from '../routes/training-load-router.ts'
 import { createTreatmentCheckinsRouter } from '../routes/treatment-checkins-router.ts'
 import { createTrendsRouter } from '../routes/trends-router.ts'
+import { createWeatherRouter } from '../routes/weather-router.ts'
 import { createWebAuthnRouter } from '../routes/webauthn-router.ts'
 import { createWellKnownRouter, type WellKnownConfig } from '../routes/well-known-router.ts'
 import { createWorkRouter } from '../routes/work-router.ts'
@@ -372,6 +373,7 @@ export const mountRestRouters = ({
     '/home-assistant',
     createHomeAssistantRouter(authMiddleware, { client: homeAssistant, getSettings }),
   )
+  httpd.use('/weather', createWeatherRouter(authMiddleware))
   httpd.use(createSettingsRouter(authMiddleware, onHrSettingsChanged, onProfileChanged))
   httpd.use(createAuditLogRouter(authMiddleware))
   httpd.use('/export', createExportRouter({ authMiddleware, ...dataExport }))

@@ -116,6 +116,7 @@ it('hides empty groups and filters collapsed navigation, while Settings remains 
     '/data-sources/activitywatch-android',
     '/data-sources/rescue-time',
     '/data-sources/lastfm',
+    '/data-sources/weather',
     '/data-sources/owntracks',
     '/data-sources/calendars',
   ]

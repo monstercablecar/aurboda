@@ -96,3 +96,4 @@ export * from './schedules.ts'
 export * from './adhd.ts'
 
 export * from './android-usage.ts'
+export * from './weather.ts'
