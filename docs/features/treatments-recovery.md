@@ -68,6 +68,8 @@ Reminder settings are stored as regimen metadata only. Notification delivery is 
 
 Use **Add PRN** for an as-needed administration, **Add context** for illness/travel/stress and similar observations, and **Journal → New session** for a treatment. New sessions initially select **Chamomile**, followed by **Meditation** in the type list. These are optional journaling examples, without seeded substances, doses, or follow-up schedules. Custom types follow, with **Ketamine** farther down and still available. If Chamomile is inactive or unavailable, the form requires an explicit type choice. All types remain editable in the Library; adding these defaults preserves existing type customizations and saved session facts. Ketamine retains its pre-session/post-session/next-day forms and 24/48/72/168-hour follow-up interval metadata.
 
+On **Treatments → Today**, the Morning, Midday, and Evening check-ins each include an optional **Mood** rating from 0 to 10. **Customize**, above **Check in**, opens the editor for that check-in. You can edit prompts, rating bounds and labels, add questions, or disable questions. Mood ratings are stored as individual check-in answers by default.
+
 Questionnaires are also managed in the Library. The editor supports all response types, individual question enable/disable, scale bounds and anchors, choice lists, stable analytics metric names, and question ordering. Saving an edit creates immutable definition snapshots so prior responses retain their original meaning.
 
 ## Viewing and analyzing results
