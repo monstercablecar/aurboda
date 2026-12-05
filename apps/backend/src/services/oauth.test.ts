@@ -15,6 +15,7 @@ import {
 const createMockCentralDb = () =>
   ({
     createOAuthClient: vi.fn(),
+    getPasswordResetId: vi.fn(async () => null),
     getOAuthClient: vi.fn(),
     saveAuthorizationCode: vi.fn(),
     consumeAuthorizationCode: vi.fn(),
@@ -361,4 +362,40 @@ describe('oauth service', () => {
       expect(isOAuthAccessToken('aur_rt_something')).toBe(false)
     })
   })
+})
+
+test('pending accounts cannot issue, exchange or refresh OAuth credentials', async () => {
+  const centralDb = createMockCentralDb()
+  vi.mocked(centralDb.getPasswordResetId).mockResolvedValue('pending-reset')
+  centralDb.consumeAuthorizationCode.mockResolvedValue({ username: 'alice' })
+  centralDb.getOAuthToken.mockResolvedValue({ username: 'alice', client_id: 'client', token_type: 'refresh' })
+  await expect(
+    createAuthorizationCode(
+      { centralDb },
+      {
+        username: 'alice',
+        client_id: 'client',
+        redirect_uri: 'https://example.test/cb',
+        code_challenge: 'x',
+        code_challenge_method: 'S256',
+      },
+    ),
+  ).rejects.toThrow('Change your password')
+  await expect(
+    exchangeAuthorizationCode(
+      { centralDb },
+      {
+        code: 'synthetic-code',
+        client_id: 'client',
+        redirect_uri: 'https://example.test/cb',
+        code_verifier: 'synthetic-verifier',
+      },
+    ),
+  ).rejects.toThrow('Change your password')
+  await expect(
+    refreshAccessToken({ centralDb }, { refresh_token: 'synthetic-refresh', client_id: 'client' }),
+  ).rejects.toThrow('Change your password')
+  expect(centralDb.saveAuthorizationCode).not.toHaveBeenCalled()
+  expect(centralDb.saveOAuthToken).not.toHaveBeenCalled()
+  expect(centralDb.revokeOAuthToken).not.toHaveBeenCalled()
 })

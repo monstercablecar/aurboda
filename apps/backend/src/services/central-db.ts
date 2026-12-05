@@ -7,6 +7,7 @@ import { NUTRIENT_FIELD_NAMES, type OfficialFeedSetting, type SmtpSecurity } fro
 import pg from 'pg'
 
 import { createRolePool, type Queryable, type UserDb, withTransaction } from '../db/pool.ts'
+import { type AccountPasswords, createAccountPasswords } from './account-passwords.ts'
 import {
   type AccountEmailTokensApi,
   createAccountEmailTokensApi,
@@ -193,6 +194,7 @@ export interface CentralDb
   extends
     CentralResourcesApi,
     AccountEmailTokensApi,
+    AccountPasswords,
     SharedFoodItemsApi,
     CentralImportJobsApi,
     DeletedUsernamesApi,
@@ -594,6 +596,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
 
     ...createCentralResourcesApi(deps),
     ...createAccountEmailTokensApi(getClient, deps.withTransaction),
+    ...createAccountPasswords(deps.withTransaction),
     ...createSharedFoodItemsApi(getClient),
     ...createCentralImportJobsApi(getClient),
     ...createDeletedUsernamesApi(getClient, deps.withTransaction),

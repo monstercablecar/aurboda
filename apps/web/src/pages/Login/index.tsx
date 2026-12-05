@@ -15,6 +15,9 @@ import {
 import { oidcErrorMessage } from '../../utils/oidc'
 import './style.css'
 
+const PasswordChangedNotice = ({ show }: { show: boolean }) =>
+  show ? <p role="status">Password changed. Sign in with your new password to continue.</p> : null
+
 export function Login() {
   const { route, query } = useLocation()
   const [error, setError] = useState<string | null>(null)
@@ -75,6 +78,7 @@ export function Login() {
   return (
     <div class="login-page">
       <h1>Login</h1>
+      <PasswordChangedNotice show={query.password_changed === '1'} />
 
       {oidcError && <p class="error oidc-error">{oidcError}</p>}
 

@@ -63,6 +63,7 @@ const buildApp = ({
     authMiddleware: ((_req: express.Request, _res: express.Response, next: express.NextFunction) =>
       next()) as never,
     centralDb: {
+      withPasswordLogin: <T>(_username: string, run: (resetId: string | null) => Promise<T>) => run(null),
       ensureUserAccount,
       getAdminCount: vi.fn(async () => 1),
       getAdmins: vi.fn(async () => ['fiddur']),
