@@ -183,8 +183,12 @@ export const registerAuthRoutes = ({
     // is a server fault. Those are logged here and answered 503, because the
     // central handler replies with `err.message` and a pg failure's message
     // names internal hosts, database names and connection limits.
+    let token: string
     try {
-      await loginToUserDb(user, password)
+      token = await centralDb.withPasswordLogin(user, async (resetId) => {
+        await loginToUserDb(user, password)
+        return resetId ? auth.createPasswordResetToken(user, resetId) : auth.createToken(user)
+      })
     } catch (err) {
       if (isInvalidPasswordError(err)) return next(unauthorized)
       attempt.inconclusive()
@@ -196,7 +200,6 @@ export const registerAuthRoutes = ({
     // the auth middleware migrate, and `query()` repairs drift lazily when a
     // statement hits a schema error (#1125).
     attempt.succeeded()
-    const token = auth.createToken(user)
     const isAdmin = await centralDb.isAdmin(user)
 
     centralDb

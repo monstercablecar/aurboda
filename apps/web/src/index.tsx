@@ -7,6 +7,7 @@ import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
 import { Footer } from './components/Footer.jsx'
 import { GuestBar } from './components/GuestBar.jsx'
 import { Header } from './components/Header.jsx'
+import { PasswordChangeBoundary } from './components/PasswordChangeBoundary'
 import { PlanBanner } from './components/PlanBanner.jsx'
 import { SessionBoundary } from './components/SessionBoundary'
 import { Sidebar } from './components/Sidebar.jsx'
@@ -262,7 +263,9 @@ export function App() {
   return (
     <SessionBoundary>
       <LocationProvider>
-        <AppShell />
+        <PasswordChangeBoundary>
+          <AppShell />
+        </PasswordChangeBoundary>
         <ReactQueryDevtools initialIsOpen={false} />
       </LocationProvider>
     </SessionBoundary>

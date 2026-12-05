@@ -80,3 +80,28 @@ describe('initSentry', () => {
     expect(filter(normal, {})).toBe(normal)
   })
 })
+
+test.each([
+  '/account/password',
+  '/api/account/password',
+  '/api/account/password?source=web',
+  '/admin/users/test-user/password',
+  '/api/admin/users/test-user/password',
+  '/api/admin/users/test-user/password/',
+])('drops password-change event %s before external reporting', async (path) => {
+  await initSentry(makeCentralDb('https://abc@o1.ingest.sentry.io/2'))
+  const filter = vi.mocked(Sentry.init).mock.calls.at(-1)?.[0]?.beforeSend
+  if (!filter) throw new Error('Missing filter')
+  expect(
+    filter(
+      {
+        type: undefined,
+        request: {
+          url: 'https://example.com' + path,
+          data: { current_password: 'synthetic current', new_password: 'synthetic temporary' },
+        },
+      },
+      {},
+    ),
+  ).toBeNull()
+})

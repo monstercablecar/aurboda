@@ -1,3 +1,9 @@
+import type { Queryable } from '../../db/pool.ts'
+const unusedTx: Queryable = {
+  query: async () => {
+    throw new Error('Unexpected central query in fixture')
+  },
+}
 import express, { json } from 'express'
 import request from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -72,6 +78,8 @@ describe('parseBasicAuth', () => {
 
 describe('OwnTracks Router', () => {
   const mockDeps: OwnTracksDeps = {
+    withPasswordLogin: <T>(_username: string, run: (resetId: string | null, tx: Queryable) => Promise<T>) =>
+      run(null, unusedTx),
     insertLocation: vi.fn(),
     insertPlace: vi.fn(),
     loginToUserDb: vi.fn(),
@@ -388,4 +396,29 @@ describe('OwnTracks Router', () => {
       expect(mockDeps.insertLocation).toHaveBeenCalledTimes(1)
     })
   })
+})
+
+test('OwnTracks proves the password but refuses pending accounts before writing location data', async () => {
+  const insertLocation = vi.fn()
+  const loginToUserDb = vi.fn(async () => {})
+  const app = express()
+    .use(json())
+    .use(
+      '/ownTracks',
+      createOwnTracksRouter({
+        loginToUserDb,
+        insertLocation,
+        insertPlace: vi.fn(),
+        withPasswordLogin: <T>(_username: string, run: (id: string | null, tx: Queryable) => Promise<T>) =>
+          run('pending-reset', unusedTx),
+      }),
+    )
+  const result = await request(app)
+    .post('/ownTracks')
+    .set('Authorization', 'Basic ' + Buffer.from('alice:synthetic starter').toString('base64'))
+    .send({ _type: 'location', lat: 1, lon: 2, tst: 1705936800 })
+  expect(loginToUserDb).toHaveBeenCalledOnce()
+  expect(result.status).toBe(403)
+  expect(result.body.code).toBe('password_change_required')
+  expect(insertLocation).not.toHaveBeenCalled()
 })

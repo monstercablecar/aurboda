@@ -106,6 +106,7 @@ import { registerWorkTools } from './mcp/work-tools.ts'
 import { type AccountGate, safeRefusal } from './services/account-gate.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
 import { isOAuthAccessToken, validateAccessToken } from './services/oauth.ts'
+import { PASSWORD_CHANGE_REQUIRED } from './services/password-change-gate.ts'
 import { accountUploadLimiter } from './services/rate-limit.ts'
 import { isMutatingMcpTool, mcpToolCallNames } from './services/usage-channel.ts'
 import { recordUsage } from './services/usage-recorder.ts'
@@ -344,7 +345,17 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
   }
 
   router.post('/', json({ limit: '4mb' }), async (req: Request, res: Response) => {
-    const user = await getAuthenticatedUser(req)
+    let user: string | null
+    try {
+      user = await getAuthenticatedUser(req)
+      if (user && deps.centralDb && (await deps.centralDb.getPasswordResetId(user))) {
+        res.status(403).set('Cache-Control', 'no-store').json(PASSWORD_CHANGE_REQUIRED)
+        return
+      }
+    } catch {
+      res.status(503).json({ error: 'Account access is temporarily unavailable.' })
+      return
+    }
     if (!user) {
       if (deps.webHost) {
         res.set(
