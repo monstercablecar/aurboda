@@ -165,3 +165,36 @@ test('requires a time choice when items in the confirmation already have differe
     }),
   )
 })
+
+test('does not offer to overwrite sibling times when the confirmation refreshes in an open dialog', async () => {
+  openCorrection()
+  await vi.waitFor(() => expect(button('Whole regimen')).toBeTruthy())
+  expect(field('Actual time for all entries').value).toBe(isoToLocalDateTime(first.administered_at))
+
+  act(() => {
+    client.setQueryData(
+      ['pharmacology', 'regimen-confirmation', first.id],
+      [first, { ...second, administered_at: '2026-11-10T09:30:00.000Z' }],
+    )
+  })
+  await vi.waitFor(() => expect(field('Actual time for all entries').value).toBe(''))
+  expect(button('Save correction').disabled).toBe(true)
+  expect(api.correctRegimenConfirmation).not.toHaveBeenCalled()
+})
+
+test('a route correction does not resend an untouched dose changed on another device', async () => {
+  openCorrection()
+  await vi.waitFor(() => expect(button('Individual item')).toBeTruthy())
+  act(() => button('Individual item').click())
+  setValue(field('Administration'), 'second')
+  expect(field('Dose').value).toBe('20')
+  setValue(field('Route'), 'oral')
+
+  act(() => {
+    client.setQueryData(['pharmacology', 'regimen-confirmation', first.id], [first, { ...second, dose: 30 }])
+  })
+  await vi.waitFor(() => expect(field('Dose').value).toBe('30'))
+  expect(field('Route').value).toBe('oral')
+  act(() => button('Save correction').click())
+  await vi.waitFor(() => expect(api.updateAdministration).toHaveBeenCalledWith('second', { route: 'oral' }))
+})

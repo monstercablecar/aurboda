@@ -57,14 +57,13 @@ function CorrectionForm({
   const mixedTimes = group.some((event) => event.administered_at !== administration.administered_at)
   const initialTime = mixedTimes ? '' : isoToLocalDateTime(administration.administered_at)
   const initial = doseDetails(administration)
-  const [actualLocal, setActualLocal] = useState(initialTime)
-  const [dose, setDose] = useState(initial.dose)
-  const [unit, setUnit] = useState(initial.unit)
-  const [route, setRoute] = useState(initial.route)
+  const [draft, setDraft] = useState<Partial<DoseDetails & { actualLocal: string }>>({})
   const [reason, setReason] = useState('')
   const [mistake, setMistake] = useState(false)
+  const values = { ...initial, actualLocal: initialTime, ...draft }
+  const { actualLocal } = values
   const timeChanged = !['', initialTime].includes(actualLocal)
-  const details = detailChanges(initial, { dose, unit, route })
+  const details = detailChanges(initial, values)
   const canSave = mistake || timeChanged || (!wholeRegimen && Object.keys(details).length > 0)
   const mutation = useMutation({
     mutationFn: async () => {
@@ -121,7 +120,7 @@ function CorrectionForm({
                   required
                   type="datetime-local"
                   value={actualLocal}
-                  onInput={(event) => setActualLocal(event.currentTarget.value)}
+                  onInput={(event) => setDraft({ ...draft, actualLocal: event.currentTarget.value })}
                 />
                 {mixedTimes && (
                   <small>These entries have different times. Choose a time to apply to all.</small>
@@ -135,24 +134,24 @@ function CorrectionForm({
                       min="0"
                       step="any"
                       type="number"
-                      value={dose}
-                      onInput={(event) => setDose(event.currentTarget.value)}
+                      value={values.dose}
+                      onInput={(event) => setDraft({ ...draft, dose: event.currentTarget.value })}
                     />
                   </label>
                   <label class="field">
                     <span>Unit</span>
                     <input
                       maxLength={20}
-                      value={unit}
-                      onInput={(event) => setUnit(event.currentTarget.value)}
+                      value={values.unit}
+                      onInput={(event) => setDraft({ ...draft, unit: event.currentTarget.value })}
                     />
                   </label>
                   <label class="field full-field">
                     <span>Route</span>
                     <input
                       maxLength={100}
-                      value={route}
-                      onInput={(event) => setRoute(event.currentTarget.value)}
+                      value={values.route}
+                      onInput={(event) => setDraft({ ...draft, route: event.currentTarget.value })}
                     />
                   </label>
                 </>
