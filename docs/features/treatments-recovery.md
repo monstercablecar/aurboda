@@ -74,6 +74,8 @@ Questionnaires are also managed in the Library. The editor supports all response
 
 - **Today** is the low-friction logging view.
 - **Journal** combines administrations, treatments, assessments, and context events on one factual timeline.
+- In **Today → Recent activity** or the **Journal** timeline, choose **Correct** next to an administration. **Whole regimen** corrects the actual time for entries recorded together. Switch to **Individual item** to edit one time, dose, unit, or route. PRN entries are corrected one at a time. A reason is optional and the original entries remain in correction history.
+- If you selected the wrong regimen, choose **Mark as logged by mistake** for the whole confirmation. This clears the recorded outcomes while retaining their history. Open the intended regimen in **Today** and record its actual time and outcomes.
 - **Insights** shows coverage, missingness, duplicate suspects, exposure counts, concurrent-exposure days, and available projected metrics. JSON and CSV exports are available there.
 - Select a projected metric's **Chart** link to graph it in Aurboda. Select **Open Analyze** to compare it with sleep, HRV, activity, Health Connect, Garmin, CPAP, or other metrics that are actually present in the database.
 

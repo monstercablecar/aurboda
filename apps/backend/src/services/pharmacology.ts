@@ -135,6 +135,8 @@ export const createAdministration = (user: string, input: CreateAdministrationBo
 export const updateAdministration = (user: string, id: string, input: UpdateAdministrationBody) =>
   db.updateAdministration(user, id, input)
 export const voidAdministration = db.voidAdministration
+export const listRegimenConfirmation = db.listRegimenConfirmation
+export const correctRegimenConfirmation = db.correctRegimenConfirmation
 export const confirmRegimen = (user: string, id: string, input: ConfirmRegimenBody) =>
   db.confirmRegimenItems(user, id, input)
 export const listTreatmentTypes = db.listTreatmentTypes

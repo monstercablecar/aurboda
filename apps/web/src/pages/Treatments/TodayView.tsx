@@ -8,6 +8,7 @@ import {
   fetchSubstances,
   pharmacologyErrorMessage,
 } from '../../state/api'
+import { AdministrationCorrectionButton } from './AdministrationCorrection'
 import { AssessmentCard } from './AssessmentCard'
 import { AssessmentForm } from './AssessmentForm'
 import { ConfirmRegimen } from './ConfirmRegimen'
@@ -224,11 +225,22 @@ export function TodayView({
                   <span class={`feed-dot status-${event.status}`} />
                   <div>
                     <strong>{substanceNames.get(event.substance_id) ?? 'Substance'}</strong>
-                    <p>{actualVsScheduledLabel(event.administered_at, event.scheduled_at)}</p>
+                    <p>
+                      {actualVsScheduledLabel(event.administered_at, event.scheduled_at)}
+                      {event.status === 'entered_in_error' && ' · Logged by mistake'}
+                    </p>
                   </div>
-                  <span>
-                    {event.dose} {event.dose_unit}
-                  </span>
+                  <div class="row-actions">
+                    <span>
+                      {event.dose} {event.dose_unit}
+                    </span>
+                    <AdministrationCorrectionButton
+                      administration={event}
+                      notify={notify}
+                      onRefresh={refresh}
+                      substanceNames={substanceNames}
+                    />
+                  </div>
                 </div>
               ))}
             </div>
