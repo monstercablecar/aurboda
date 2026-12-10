@@ -178,3 +178,47 @@ test('five minute autosave retries current edits after storage recovers without 
   expect(write.mock.calls[1][1]).toContain('Work draft')
   expect(save).not.toHaveBeenCalled()
 })
+
+for (const externalAction of ['edit', 'clear']) {
+  for (const failedWrite of [false, true]) {
+    test(`autosave respects another tab's ${externalAction} after ${failedWrite ? 'failed' : 'successful'} write`, async () => {
+      await mount()
+      vi.useFakeTimers()
+      act(() => render(null, root))
+      act(() =>
+        render(
+          <QueryClientProvider client={client}>
+            <WorkMetrics />
+          </QueryClientProvider>,
+          root,
+        ),
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      const write = vi.spyOn(localStorage, 'setItem')
+      enterNote()
+      const key = write.mock.calls[0][0]
+      const current = JSON.parse(localStorage.getItem(key)!)
+      // A failed later edit must also yield to newer storage from another tab.
+      if (failedWrite) {
+        write.mockImplementationOnce(() => {
+          throw new Error('Temporary failure')
+        })
+        enterNote()
+      }
+      if (externalAction === 'clear') localStorage.removeItem(key)
+      else localStorage.setItem(key, JSON.stringify({ ...current, note: 'Other tab edit' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300000)
+      })
+      if (externalAction === 'clear') expect(localStorage.getItem(key)).toBeNull()
+      else {
+        const stored = JSON.parse(localStorage.getItem(key)!)
+        expect(stored.note).toBe('Other tab edit')
+        expect(stored.values).toEqual(current.values)
+      }
+      expect(save).not.toHaveBeenCalled()
+    })
+  }
+}

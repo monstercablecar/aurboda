@@ -42,6 +42,7 @@ import {
   type WorkDay,
   workMetricDefinitionsForProfile,
   writeWorkDraft,
+  workDraftStorageKey,
 } from './model'
 import { createWorkTemplate, needsWorkOnboarding } from './onboarding'
 import {
@@ -377,7 +378,9 @@ function WorkMetricsForUser() {
     createWorkGridValues(resolveActiveWorkProfile(undefined)),
   )
   const [note, setNote] = useState('')
-  const pendingDrafts = useRef(new Map<string, { values: WorkGridValues; note: string }>())
+  const pendingDrafts = useRef(
+    new Map<string, { values: WorkGridValues; note: string; baseline: string | null | undefined }>(),
+  )
   const [savedAsCombined, setSavedAsCombined] = useState(false)
   const [status, setStatus] = useState('')
   const [celebration, setCelebration] = useState<({ hires: number; id: number } | CelebrationEvent) | null>(
@@ -522,7 +525,26 @@ function WorkMetricsForUser() {
     if (!isLoggedIn) return
     const timer = setInterval(
       () => {
-        const draft = pendingDrafts.current.get(`${activeProfile.id}:${date}`)
+        const key = `${activeProfile.id}:${date}`
+        const pending = pendingDrafts.current.get(key)
+        if (pending) {
+          try {
+            const current = localStorage.getItem(workDraftStorageKey(draftUser, date, activeProfile.id))
+            if (current !== (pending.baseline ?? null)) {
+              pendingDrafts.current.delete(key)
+              return
+            }
+            if (
+              writeWorkDraft(localStorage, draftUser, date, pending.values, pending.note, activeProfile.id)
+            ) {
+              pendingDrafts.current.delete(key)
+            }
+          } catch {
+            // Retry when browser storage becomes available.
+          }
+          return
+        }
+        const draft = readWorkDraft(localStorage, draftUser, date, activeProfile.id)
         if (draft && hasWorkDraftContent(draft.values, draft.note)) {
           writeWorkDraft(localStorage, draftUser, date, draft.values, draft.note, activeProfile.id)
         }
@@ -621,8 +643,18 @@ function WorkMetricsForUser() {
     )
 
   const persistDraft = (nextValues: WorkGridValues, nextNote: string) => {
-    pendingDrafts.current.set(`${activeProfile.id}:${date}`, { values: nextValues, note: nextNote })
-    writeWorkDraft(localStorage, draftUser, date, nextValues, nextNote, activeProfile.id)
+    const key = `${activeProfile.id}:${date}`
+    let baseline: string | null | undefined
+    try {
+      baseline = localStorage.getItem(workDraftStorageKey(draftUser, date, activeProfile.id))
+    } catch {
+      baseline = undefined
+    }
+    if (writeWorkDraft(localStorage, draftUser, date, nextValues, nextNote, activeProfile.id)) {
+      pendingDrafts.current.delete(key)
+    } else {
+      pendingDrafts.current.set(key, { values: nextValues, note: nextNote, baseline })
+    }
   }
 
   const updateValue = (rowId: string, columnId: string, value: number) => {
