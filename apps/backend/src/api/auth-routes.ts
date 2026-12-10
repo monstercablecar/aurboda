@@ -13,7 +13,7 @@ import type {
 import type { Express } from 'express'
 import type { Client } from 'pg'
 
-import { signupBodySchema } from '@aurboda/api-spec'
+import { signupBodySchema, passwordResetRequestBodySchema } from '@aurboda/api-spec'
 
 import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
@@ -21,7 +21,7 @@ import type { InvitationAuth } from '../services/invitation.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
 
-import { isInvalidPasswordError, loginToUserDb, makeNewUserDb, query } from '../db/index.ts'
+import { dropUserDb, isInvalidPasswordError, loginToUserDb, makeNewUserDb, query } from '../db/index.ts'
 import { httpError } from '../http-error.ts'
 import { readBillingSettings } from '../services/account-plan.ts'
 import { type AccountSignupDeps, createAccount } from '../services/account-signup.ts'
@@ -31,7 +31,7 @@ import { isEmailConfigured } from '../services/email.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
 import { readPublicTagPages } from '../services/public-tags.ts'
-import { tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
+import { createTokenBucketLimiter, tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
 import { defaultSignupProfileDeps } from '../services/signup-profile.ts'
 import { readSupportContacts } from '../services/support-contacts.ts'
 import { validateBody } from '../validation.ts'
@@ -65,6 +65,7 @@ export const accountSignupDeps = ({
   'auth' | 'centralDb' | 'invitationAuth' | 'userDb' | 'startEmailVerification'
 >): AccountSignupDeps => ({
   centralDb,
+  discardUserDb: (username) => dropUserDb(userDb, username),
   createToken: (username) => auth.createToken(username),
   invitationAuth,
   makeNewUserDb: (username, password) => makeNewUserDb(userDb, username, password),
@@ -92,6 +93,37 @@ export const registerAuthRoutes = ({
   userExists,
   startEmailVerification,
 }: AuthRoutesDeps): void => {
+  const resetGlobal = createTokenBucketLimiter({ capacity: 20, refill_per_second: 1 / 60 }, Date.now)
+  const resetClient = createTokenBucketLimiter({ capacity: 3, refill_per_second: 1 / 300 }, Date.now)
+  httpd.post(
+    '/account/password-reset/request',
+    validateBody(passwordResetRequestBodySchema),
+    async (req, res) => {
+      res.set('Cache-Control', 'no-store')
+      if (!resetClient.take(req.ip ?? 'unknown').allowed || !resetGlobal.take('all').allowed) {
+        return res.status(429).json({ success: false, error: 'Too many requests. Try again later.' })
+      }
+      const added = await centralDb.requestPasswordReset(req.body.email)
+      if (added) {
+        const admins = await centralDb.getAdmins()
+        await Promise.all(
+          admins.map((admin) =>
+            notifier.raiseBestEffort(admin, {
+              type: 'admin_password_reset',
+              title: 'Password reset requested',
+              body: 'A visitor requested password reset help. Review the submitted address in the admin inbox.',
+              link: '/admin/password-reset-requests',
+            }),
+          ),
+        )
+      }
+      return res.json({
+        success: true,
+        message:
+          'Your request has been sent to the administrator. They will review it and help you reset your password.',
+      })
+    },
+  )
   const signupDeps = accountSignupDeps({ auth, centralDb, invitationAuth, startEmailVerification, userDb })
 
   httpd.get<Record<string, never>, VersionResponse>('/version', (_req, res) => {
@@ -183,8 +215,12 @@ export const registerAuthRoutes = ({
     // is a server fault. Those are logged here and answered 503, because the
     // central handler replies with `err.message` and a pg failure's message
     // names internal hosts, database names and connection limits.
+    let token: string
     try {
-      await loginToUserDb(user, password)
+      token = await centralDb.withPasswordLogin(user, async (resetId) => {
+        await loginToUserDb(user, password)
+        return resetId ? auth.createPasswordResetToken(user, resetId) : auth.createToken(user)
+      })
     } catch (err) {
       if (isInvalidPasswordError(err)) return next(unauthorized)
       attempt.inconclusive()
@@ -196,7 +232,6 @@ export const registerAuthRoutes = ({
     // the auth middleware migrate, and `query()` repairs drift lazily when a
     // statement hits a schema error (#1125).
     attempt.succeeded()
-    const token = auth.createToken(user)
     const isAdmin = await centralDb.isAdmin(user)
 
     centralDb

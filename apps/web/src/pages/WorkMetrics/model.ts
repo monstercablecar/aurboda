@@ -142,7 +142,7 @@ export interface WorkDraft {
   values: WorkGridValues
 }
 
-const workDraftStorageKey = (username: string, date: string, profileId = 'recruiting'): string =>
+export const workDraftStorageKey = (username: string, date: string, profileId = 'recruiting'): string =>
   `aurboda.work-metrics.draft.v2:${encodeURIComponent(username || 'current-user')}:${encodeURIComponent(profileId)}:${date}`
 
 const normalizeDraftValues = (value: unknown): PositionValues | undefined => {
@@ -202,6 +202,15 @@ export const readWorkDraft = (
   }
 }
 
+export const hasWorkDraftContent = (values: WorkGridValues, note: string): boolean =>
+  note.trim().length > 0 ||
+  Object.values(values).some(
+    (row) =>
+      row !== null &&
+      typeof row === 'object' &&
+      Object.values(row).some((value) => typeof value === 'number' && value !== 0),
+  )
+
 export const writeWorkDraft = (
   storage: WorkDraftStorage,
   username: string,
@@ -209,14 +218,15 @@ export const writeWorkDraft = (
   values: WorkGridValues,
   note: string,
   profileId = 'recruiting',
-): void => {
+): boolean => {
   try {
     storage.setItem(
       workDraftStorageKey(username, date, profileId),
       JSON.stringify({ note, updated_at: new Date().toISOString(), values, version: 2 }),
     )
+    return true
   } catch {
-    // Keep the form usable when browser storage is unavailable.
+    return false
   }
 }
 

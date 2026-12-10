@@ -1,11 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto'
 
+import type { Queryable } from '../db/pool.ts'
 import type { AccountEmailTokenPurpose } from './central-account-email-tokens.ts'
 import type { CentralDb } from './central-db.ts'
 import type { UserAccount } from './central-user-accounts.ts'
 import type { Mailer } from './email.ts'
 import type { TokenBucketLimiter } from './rate-limit.ts'
 
+import { createUserAccountsApi } from './central-user-accounts.ts'
 import {
   type RecoveryNoticeKind,
   recoveryEmail,
@@ -60,7 +62,7 @@ export interface AccountRecoveryDeps {
   webHost: string
   isValidUsername: (username: string) => boolean
   /** Sets the account's (Postgres role's) password. */
-  setPassword: (username: string, password: string) => Promise<void>
+  setPassword: (username: string, password: string, tx?: Queryable) => Promise<void>
   createSessionToken: (username: string) => string
   clearFailedLogins: (username: string) => void
   verificationLimiter: TokenBucketLimiter
@@ -140,11 +142,16 @@ export const createAccountRecovery = ({
   return {
     completeRecovery: async (token, newPassword) => {
       const recovered: { account?: UserAccount & { email: string } } = {}
-      await centralDb.consumeAccountEmailToken(hashEmailLinkToken(token), 'reset', async (consumed) => {
+      await centralDb.consumeAccountEmailToken(hashEmailLinkToken(token), 'reset', async (consumed, tx) => {
         if (!isValidUsername(consumed.username)) return
-        const found = await centralDb.getUserAccount(consumed.username)
+        const found = await (tx ? createUserAccountsApi(async () => tx) : centralDb).getUserAccount(
+          consumed.username,
+        )
         if (!isVerified(found) || found.email !== consumed.email) return
-        if (newPassword !== undefined) await setPassword(found.username, newPassword)
+        if (newPassword !== undefined) {
+          if (tx) await setPassword(found.username, newPassword, tx)
+          else await setPassword(found.username, newPassword)
+        }
         recovered.account = found
       })
       const { account } = recovered

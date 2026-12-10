@@ -1,4 +1,6 @@
 import {
+  syncActivityWatchBodySchema,
+  syncAndroidUsageBodySchema,
   outboundSyncAckItemSchema,
   syncCalendarsBodySchema,
   syncGarminBodySchema,
@@ -22,6 +24,7 @@ import type { ouraClient } from '../integrations/oura/client.ts'
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
 import type { StravaQueue } from '../services/strava-queue.ts'
 
+import { getActivityWatchDevices } from '../db/activitywatch.ts'
 import {
   ackOutboundSync,
   getOAuthToken,
@@ -30,6 +33,7 @@ import {
   requeueOutboundSync,
   resetSyncState,
 } from '../db/index.ts'
+import { processActivityWatchEvents } from '../integrations/activitywatch/sync.ts'
 import {
   type DetailSyncedCallback,
   type TrackWrittenCallback,
@@ -43,6 +47,7 @@ import { DEFAULT_SYNC_HISTORY_DAYS, syncLastFmData } from '../integrations/lastf
 import { syncAllOuraData } from '../integrations/oura/sync.ts'
 import { syncRescueTimeData } from '../integrations/rescuetime/sync.ts'
 import { syncStrava } from '../integrations/strava/sync.ts'
+import { importAndroidUsage, getAndroidUsageStatus } from '../services/android-usage.ts'
 import { getCentralDb } from '../services/central-db.ts'
 import { listHomeAssistantEntities } from '../services/home-assistant.ts'
 import { getSettings } from '../services/settings.ts'
@@ -68,6 +73,27 @@ export const registerSyncTools = (
   ) => Promise<HomeAssistantSyncResult>,
   homeAssistant?: HomeAssistantClient,
 ) => {
+  server.tool(
+    'import_activitywatch_data',
+    'Add exported ActivityWatch events without replacing existing source observations.',
+    { ...syncActivityWatchBodySchema.shape },
+    async (body) =>
+      jsonResponse(
+        await processActivityWatchEvents(user, body.events, body.device_name ?? '', body.is_mobile, true),
+      ),
+  )
+  server.tool(
+    'sync_android_usage',
+    'Import native Android foreground app sessions with stable device identity.',
+    { ...syncAndroidUsageBodySchema.shape },
+    async (body) => jsonResponse(await importAndroidUsage(user, body)),
+  )
+  server.tool(
+    'get_android_usage_status',
+    'Get persisted native Android usage coverage by device.',
+    {},
+    async () => jsonResponse(await getAndroidUsageStatus(user)),
+  )
   server.tool(
     'sync_oura',
     'Sync data from Oura Ring API. Fetches cardiovascular age, readiness, resilience, sleep scores, meditation sessions, and tags.',
@@ -348,6 +374,7 @@ export const registerSyncTools = (
 
         for (const p of providers) {
           states[p] = await getVisibleSyncStates(user, p)
+          if (p === 'activitywatch') states.activitywatch_devices = await getActivityWatchDevices(user)
         }
 
         const response: Record<string, unknown> = { states, success: true }

@@ -20,7 +20,8 @@ enum class MainTab {
     Add,
     Feed,
     Sync,
-    More
+    More,
+    Usage
 }
 
 /**

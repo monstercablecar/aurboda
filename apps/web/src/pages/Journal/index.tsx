@@ -18,6 +18,7 @@ import { AudioRecorder, AttachmentView } from './Audio'
 import { JournalDraft, blankEntry, entryFields } from './drafts'
 import { PrivatePreview } from './PrivatePreview'
 import { RelatedRecords } from './RelatedRecords'
+import { TagsInput } from './TagsInput'
 import './journal.css'
 
 const download = (name: string, data: string, type: string) => {
@@ -390,22 +391,7 @@ function Editor({
         />
       )}
       <label>
-        Tags, separated by commas{' '}
-        <input
-          value={value.tags.join(', ')}
-          onChange={(e) =>
-            edit({
-              tags: [
-                ...new Set(
-                  e.currentTarget.value
-                    .split(',')
-                    .map((t) => t.trim())
-                    .filter(Boolean),
-                ),
-              ].slice(0, 30),
-            })
-          }
-        />
+        Tags, separated by commas <TagsInput tags={value.tags} onChange={(tags) => edit({ tags })} />
       </label>
       <div class="journal-row">
         {(['favorite', 'pinned', 'resurface'] as const).map((field) => (

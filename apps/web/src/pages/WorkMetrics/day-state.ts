@@ -6,6 +6,7 @@ import type { Activity as WorkActivity } from '../../state/api/types'
 
 import {
   dayMarkerMetric,
+  hasWorkDraftContent,
   normalizeWorkGridValues,
   readWorkDraft,
   workGridFromTotals,
@@ -71,7 +72,9 @@ export const loadedWorkDayState = (
   const draft = readWorkDraft(storage, draftUser, date, profile.id)
   if (draft) {
     const values = normalizeWorkGridValues(profile, draft.values)
-    if (values) return { note: draft.note, savedAsCombined: false, status: 'Draft restored', values }
+    if (values && hasWorkDraftContent(values, draft.note)) {
+      return { note: draft.note, savedAsCombined: false, status: 'Draft restored', values }
+    }
   }
   const entry = latestWorkEntry(entries, profile.id, date)
   if (entry?.data?.values) {

@@ -2,6 +2,8 @@
 
 GitHub is the source of truth for shared code. Put changes on a focused branch, open a PR into `feat/foghouse-customizations`, review the diff and passing checks, then merge without rebasing. Record the deployed commit separately from the branch head. An open PR or merged commit does not mean the server has been updated.
 
+For this personal fork, completed bounded Astra review of the final substantive changes satisfies the review gate after findings are resolved. Do not wait for upstream's `needs-review` automation or require a duplicate GitHub-posted approval. A private-composite review covers a public feature delta only when the exact changed bytes are verified equivalent. Straightforward documentation and cosmetic changes keep their specialist-review exemption. Current-head CI and secret scans, actual review-thread resolution, merge authorization, clean merge state and GitHub-enforced protections still apply. See [the fork review policy](../AGENTS.md#personal-fork-review-and-merge-policy); upstream contributions retain upstream's review process.
+
 Keep runtime environment files, database exports, uploaded Resources, account records, browser sessions and raw operational logs outside Git. Ignore rules prevent accidental adds; they do not remove files already committed. Never paste a suspected credential into an issue, PR, workflow log or screenshot.
 
 ## Checks
@@ -26,7 +28,7 @@ The tested application tree is the merge from PR #1, commit `b01a01c244790b52e06
 
 Deploy an immutable checkout of the reviewed commit, not the older dirty source folder. Preserve that folder, take and validate database and Resources-volume backups, retain the running image for rollback, then build with the commit as the release label. Verify local/public `/api/status`, authentication rejection on private APIs, migrations and custom-feature smoke tests. Keep operational evidence private. A code rollback does not reverse database migrations.
 
-The merged upstream release can seed a public Feed relay on HTTPS instances. Review that setting as part of deployment; publishing code does not subscribe the running server. Official APK and container publishing remain restricted to upstream.
+The merged upstream release can seed a public Feed relay on HTTPS instances. Review that setting as part of deployment; publishing code does not subscribe the running server. Official upstream APK and container publishing remain restricted to upstream. The separately authorized [fork APK channel](fork-android-releases.md) publishes only signed Android assets from reviewed public source; it does not publish a server image.
 
 The Feature Control PR's full-history scan also inspected the concurrently published privacy branch. It flagged `docs/data-access.md` at `a1d6b317` line 42: a documentation table row describing client/code/token persistence and linking to the central database source file. The entire line is ordinary prose and a source path, with no credential. Its exact fingerprint is recorded in `.gitleaksignore`; no path, rule or commit range is excluded.
 

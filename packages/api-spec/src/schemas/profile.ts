@@ -99,6 +99,18 @@ export const signupProfileShape = {
   email: emailInputSchema.optional(),
 }
 
+export const requiredSignupEmailSchema = emailInputSchema.refine((value) => value.length > 0, {
+  message: 'Email is required',
+})
+
+export const passwordResetRequestBodySchema = z
+  .object({ email: requiredSignupEmailSchema })
+  .meta({ id: 'PasswordResetRequestBody' })
+export const passwordResetRequestsResponseSchema = baseResponseSchema
+  .extend({ requests: z.array(z.object({ email: z.string(), requested_at: z.string() })) })
+  .meta({ id: 'PasswordResetRequestsResponse' })
+export type PasswordResetRequestsResponse = z.infer<typeof passwordResetRequestsResponseSchema>
+
 export const signupProfileSchema = z.object(signupProfileShape)
 
 export type SignupProfile = z.infer<typeof signupProfileSchema>

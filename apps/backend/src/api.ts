@@ -49,7 +49,6 @@ import {
   listUnenrichedAurbodaEntries,
   listUserNames,
   loginToUserDb,
-  setUserPassword,
   getWebAuthnCredentialsForUser,
   markChallengeResultPublished,
   markEnrichTransientFailure,
@@ -94,6 +93,7 @@ import { ouraClient } from './integrations/oura/client.ts'
 import { createOwnTracksRouter } from './integrations/owntracks/router.ts'
 import { stravaClient } from './integrations/strava/client.ts'
 import { createMcpRouter } from './mcp.ts'
+import { createAccountPasswordRouter } from './routes/account-password-router.ts'
 import { createActorAcceptNormalizer, createActorHtmlRouter } from './routes/actor-html-router.ts'
 import { createFeedTombstoneRouter } from './routes/feed-tombstone-router.ts'
 import { createOAuthRouter } from './routes/oauth-router.ts'
@@ -271,6 +271,7 @@ declare global {
   namespace Express {
     interface Request {
       user?: string
+      passwordResetId?: string
     }
   }
 }
@@ -666,10 +667,7 @@ const main = async () => {
     mailer,
     pruneAuditLog: async (user) => pruneAuditLog(user, await centralDb.getAuditLogRetentionDays()),
     recoveryLimiter: createTokenBucketLimiter(RATE_LIMITS.recovery_mails, Date.now),
-    setPassword: async (user, password) => {
-      await setUserPassword(userDb, user, password)
-      await centralDb.setPasswordLogin(user, true)
-    },
+    setPassword: centralDb.setRecoveryPassword,
     verificationLimiter: createTokenBucketLimiter(RATE_LIMITS.verification_mails, Date.now),
     webHost,
   })
@@ -1166,6 +1164,7 @@ const main = async () => {
         prune: pruneAuditLog,
         pruneDeductionRuleRuns,
         pruneSyncedOutboundSync,
+        prunePasswordResetRequests: () => centralDb.prunePasswordResetRequests(),
         pruneUsageBefore: (day) => centralDb.pruneUsageBefore(day),
       })
     } catch (error) {
@@ -1314,8 +1313,15 @@ const main = async () => {
   httpd.use(createAuditLogMiddleware(auth, isDeletedUser))
   httpd.use(createUsageMiddleware(recordUsage))
 
-  const authMiddleware = createAuthMiddleware(auth, unauthorized, isDeletedUser, accountGate)
+  const authMiddleware = createAuthMiddleware(
+    auth,
+    unauthorized,
+    centralDb.getPasswordResetId,
+    isDeletedUser,
+    accountGate,
+  )
   const adminMiddleware = createAdminMiddleware(centralDb, unauthorized, forbidden)
+  httpd.use(createAccountPasswordRouter(authMiddleware, adminMiddleware, centralDb, rateLimits.failedLogins))
 
   registerAuthRoutes({
     httpd,
@@ -1410,6 +1416,7 @@ const main = async () => {
   httpd.use(
     '/ownTracks',
     createOwnTracksRouter({
+      withPasswordLogin: centralDb.withPasswordLogin,
       insertLocation,
       insertPlace,
       loginToUserDb,

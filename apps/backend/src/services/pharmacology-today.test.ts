@@ -409,3 +409,53 @@ test('configured timezone produces the same occurrence instant for clients in an
   const result = await getToday('user', 'UTC', '2026-11-12')
   expect(result.due_regimens[0].regimen.items[0].scheduled_at).toBe('2026-11-12T15:00:00.000Z')
 })
+
+describe('weekday regimen plans', () => {
+  test.each([
+    ['2026-12-04', ['item-0', 'item-1']],
+    ['2026-12-05', ['item-1', 'item-2']],
+    ['2026-12-06', ['item-1', 'item-2']],
+    ['2026-12-07', ['item-0', 'item-1']],
+  ])('returns only matching items on %s', async (date, expected) => {
+    vi.setSystemTime(new Date('2026-12-08T17:00:00Z'))
+    vi.mocked(db.listRegimens).mockResolvedValue([
+      {
+        id: 'mixed',
+        schedule: { type: 'weekdays', weekdays: [1, 2, 3, 4, 5] },
+        items: [
+          { id: 'item-0', paused: false, scheduled_local_time: '08:00' },
+          {
+            id: 'item-1',
+            paused: false,
+            scheduled_local_time: '08:00',
+            schedule_override: { type: 'daily' },
+          },
+          {
+            id: 'item-2',
+            paused: false,
+            scheduled_local_time: '08:00',
+            schedule_override: { type: 'weekdays', weekdays: [6, 7] },
+          },
+        ],
+      } as Regimen,
+    ])
+    const today = await getToday('user', 'America/Denver', date)
+    expect(today.due_regimens[0].regimen.items.map((item) => item.id)).toEqual(expected)
+    expect(today.incomplete_items.map((item) => item.item_id)).toEqual(expected)
+    expect(today.recent_administrations).toEqual([])
+  })
+
+  test.each(['2026-12-05', '2026-12-06'])('does not mark an off-day regimen missing on %s', async (date) => {
+    vi.setSystemTime(new Date('2026-12-08T17:00:00Z'))
+    vi.mocked(db.listRegimens).mockResolvedValue([
+      {
+        id: 'weekdays',
+        schedule: { type: 'weekdays', weekdays: [1, 2, 3, 4, 5] },
+        items: [{ id: 'item', paused: false, scheduled_local_time: '08:00' }],
+      } as Regimen,
+    ])
+    const today = await getToday('user', 'America/Denver', date)
+    expect(today.due_regimens).toEqual([])
+    expect(today.incomplete_items).toEqual([])
+  })
+})

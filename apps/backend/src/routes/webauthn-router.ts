@@ -218,13 +218,11 @@ export const createWebAuthnRouter = ({
         res.status(500).json({ error: 'Signup failed', success: false, verified: true })
         return
       }
-      await recordNewAccount(centralDb, username).catch((e) =>
-        console.error(`⚠️ Failed to record account row for ${username}:`, e),
-      )
 
       // Step 3: persist the credential in the user's DB. If this fails we
       // would orphan an account that has no way to log in — roll back.
       try {
+        await recordNewAccount(centralDb, username, new Date(), email)
         await insertWebAuthnCredential(username, {
           backedUp: credential.backedUp,
           counter: credential.counter,

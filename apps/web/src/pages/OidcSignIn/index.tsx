@@ -102,7 +102,7 @@ export function SignupOidc() {
 
   const onSubmit = async (e: Event) => {
     e.preventDefault()
-    if (!code || !verifier) return
+    if (!code || !verifier || !info) return
     setError(null)
     setSaving(true)
     const generation = currentSessionGeneration()
@@ -110,6 +110,7 @@ export function SignupOidc() {
       const data = await oidcSignup({
         code,
         display_name: displayName.trim() || undefined,
+        email: info.email.trim(),
         username: username.trim(),
         verifier,
       })
@@ -160,6 +161,18 @@ export function SignupOidc() {
       </p>
 
       <form onSubmit={onSubmit} class="signup-form">
+        <div class="form-field">
+          <label for="signup-email">Email</label>
+          <input
+            id="signup-email"
+            type="email"
+            required
+            maxLength={254}
+            autoComplete="email"
+            value={info.email}
+            onInput={(e) => setInfo({ ...info, email: e.currentTarget.value })}
+          />
+        </div>
         <div class="form-field">
           <label for="user">Username</label>
           <input

@@ -14,6 +14,11 @@ import { auditError, auditInfo, auditWarn } from '../services/audit-log.ts'
 import { backfillMealFoodItemNames } from '../services/backfill-meal-food-item-names.ts'
 import { backfillScreentimeActivities } from '../services/backfill-screentime-activities.ts'
 import { reconcileExportedSharedFoodItems } from '../services/exported-shared-food.ts'
+import {
+  isPasswordChangeRequest,
+  passwordSessionRefusal,
+  PASSWORD_CHANGE_REQUIRED,
+} from '../services/password-change-gate.ts'
 import { redactGarminLoginAudit } from '../services/redact-garmin-login-audit.ts'
 import { retypeLegacyScreentime } from '../services/retype-legacy-screentime.ts'
 import { summarizeAuditBody, auditOperation } from './audit-body.ts'
@@ -89,6 +94,7 @@ export const createAuditLogMiddleware =
 export const createAuthMiddleware = (
   auth: Auth,
   unauthorized: Error,
+  getPasswordResetId: (username: string) => Promise<string | null>,
   /** A deleted user's token still decodes (it is stateless), so it is refused here. */
   isDeletedUser: (user: string) => boolean = () => false,
   accountGate?: AccountGate,
@@ -99,9 +105,25 @@ export const createAuthMiddleware = (
     try {
       if (typeof req.headers.authorization === 'string') {
         const token = req.headers.authorization.slice('bearer '.length)
-        const user = auth.getUsernameFromToken(token)
+        const session = auth.getSessionFromToken(token)
+        const user = session.username
         if (isDeletedUser(user)) return next(unauthorized)
         req.user = user
+        let resetId: string | null
+        try {
+          resetId = await getPasswordResetId(user)
+        } catch {
+          return next(httpError(503, 'Account access is temporarily unavailable. Please retry.'))
+        }
+        const passwordRequest = isPasswordChangeRequest(req.method, req.baseUrl + req.path)
+        const passwordRefusal = passwordSessionRefusal(session, resetId, req.method, req.baseUrl + req.path)
+        if (passwordRefusal === 'invalid') return next(unauthorized)
+        if (passwordRefusal === 'required') {
+          res.status(403).set('Cache-Control', 'no-store').json(PASSWORD_CHANGE_REQUIRED)
+          return
+        }
+        if (session.purpose === 'password_change') req.passwordResetId = session.reset_id
+        if (passwordRequest) return next()
 
         try {
           if (!migratedUsers.has(user)) {

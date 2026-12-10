@@ -129,3 +129,7 @@ None of this needs code in this repository:
 - The IzzyOnDroid request and the fdroiddata merge request (the recipe above).
 - Store badges on the welcome page (`apps/web/src/pages/Home`), once a listing is live, and its
   "Not in Google Play or F-Droid yet" note.
+
+## Customized fork APK releases
+
+The `monstercablecar/aurboda` fork has its own signed GitHub APK channel. It uses the same `net.aurboda` package with a different signing identity and follows the fork’s update manifest. See [fork APK releases](fork-android-releases.md) for installation compatibility, release controls and key recovery. Upstream and store distributions retain their existing channels.

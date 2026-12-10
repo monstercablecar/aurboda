@@ -1,4 +1,5 @@
 import {
+  type PasswordResetRequestsResponse,
   type AddPublicTagBlockBody,
   addPublicTagBlockBodySchema,
   type AddRelayBody,
@@ -89,6 +90,15 @@ export const createAdminRouter = (
   email?: { mailer: Pick<Mailer, 'send'>; testLimiter: TokenBucketLimiter },
 ): TypedRouter => {
   const router = typedRouter()
+  router.get<Record<string, never>, PasswordResetRequestsResponse>(
+    '/password-reset-requests',
+    authMiddleware,
+    adminMiddleware,
+    async (_req, res) => {
+      res.set('Cache-Control', 'private, no-store')
+      res.json({ success: true, requests: await centralDb.listPasswordResetRequests() })
+    },
+  )
   const readSettings = async (): Promise<AdminSettingsResponse> => {
     const [
       signupMode,

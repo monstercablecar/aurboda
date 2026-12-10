@@ -38,19 +38,19 @@ class UpdateCheckerTest {
             {
                 "versionCode": 100,
                 "versionName": "1.0.100",
-                "downloadUrl": "https://example.com/app.apk",
+                "downloadUrl": "https://github.com/example/aurboda/releases/download/v1.0.100/aurboda.apk",
                 "releaseNotes": "Bug fixes"
             }
         """.trimIndent()
 
         val client = createMockClient(responseJson)
-        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 50)
+        val result = checkForUpdate(client, "https://github.com/example/aurboda/releases/latest/download/version.json", currentVersionCode = 50)
 
         assertTrue(result is UpdateCheckResult.UpdateAvailable)
         val updateResult = result as UpdateCheckResult.UpdateAvailable
         assertEquals(100, updateResult.versionInfo.versionCode)
         assertEquals("1.0.100", updateResult.versionInfo.versionName)
-        assertEquals("https://example.com/app.apk", updateResult.versionInfo.downloadUrl)
+        assertEquals("https://github.com/example/aurboda/releases/download/v1.0.100/aurboda.apk", updateResult.versionInfo.downloadUrl)
         assertEquals("Bug fixes", updateResult.versionInfo.releaseNotes)
     }
 
@@ -60,12 +60,12 @@ class UpdateCheckerTest {
             {
                 "versionCode": 50,
                 "versionName": "1.0.50",
-                "downloadUrl": "https://example.com/app.apk"
+                "downloadUrl": "https://github.com/example/aurboda/releases/download/v1.0.100/aurboda.apk"
             }
         """.trimIndent()
 
         val client = createMockClient(responseJson)
-        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 50)
+        val result = checkForUpdate(client, "https://github.com/example/aurboda/releases/latest/download/version.json", currentVersionCode = 50)
 
         assertTrue(result is UpdateCheckResult.NoUpdate)
     }
@@ -76,12 +76,12 @@ class UpdateCheckerTest {
             {
                 "versionCode": 50,
                 "versionName": "1.0.50",
-                "downloadUrl": "https://example.com/app.apk"
+                "downloadUrl": "https://github.com/example/aurboda/releases/download/v1.0.100/aurboda.apk"
             }
         """.trimIndent()
 
         val client = createMockClient(responseJson)
-        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 100)
+        val result = checkForUpdate(client, "https://github.com/example/aurboda/releases/latest/download/version.json", currentVersionCode = 100)
 
         assertTrue(result is UpdateCheckResult.NoUpdate)
     }
@@ -89,7 +89,7 @@ class UpdateCheckerTest {
     @Test
     fun `checkForUpdate returns Error on HTTP error`() = runTest {
         val client = createMockClient("Not Found", HttpStatusCode.NotFound)
-        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 50)
+        val result = checkForUpdate(client, "https://github.com/example/aurboda/releases/latest/download/version.json", currentVersionCode = 50)
 
         assertTrue(result is UpdateCheckResult.Error)
         val errorResult = result as UpdateCheckResult.Error
@@ -99,7 +99,7 @@ class UpdateCheckerTest {
     @Test
     fun `checkForUpdate returns Error on invalid JSON`() = runTest {
         val client = createMockClient("not valid json")
-        val result = checkForUpdate(client, "https://example.com/version.json", currentVersionCode = 50)
+        val result = checkForUpdate(client, "https://github.com/example/aurboda/releases/latest/download/version.json", currentVersionCode = 50)
 
         assertTrue(result is UpdateCheckResult.Error)
     }
@@ -129,7 +129,7 @@ class UpdateCheckerTest {
             {
                 "versionCode": 10,
                 "versionName": "1.0.10",
-                "downloadUrl": "https://example.com/app.apk"
+                "downloadUrl": "https://github.com/example/aurboda/releases/download/v1.0.100/aurboda.apk"
             }
         """.trimIndent()
 
@@ -137,7 +137,7 @@ class UpdateCheckerTest {
 
         assertEquals(10, versionInfo.versionCode)
         assertEquals("1.0.10", versionInfo.versionName)
-        assertEquals("https://example.com/app.apk", versionInfo.downloadUrl)
+        assertEquals("https://github.com/example/aurboda/releases/download/v1.0.100/aurboda.apk", versionInfo.downloadUrl)
         assertEquals(null, versionInfo.releaseNotes)
     }
 
@@ -147,7 +147,7 @@ class UpdateCheckerTest {
             {
                 "versionCode": 5,
                 "versionName": "1.0.5",
-                "downloadUrl": "https://example.com/app.apk",
+                "downloadUrl": "https://github.com/example/aurboda/releases/download/v1.0.100/aurboda.apk",
                 "unknownField": "should be ignored"
             }
         """.trimIndent()

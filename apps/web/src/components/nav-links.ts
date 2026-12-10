@@ -65,6 +65,12 @@ export const NAV_LINKS_PRIMARY: NavigationLink[] = [
     icon: '💊',
     description: 'Manage treatments, supplements, routines and intake history.',
   },
+  {
+    href: '/usage',
+    label: 'Usage',
+    icon: '📱',
+    description: 'View app usage, daily screen time and device coverage.',
+  },
   { href: '/timeline', label: 'Timeline', icon: '📅', description: 'Explore activity and events over time.' },
   { href: '/data', label: 'Data', icon: '📊', description: 'Browse your recorded metrics and activity.' },
   {
