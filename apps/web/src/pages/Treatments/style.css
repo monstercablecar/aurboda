@@ -563,6 +563,26 @@
   padding: clamp(1rem, 4vw, 1.5rem);
 }
 
+.correction-fields {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.correction-form textarea {
+  min-height: 3.75rem;
+}
+
+.correction-scope:not(:empty) {
+  margin-bottom: 1rem;
+}
+
+.compact-feed-row .row-actions {
+  align-items: center;
+  margin: 0;
+}
+
 .form-heading {
   align-items: center;
   margin-bottom: 1.2rem;
@@ -923,7 +943,7 @@
 }
 
 .stage-flow button,
-.row-actions button,
+.row-actions > button,
 .danger-link {
   background: transparent;
   border: 0;
@@ -935,7 +955,7 @@
 }
 
 .stage-flow button:hover,
-.row-actions button:hover {
+.row-actions > button:hover {
   text-decoration: underline;
 }
 

@@ -275,12 +275,29 @@ export type CreateAdministrationBody = z.infer<typeof createAdministrationBodySc
 export const updateAdministrationBodySchema = z
   .object(administrationFields)
   .partial()
-  .extend({ correction_reason: z.string().max(2000).optional() })
+  .extend({
+    correction_reason: z.string().max(2000).optional(),
+    source: administrationFields.source.unwrap().optional(),
+    side_effects: administrationFields.side_effects.unwrap().optional(),
+  })
   .meta({
     id: 'UpdateAdministrationBody',
     description: 'Correct an administration after preserving its prior immutable revision.',
   })
 export type UpdateAdministrationBody = z.infer<typeof updateAdministrationBodySchema>
+
+export const correctRegimenConfirmationBodySchema = updateAdministrationBodySchema
+  .pick({ administered_at: true, correction_reason: true })
+  .extend({ status: z.literal('entered_in_error').optional() })
+  .refine((body) => body.administered_at !== undefined || body.status !== undefined, {
+    message: 'Change the actual time or mark the confirmation as logged by mistake.',
+  })
+  .meta({
+    id: 'CorrectRegimenConfirmationBody',
+    description:
+      'Correct the actual time or mark all active entries from one confirmation as entered in error.',
+  })
+export type CorrectRegimenConfirmationBody = z.infer<typeof correctRegimenConfirmationBodySchema>
 
 export const confirmRegimenItemSchema = z
   .object({

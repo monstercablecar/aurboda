@@ -1,3 +1,4 @@
+import { updateAdministrationBodySchema } from '@aurboda/api-spec'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { pharmacologyTables } from '../schema/pharmacology.ts'
@@ -6,6 +7,7 @@ import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-te
 import { query } from './connection.ts'
 import {
   confirmRegimenItems,
+  correctRegimenConfirmation,
   createAdministration,
   createAssessment,
   createContextEvent,
@@ -18,6 +20,7 @@ import {
   exportPharmacology,
   getAssessment,
   listAdministrations,
+  listRegimenConfirmation,
   listTreatmentTypes,
   getTreatmentSession,
   listQuestionnaires,
@@ -297,6 +300,161 @@ describe('pharmacology database and service integration', () => {
     expect((await getToday(user, 'America/Denver', '2026-11-12')).due_regimens[0].confirmed_item_ids).toEqual(
       [],
     )
+  })
+
+  test('corrects one recorded confirmation while preserving separate occurrences, PRNs, and history', async () => {
+    const user = getTestUser()
+    const alpha = await createSubstance(user, {
+      ...substance('Synthetic correction A'),
+      analysis_key: 'reg_alpha',
+    })
+    const beta = await createSubstance(user, {
+      ...substance('Synthetic correction B'),
+      analysis_key: 'reg_beta',
+    })
+    const similar = await createSubstance(user, {
+      ...substance('Synthetic correction C'),
+      analysis_key: 'reg_alpha_x',
+    })
+    const regimen = await createRegimen(user, {
+      name: 'Synthetic correction stack',
+      schedule: { type: 'daily' },
+      status: 'active',
+      sort_order: 0,
+      reminder: { enabled: false, minutes_before: [] },
+      items: [alpha, beta].map((item, sort_order) => ({
+        substance_id: item.id,
+        dose: 10 + sort_order,
+        dose_unit: 'mg',
+        sort_order,
+        paused: false,
+      })),
+    })
+    const input = {
+      administered_at: '2026-11-09T22:00:00Z',
+      scheduled_at: '2026-11-09T23:00:00Z',
+      timezone: 'UTC',
+      idempotency_key: 'regimen:historical%_request',
+      items: regimen.items.map((item) => ({
+        item_id: item.id,
+        dose: item.dose,
+        dose_unit: item.dose_unit,
+        status: 'taken' as const,
+        side_effects: ['existing observation'],
+      })),
+    }
+    const group = (await confirmRegimenItems(user, regimen.id, input))!
+    const separate = (await confirmRegimenItems(user, regimen.id, {
+      ...input,
+      idempotency_key: 'regimen:historicalZZrequest',
+    }))!
+    const prn = await createAdministration(user, {
+      administered_at: input.administered_at,
+      dose: 3,
+      dose_unit: 'mg',
+      source: 'prn',
+      status: 'taken',
+      substance_id: alpha.id,
+      timezone: 'UTC',
+      side_effects: [],
+    })
+    const unrelatedPrn = await createAdministration(user, {
+      administered_at: input.administered_at,
+      dose: 2,
+      dose_unit: 'mg',
+      source: 'prn',
+      status: 'taken',
+      substance_id: similar.id,
+      timezone: 'UTC',
+      side_effects: [],
+    })
+    // Reproduce the older PATCH default that changed an otherwise valid confirmation's provenance.
+    await updateAdministration(user, group[1].id, { source: 'manual', side_effects: [] })
+    expect(await listRegimenConfirmation(user, prn.id)).toEqual([])
+    expect((await listRegimenConfirmation(user, group[0].id)).map((event) => event.id).sort()).toEqual(
+      group.map((event) => event.id).sort(),
+    )
+
+    const administered_at = '2026-11-08T08:15:00.000Z'
+    const corrected = await correctRegimenConfirmation(user, group[1].id, { administered_at })
+    expect(corrected).toHaveLength(2)
+    for (const event of corrected) {
+      const prior = group.find((entry) => entry.id === event.id)!
+      expect(event).toMatchObject({
+        administered_at,
+        scheduled_at: prior.scheduled_at,
+        regimen_item_id: prior.regimen_item_id,
+        dose: prior.dose,
+        status: prior.status,
+      })
+    }
+    expect(await correctRegimenConfirmation(user, group[0].id, { administered_at })).toEqual(corrected)
+    expect((await getToday(user, 'UTC', '2026-11-08')).due_regimens[0].state).toBe('confirmed')
+    expect((await getToday(user, 'UTC', '2026-11-09')).due_regimens[0].state).toBe('confirmed')
+
+    await expect(
+      updateAdministration(user, group[0].id, updateAdministrationBodySchema.parse({ dose: null })),
+    ).rejects.toThrow('positive dose')
+    const individual = await updateAdministration(
+      user,
+      group[0].id,
+      updateAdministrationBodySchema.parse({ dose: 20 }),
+    )
+    expect(individual).toMatchObject({
+      dose: 20,
+      source: 'regimen_confirmation',
+      side_effects: ['existing observation'],
+    })
+    const removed = await correctRegimenConfirmation(user, group[1].id, {
+      correction_reason: 'Wrong stack',
+      status: 'entered_in_error',
+    })
+    expect(removed.map((event) => event.status)).toEqual(['entered_in_error', 'entered_in_error'])
+    expect((await getToday(user, 'UTC', '2026-11-08')).due_regimens[0].confirmed_item_ids).toEqual([])
+    expect((await getToday(user, 'UTC', '2026-11-09')).due_regimens[0].state).toBe('confirmed')
+    const current = await listAdministrations(user)
+    expect(current).toEqual(expect.arrayContaining([prn, unrelatedPrn, ...separate]))
+    const revisions = await query(
+      user,
+      'SELECT action, reason, snapshot FROM administration_event_revisions WHERE administration_event_id = $1 ORDER BY revision',
+      [group[0].id],
+    )
+    expect(revisions.rows).toEqual([
+      { action: 'corrected', reason: null, snapshot: group[0] },
+      { action: 'corrected', reason: null, snapshot: corrected.find((event) => event.id === group[0].id) },
+      { action: 'entered_in_error', reason: 'Wrong stack', snapshot: individual },
+    ])
+    const projection = await query(
+      user,
+      "SELECT time, value FROM time_series WHERE source='pharmacology' AND metric=$1 AND deleted_at IS NULL ORDER BY time",
+      [`pharmacology_${alpha.analysis_key}_dose_mg`],
+    )
+    expect(projection.rows.map((row) => [row.time.toISOString(), Number(row.value)])).toEqual([
+      ['2026-11-09T00:00:00.000Z', group[0].dose! + prn.dose!],
+    ])
+    const unaffected = await query(
+      user,
+      "SELECT value FROM time_series WHERE source='pharmacology' AND metric=$1 AND deleted_at IS NULL",
+      [`pharmacology_${similar.analysis_key}_dose_mg`],
+    )
+    expect(unaffected.rows.map((row) => Number(row.value))).toEqual([2])
+    expect(await listRegimenConfirmation(user, group[0].id)).toEqual([])
+
+    const additional = (await confirmRegimenItems(user, regimen.id, {
+      ...input,
+      idempotency_key: 'another-confirmation',
+    }))!
+    const newTime = { administered_at: '2026-11-10T10:00:00.000Z' }
+    await Promise.all([
+      correctRegimenConfirmation(user, separate[0].id, newTime),
+      correctRegimenConfirmation(user, additional[0].id, newTime),
+    ])
+    const concurrentProjection = await query(
+      user,
+      "SELECT value FROM time_series WHERE source='pharmacology' AND metric=$1 AND time=$2 AND deleted_at IS NULL",
+      [`pharmacology_${alpha.analysis_key}_dose_mg`, '2026-11-10T00:00:00Z'],
+    )
+    expect(concurrentProjection.rows.map((row) => Number(row.value))).toEqual([20])
   })
 
   test('preserves facts, handles partial/idempotent confirmation, corrections, projections, assessments, timeline, and export', async () => {
