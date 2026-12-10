@@ -1,3 +1,5 @@
+import type { QuestionnaireTemplate } from '@aurboda/api-spec'
+
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 
@@ -15,8 +17,12 @@ import { ContextEventForm } from './ContextEventForm'
 import { actualVsScheduledLabel, treatmentStageLabel, treatmentUrl } from './model'
 import { PrnForm } from './PrnForm'
 import { isNutritionQuestionnaire, NutritionQuestionnaireNotice } from './questionnaire-scope'
+import { QuestionnaireForm } from './QuestionnaireForm'
 import { RegimenCard } from './RegimenCard'
 import { TreatmentCheckins } from './TreatmentCheckins'
+
+const questionnaireKey = ['pharmacology', 'questionnaires'] as const
+const dailyMoments = ['morning', 'midday', 'evening']
 
 // eslint-disable-next-line complexity -- daily dashboard intentionally keeps all routine actions in one view
 export function TodayView({
@@ -55,7 +61,7 @@ export function TodayView({
   })
   const questionnairesQuery = useQuery({
     queryFn: fetchQuestionnaires,
-    queryKey: ['pharmacology', 'questionnaires'],
+    queryKey: questionnaireKey,
   })
   const contextTypesQuery = useQuery({
     queryFn: fetchContextTypes,
@@ -79,8 +85,11 @@ export function TodayView({
         !template.stable_key.startsWith('mental_') &&
         template.stable_key !== 'treatment_brief_v1' &&
         template.enabled &&
-        ['morning', 'midday', 'evening', 'custom'].includes(template.moment),
+        (dailyMoments.includes(template.moment) || template.moment === 'custom'),
     )
+  const customizationTemplate = dailyTemplates.find(
+    (template) => template.id === query.assessment && dailyMoments.includes(template.moment),
+  )
   const substanceNames = new Map(
     (substancesQuery.data ?? []).map((substance) => [substance.id, substance.display_name]),
   )
@@ -168,6 +177,11 @@ export function TodayView({
                 completed={completion.get(template.id) ?? false}
                 key={template.id}
                 template={template}
+                onCustomize={
+                  dailyMoments.includes(template.moment)
+                    ? () => openAction({ action: 'customize-check-in', assessment: template.id })
+                    : undefined
+                }
                 onOpen={() => openAction({ action: 'assessment', assessment: template.stable_key })}
               />
             ))}
@@ -252,7 +266,16 @@ export function TodayView({
           role="presentation"
           onClick={(event) => event.target === event.currentTarget && closeAction()}
         >
-          <div class="modal-sheet" role="dialog" aria-modal="true">
+          <div
+            class="modal-sheet"
+            role="dialog"
+            aria-labelledby={
+              action === 'customize-check-in' && customizationTemplate
+                ? 'treatments-questionnaire-editor-title'
+                : undefined
+            }
+            aria-modal="true"
+          >
             {action === 'confirm' && due && (
               <ConfirmRegimen
                 key={`${due.regimen.id}:${today.date}`}
@@ -306,6 +329,22 @@ export function TodayView({
                   }}
                 />
               )}
+            {action === 'customize-check-in' && customizationTemplate && (
+              <QuestionnaireForm
+                customizeDaily
+                key={customizationTemplate.id}
+                template={customizationTemplate}
+                onCancel={closeAction}
+                onSaved={(message, saved) => {
+                  queryClient.setQueryData<QuestionnaireTemplate[]>(questionnaireKey, (current) =>
+                    current?.map((template) => (template.id === saved.id ? saved : template)),
+                  )
+                  notify(message)
+                  closeAction()
+                  void refresh()
+                }}
+              />
+            )}
             {action === 'context' && (
               <ContextEventForm
                 key={today.date}
@@ -321,7 +360,8 @@ export function TodayView({
               />
             )}
             {action === 'confirm' && !due && <p class="empty-state">That stack is not in today’s plan.</p>}
-            {action === 'assessment' && !assessmentTemplate && (
+            {((action === 'assessment' && !assessmentTemplate) ||
+              (action === 'customize-check-in' && !customizationTemplate)) && (
               <p class="empty-state">That questionnaire is not available.</p>
             )}
           </div>
