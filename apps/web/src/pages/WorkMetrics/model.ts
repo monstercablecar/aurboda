@@ -202,6 +202,10 @@ export const readWorkDraft = (
   }
 }
 
+export const hasWorkDraftContent = (values: WorkGridValues, note: string): boolean =>
+  note.trim().length > 0 ||
+  Object.values(values).some((row) => Object.values(row).some((value) => value !== 0))
+
 export const writeWorkDraft = (
   storage: WorkDraftStorage,
   username: string,

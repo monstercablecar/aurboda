@@ -46,6 +46,7 @@ afterEach(() => {
   act(() => render(null, root))
   root.remove()
   client.clear()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 async function settle() {
@@ -64,8 +65,18 @@ async function mount() {
   )
   for (let n = 0; n < 4; n++) await settle()
 }
+function enterNote() {
+  act(() => {
+    const input = root.querySelector('textarea')!
+    input.value = 'Work draft'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
 async function clickSave() {
-  act(() => [...root.querySelectorAll('button')].find((b) => b.textContent === 'Save workday')!.click())
+  enterNote()
+  act(() =>
+    [...root.querySelectorAll('button')].find((b) => b.textContent === 'Apply draft to data')!.click(),
+  )
   await settle()
   await settle()
 }
@@ -98,7 +109,10 @@ test('changing selected day while saving does not show the old day celebration',
       }),
   )
   await mount()
-  act(() => [...root.querySelectorAll('button')].find((b) => b.textContent === 'Save workday')!.click())
+  enterNote()
+  act(() =>
+    [...root.querySelectorAll('button')].find((b) => b.textContent === 'Apply draft to data')!.click(),
+  )
   act(() => {
     const input = root.querySelector<HTMLInputElement>('input[type=date]')!
     input.value = '2026-01-02'
@@ -109,4 +123,58 @@ test('changing selected day while saving does not show the old day celebration',
   await act(async () => resolveSave())
   await settle()
   expect(root.querySelector('.celebration-overlay')).toBeNull()
+})
+
+test('empty drafts do not apply data', async () => {
+  await mount()
+  const button = [...root.querySelectorAll('button')].find((b) => b.textContent === 'Apply draft to data')!
+  expect(button.disabled).toBe(true)
+  act(() => button.click())
+  expect(save).not.toHaveBeenCalled()
+})
+test('applied drafts remain editable and survive remount', async () => {
+  await mount()
+  await clickSave()
+  act(() => render(null, root))
+  await mount()
+  expect(root.querySelector('textarea')!.value).toBe('Work draft')
+  expect(root.textContent).toContain('Draft restored')
+})
+test('five minute autosave retries current edits after storage recovers without applying data', async () => {
+  await mount()
+  const write = vi.spyOn(localStorage, 'setItem')
+  write.mockImplementationOnce(() => {
+    throw new Error('Storage unavailable')
+  })
+  enterNote()
+  expect(write).toHaveBeenCalledTimes(1)
+  vi.useFakeTimers()
+  // Existing interval uses the real clock; remount to install it under fake time.
+  act(() => render(null, root))
+  act(() =>
+    render(
+      <QueryClientProvider client={client}>
+        <WorkMetrics />
+      </QueryClientProvider>,
+      root,
+    ),
+  )
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  write.mockClear()
+  write.mockImplementationOnce(() => {
+    throw new Error('Storage unavailable')
+  })
+  enterNote()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(299998)
+  })
+  expect(write).toHaveBeenCalledTimes(1)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  expect(write).toHaveBeenCalledTimes(2)
+  expect(write.mock.calls[1][1]).toContain('Work draft')
+  expect(save).not.toHaveBeenCalled()
 })
