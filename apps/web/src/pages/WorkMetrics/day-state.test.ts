@@ -141,3 +141,19 @@ describe('Work day restoration', () => {
     ).toBe(0)
   })
 })
+
+test('empty drafts do not replace saved data', () => {
+  const store = storage()
+  writeWorkDraft(store, 'alice', date, createWorkGridValues(profile), '   ', profile.id)
+  const loaded = loadedWorkDayState(
+    profile,
+    response,
+    [],
+    [entry('2026-11-10T13:00:00Z', 3)],
+    store,
+    'alice',
+    date,
+  )
+  expect(loaded?.note).toBe('Saved note')
+  expect(loaded?.values.offers_accepted.server).toBe(3)
+})
