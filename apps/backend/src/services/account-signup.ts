@@ -102,8 +102,9 @@ export const createAccount = async (
   const gate = await signupGateRefusal(deps, input.invitation)
   if (gate) return refuse(403, gate)
 
-  if (!requiredSignupEmailSchema.safeParse(input.email).success)
+  if (!requiredSignupEmailSchema.safeParse(input.email).success) {
     return refuse(400, 'A valid email address is required')
+  }
   const { username } = input
   if (!USERNAME_REGEX.test(username)) return refuse(400, USERNAME_RULE_MESSAGE)
   if (RESERVED_USERNAMES.includes(username)) return refuse(400, 'This username is reserved')

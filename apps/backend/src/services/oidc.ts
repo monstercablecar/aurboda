@@ -422,10 +422,10 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
         return unfinished
       }
       if (record.email && record.email.toLowerCase() === email.toLowerCase()) {
-        const email = record.email
+        const providerEmail = record.email
         await (async () => {
-          if (!(await store.setUserEmail(username, email))) return
-          if (record.email_verified) await store.markEmailVerified(username, email)
+          if (!(await store.setUserEmail(username, providerEmail))) return
+          if (record.email_verified) await store.markEmailVerified(username, providerEmail)
           else deps.startEmailVerification?.(username)
         })().catch(logFailure('saving the email'))
       }

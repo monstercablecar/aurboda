@@ -541,11 +541,12 @@ describe('public administrator reset requests', () => {
   })
   test('limits requests even from private addresses', async () => {
     const app = buildApp()
-    for (let i = 0; i < 3; i++)
+    for (let i = 0; i < 3; i++) {
       expect(
         (await supertest(app).post('/account/password-reset/request').send({ email: 'ada@example.com' }))
           .status,
       ).toBe(200)
+    }
     expect(
       (await supertest(app).post('/account/password-reset/request').send({ email: 'other@example.com' }))
         .status,
