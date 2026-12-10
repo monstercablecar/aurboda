@@ -217,6 +217,7 @@ export interface CentralDb
   isAdmin: (username: string) => Promise<boolean>
   addAdmin: (username: string) => Promise<void>
   removeAdmin: (username: string) => Promise<boolean>
+  prunePasswordResetRequests: () => Promise<number>
   requestPasswordReset: (email: string) => Promise<boolean>
   listPasswordResetRequests: () => Promise<{ email: string; requested_at: string }[]>
   getAdminCount: () => Promise<number>
@@ -452,6 +453,13 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       return (result.rowCount ?? 0) > 0
     },
 
+    prunePasswordResetRequests: async () => {
+      const client = await getClient()
+      const result = await client.query(
+        "DELETE FROM password_reset_requests WHERE requested_at < NOW() - INTERVAL '30 days'",
+      )
+      return result.rowCount ?? 0
+    },
     requestPasswordReset: async (email) => {
       const client = await getClient()
       await client.query(

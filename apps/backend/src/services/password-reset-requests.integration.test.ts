@@ -33,3 +33,12 @@ test('prunes old requests and admits a new request after a day', async () => {
   expect(await db.requestPasswordReset('ada@example.com')).toBe(true)
   expect((await db.listPasswordResetRequests()).map((row) => row.email)).toEqual(['ada@example.com'])
 })
+
+test('scheduled cleanup physically deletes expired emails without new requests', async () => {
+  await getTestDbClient().query(
+    "INSERT INTO password_reset_requests VALUES ('expired@example.com', NOW() - INTERVAL '31 days'), ('recent@example.com', NOW())",
+  )
+  expect(await db.prunePasswordResetRequests()).toBe(1)
+  const result = await getTestDbClient().query('SELECT email FROM password_reset_requests')
+  expect(result.rows).toEqual([{ email: 'recent@example.com' }])
+})

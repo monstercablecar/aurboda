@@ -226,9 +226,10 @@ import {
   topAppsQuerySchema,
   topAppsResponseSchema,
 } from './schemas/productivity.ts'
-import { passwordResetRequestBodySchema, passwordResetRequestsResponseSchema } from './schemas/profile.ts'
 import {
   accountEmailResponseSchema,
+  passwordResetRequestBodySchema,
+  passwordResetRequestsResponseSchema,
   sendEmailVerificationResponseSchema,
   updateAccountEmailBodySchema,
 } from './schemas/profile.ts'

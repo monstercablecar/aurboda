@@ -1164,6 +1164,7 @@ const main = async () => {
         prune: pruneAuditLog,
         pruneDeductionRuleRuns,
         pruneSyncedOutboundSync,
+        prunePasswordResetRequests: () => centralDb.prunePasswordResetRequests(),
         pruneUsageBefore: (day) => centralDb.pruneUsageBefore(day),
       })
     } catch (error) {
