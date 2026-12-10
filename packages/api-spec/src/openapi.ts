@@ -226,6 +226,7 @@ import {
   topAppsQuerySchema,
   topAppsResponseSchema,
 } from './schemas/productivity.ts'
+import { passwordResetRequestBodySchema, passwordResetRequestsResponseSchema } from './schemas/profile.ts'
 import {
   accountEmailResponseSchema,
   sendEmailVerificationResponseSchema,
@@ -3125,6 +3126,33 @@ const openApiDocument = createDocument({
         },
         summary: 'Verify an email address',
         tags: ['Auth'],
+      },
+    },
+    '/account/password-reset/request': {
+      post: {
+        summary: 'Ask the administrator for password reset help',
+        tags: ['Auth'],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: passwordResetRequestBodySchema } },
+        },
+        responses: {
+          200: { description: 'Request recorded without account lookup' },
+          429: { description: 'Too many requests' },
+        },
+      },
+    },
+    '/admin/password-reset-requests': {
+      get: {
+        summary: 'List recent reset requests (administrators only)',
+        tags: ['Admin'],
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Recent requests',
+            content: { 'application/json': { schema: passwordResetRequestsResponseSchema } },
+          },
+        },
       },
     },
     '/account/recovery/request': {

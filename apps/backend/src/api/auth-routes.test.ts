@@ -16,6 +16,7 @@ vi.mock('../db/index.ts', () => ({
   insertNotification: vi.fn(async () => null),
   isInvalidPasswordError: vi.fn(),
   loginToUserDb: vi.fn(async () => {}),
+  dropUserDb: vi.fn(async () => {}),
   makeNewUserDb: vi.fn(async () => {}),
   migrateSchema: vi.fn(async () => {}),
   query: vi.fn(async () => ({ rowCount: 1, rows: [{ usename: 'alice' }] })),
@@ -30,6 +31,7 @@ const { registerAuthRoutes } = await import('./auth-routes.ts')
 
 const pgError = (code: string, message = 'pg failure') => Object.assign(new Error(message), { code })
 
+const requestReset = vi.fn(async () => false)
 const ensureUserAccount = vi.fn(async () => true)
 const isUsernameDeleted = vi.fn(async (_username: string) => false)
 const setUserEmail = vi.fn(async (): Promise<object | null> => ({}))
@@ -64,6 +66,7 @@ const buildApp = ({
       next()) as never,
     centralDb: {
       withPasswordLogin: <T>(_username: string, run: (resetId: string | null) => Promise<T>) => run(null),
+      requestPasswordReset: requestReset,
       ensureUserAccount,
       getAdminCount: vi.fn(async () => 1),
       getAdmins: vi.fn(async () => ['fiddur']),
@@ -310,12 +313,13 @@ describe('POST /signup', () => {
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ password: ' pass word ', username: 'alice ' })
+      .send({ email: 'alice@example.com', password: ' pass word ', username: 'alice ' })
 
     expect(response.status).toBe(200)
     expect(db.makeNewUserDb).toHaveBeenCalledWith(expect.anything(), 'alice', ' pass word ')
     expect(ensureUserAccount).toHaveBeenCalledWith('alice', {
       createdAt: expect.any(Date),
+      email: 'alice@example.com',
       plan: null,
       preExisting: false,
       trialEndsAt: null,
@@ -329,7 +333,7 @@ describe('POST /signup', () => {
       buildApp({ settings: { billing_enabled: true, trial_days: 30 }, signupMode: 'open' }),
     )
       .post('/signup')
-      .send({ password: 'secret', username: 'alice' })
+      .send({ email: 'alice@example.com', password: 'secret', username: 'alice' })
 
     expect(response.status).toBe(200)
     const [, options] = ensureUserAccount.mock.lastCall as unknown as [
@@ -345,7 +349,7 @@ describe('POST /signup', () => {
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ password: 'secret', username: 'alice' })
+      .send({ email: 'alice@example.com', password: 'secret', username: 'alice' })
 
     expect(response.status).toBe(200)
     await vi.waitFor(() =>
@@ -365,7 +369,7 @@ describe('POST /signup', () => {
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ password: 'secret', username: 'leaving' })
+      .send({ email: 'alice@example.com', password: 'secret', username: 'leaving' })
 
     expect(response.status).toBe(409)
     expect(response.body.error).toBe('Username already exists')
@@ -378,7 +382,7 @@ describe('POST /signup', () => {
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ password: 'secret', username: 'racer' })
+      .send({ email: 'alice@example.com', password: 'secret', username: 'racer' })
 
     expect(response.status).toBe(409)
     expect(response.body.error).toBe('Username already exists')
@@ -397,14 +401,14 @@ describe('POST /signup', () => {
     expect(setUserEmail).toHaveBeenCalledWith('ada', 'Ada@Example.com')
   })
 
-  test('stores neither without them', async () => {
+  test('requires email before account creation', async () => {
     vi.mocked(db.query).mockResolvedValue({ rowCount: 0, rows: [] } as never)
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
       .send({ display_name: '', email: '', password: 'secret', username: 'ada' })
 
-    expect(response.status).toBe(200)
+    expect(response.status).toBe(400)
     expect(db.upsertUserSettings).not.toHaveBeenCalled()
     expect(setUserEmail).not.toHaveBeenCalled()
   })
@@ -458,7 +462,7 @@ describe('POST /signup', () => {
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ display_name, password: 'secret', username: 'ada' })
+      .send({ email: 'alice@example.com', display_name, password: 'secret', username: 'ada' })
 
     expect(response.status).toBe(400)
     expect(response.body.error).toEqual({
@@ -470,7 +474,7 @@ describe('POST /signup', () => {
   test('answers 400 without a password', async () => {
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ username: 'ada' })
+      .send({ email: 'alice@example.com', username: 'ada' })
 
     expect(response.status).toBe(400)
     expect(response.body.error).toHaveProperty('password')
@@ -483,7 +487,7 @@ describe('POST /signup', () => {
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ password: 'secret', username: 'gone' })
+      .send({ email: 'alice@example.com', password: 'secret', username: 'gone' })
 
     expect(response.status).toBe(409)
     expect(response.body.error).toBe('Username already exists')
@@ -516,5 +520,35 @@ describe('GET /status', () => {
       buildApp({ settings: { contact_fediverse: 'fiddur@aurboda.net', contact_reddit: 'fiddur' } }),
     ).get('/status')
     expect(set.body).toMatchObject({ contact_fediverse: 'fiddur@aurboda.net', contact_reddit: 'fiddur' })
+  })
+})
+
+describe('public administrator reset requests', () => {
+  test('accepts an email without looking up or disclosing an account', async () => {
+    const app = buildApp()
+    const response = await supertest(app)
+      .post('/account/password-reset/request')
+      .send({ email: 'Nobody@Example.com' })
+    expect(response.status).toBe(200)
+    expect(response.body.success).toBe(true)
+    expect(requestReset).toHaveBeenCalledWith('Nobody@Example.com')
+    expect(response.headers['cache-control']).toBe('no-store')
+  })
+  test.each(['', 'invalid', 'x\n@example.com'])('rejects invalid email %j', async (email) => {
+    expect((await supertest(buildApp()).post('/account/password-reset/request').send({ email })).status).toBe(
+      400,
+    )
+  })
+  test('limits requests even from private addresses', async () => {
+    const app = buildApp()
+    for (let i = 0; i < 3; i++)
+      expect(
+        (await supertest(app).post('/account/password-reset/request').send({ email: 'ada@example.com' }))
+          .status,
+      ).toBe(200)
+    expect(
+      (await supertest(app).post('/account/password-reset/request').send({ email: 'other@example.com' }))
+        .status,
+    ).toBe(429)
   })
 })

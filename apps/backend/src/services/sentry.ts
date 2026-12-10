@@ -34,7 +34,7 @@ export const initSentry = async (centralDb: CentralDb): Promise<boolean> => {
     sendDefaultPii: true,
     beforeSend: (event) =>
       event.request?.url?.includes('/family-photos') ||
-      /^\/(?:api\/)?(?:account\/password|admin\/users\/[^/]+\/password)(?:\/|$|[?#])/i.test(
+      /^\/(?:api\/)?(?:account\/password-reset\/request|admin\/password-reset-requests|account\/password|admin\/users\/[^/]+\/password)(?:\/|$|[?#])/i.test(
         (event.request?.url ?? '').replace(/^https?:\/\/[^/]+/i, ''),
       )
         ? null

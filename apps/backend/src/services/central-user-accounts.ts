@@ -78,6 +78,7 @@ export interface UserAccountsApi {
   ensureUserAccount: (
     username: string,
     options: {
+      email?: string
       createdAt: Date | null
       preExisting: boolean
       plan?: AccountPlan | null
@@ -151,13 +152,16 @@ export const createUserAccountsApi = (getClient: () => Promise<Queryable>): User
     return (result.rowCount ?? 0) > 0
   },
 
-  ensureUserAccount: async (username, { createdAt, preExisting, plan = null, trialEndsAt = null }) => {
+  ensureUserAccount: async (
+    username,
+    { createdAt, preExisting, plan = null, trialEndsAt = null, email = null },
+  ) => {
     const client = await getClient()
     const result = await client.query(
-      `INSERT INTO user_accounts (username, created_at, pre_existing, plan, trial_ends_at)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO user_accounts (username, created_at, pre_existing, plan, trial_ends_at, email)
+       VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (username) DO NOTHING`,
-      [username, createdAt, preExisting, plan, trialEndsAt],
+      [username, createdAt, preExisting, plan, trialEndsAt, email],
     )
     return (result.rowCount ?? 0) > 0
   },

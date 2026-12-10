@@ -105,3 +105,20 @@ test.each([
     ),
   ).toBeNull()
 })
+
+test.each([
+  '/account/password-reset/request',
+  '/api/account/password-reset/request',
+  '/admin/password-reset-requests',
+  '/api/admin/password-reset-requests',
+])('drops reset email error reports for %s', async (path) => {
+  await initSentry(makeCentralDb('https://fixture@example.com/1'))
+  const filter = vi.mocked(Sentry.init).mock.calls.at(-1)?.[0]?.beforeSend
+  if (!filter) throw new Error('Missing filter')
+  const event = {
+    type: undefined,
+    request: { url: 'https://example.com' + path, data: { email: 'private-fixture@example.com' } },
+    extra: { email: 'private-fixture@example.com' },
+  }
+  expect(await filter(event, {})).toBeNull()
+})

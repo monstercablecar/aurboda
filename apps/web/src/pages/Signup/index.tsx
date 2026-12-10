@@ -163,11 +163,12 @@ export function Signup() {
       </div>
 
       <div class="form-field">
-        <label for="email">Email (optional)</label>
+        <label for="email">Email</label>
         <input
           ref={emailInput}
           id="email"
           name="email"
+          required
           type="email"
           autoComplete="email"
           maxLength={254}

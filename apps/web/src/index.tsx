@@ -84,6 +84,14 @@ const Login = lazyPage(() => import('./pages/Login/index.jsx'), 'Login')
 const LoginOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'LoginOidc')
 const SignupOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'SignupOidc')
 const LinkOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'LinkOidc')
+const PasswordResetRequest = lazyPage(
+  () => import('./pages/PasswordResetRequest.jsx'),
+  'PasswordResetRequest',
+)
+const PasswordResetRequests = lazyPage(
+  () => import('./pages/AdminUsers/PasswordResetRequests.jsx'),
+  'PasswordResetRequests',
+)
 const Recover = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'Recover')
 const RecoverRequest = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'RecoverRequest')
 const VerifyEmail = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'VerifyEmail')
@@ -171,6 +179,8 @@ function AppShell() {
             <Route path="/login/oidc" component={LoginOidc} />
             <Route path="/signup/oidc" component={SignupOidc} />
             <Route path="/settings/oidc-link" component={LinkOidc} />
+            <Route path="/forgot-password" component={PasswordResetRequest} />
+            <Route path="/admin/password-reset-requests" component={PasswordResetRequests} />
             <Route path="/recover-request" component={RecoverRequest} />
             <Route path="/recover" component={Recover} />
             <Route path="/verify-email" component={VerifyEmail} />
