@@ -222,3 +222,50 @@ for (const externalAction of ['edit', 'clear']) {
     })
   }
 }
+
+test('an unchanged tab does not invalidate another tab pending retry', async () => {
+  const timers = vi.spyOn(globalThis, 'setInterval')
+  const other = document.createElement('div')
+  document.body.append(other)
+  try {
+    await mount()
+    enterNote()
+    const activeTimer = () =>
+      timers.mock.calls.filter(([, delay]) => delay === 300000).at(-1)![0] as () => void
+    const firstTimer = activeTimer()
+    act(() =>
+      render(
+        <QueryClientProvider client={client}>
+          <WorkMetrics />
+        </QueryClientProvider>,
+        other,
+      ),
+    )
+    await settle()
+    await settle()
+    const secondTimer = activeTimer()
+    const write = vi.spyOn(localStorage, 'setItem')
+    const key = [...write.mock.calls][0]?.[0]
+    write.mockImplementationOnce(() => {
+      throw new Error('Temporary storage failure')
+    })
+    act(() => {
+      const input = root.querySelector('textarea')!
+      input.value = 'Pending newer edit'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const draftKey = key ?? write.mock.calls[0][0]
+    const before = localStorage.getItem(draftKey)
+    act(() => secondTimer())
+    expect(localStorage.getItem(draftKey)).toBe(before)
+    expect(write).toHaveBeenCalledTimes(1)
+    act(() => firstTimer())
+    expect(JSON.parse(localStorage.getItem(draftKey)!).note).toBe('Pending newer edit')
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(save).not.toHaveBeenCalled()
+  } finally {
+    act(() => render(null, other))
+    other.remove()
+    timers.mockRestore()
+  }
+})

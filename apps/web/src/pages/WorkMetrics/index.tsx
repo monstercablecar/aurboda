@@ -544,10 +544,6 @@ function WorkMetricsForUser() {
           }
           return
         }
-        const draft = readWorkDraft(localStorage, draftUser, date, activeProfile.id)
-        if (draft && hasWorkDraftContent(draft.values, draft.note)) {
-          writeWorkDraft(localStorage, draftUser, date, draft.values, draft.note, activeProfile.id)
-        }
       },
       5 * 60 * 1000,
     )
