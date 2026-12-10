@@ -547,6 +547,7 @@ describe('database export', () => {
     app.use(
       '/export',
       createExportRouter({
+        getPasswordResetId: async () => null,
         exporter,
         tokens,
         requestDumpLink,

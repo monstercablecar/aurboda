@@ -18,7 +18,9 @@ const setup = (loginToUserDb: (username: string, password: string) => Promise<un
   })
   const app = express().use(
     createOAuthRouter({
-      centralDb: {} as never,
+      centralDb: {
+        withPasswordLogin: <T>(_username: string, run: (id: string | null) => Promise<T>) => run(null),
+      } as never,
       failedLogins,
       loginToUserDb,
       webHost: 'https://aurboda.test',
@@ -107,4 +109,35 @@ test('the authorization server metadata names the issuer the protected resource 
   const res = await supertest(discoveryApp()).get('/.well-known/oauth-authorization-server')
   expect(res.body.issuer).toBe('https://aurboda.test')
   expect(res.body.registration_endpoint).toBe('https://aurboda.test/register')
+})
+
+test('a proven temporary password cannot mint an OAuth authorization code', async () => {
+  let proved = false
+  const app = express().use(
+    createOAuthRouter({
+      centralDb: {
+        withPasswordLogin: async (_username: string, run: (id: string | null) => Promise<unknown>) =>
+          run('pending-reset'),
+      } as never,
+      failedLogins: {
+        begin: () => ({ allowed: true, succeeded: () => {}, inconclusive: () => {} }),
+      } as never,
+      loginToUserDb: async () => {
+        proved = true
+      },
+      webHost: 'https://aurboda.test',
+    }),
+  )
+  const result = await supertest(app).post('/authorize').type('form').send({
+    client_id: 'c',
+    code_challenge: 'x',
+    code_challenge_method: 'S256',
+    password: 'synthetic starter',
+    redirect_uri: 'https://client.test/cb',
+    username: 'alice',
+  })
+  expect(proved).toBe(true)
+  expect(result.status).toBe(403)
+  expect(result.headers.location).toBeUndefined()
+  expect(result.text).toContain('Change your password in the web app')
 })

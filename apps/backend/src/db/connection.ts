@@ -237,7 +237,7 @@ export const makeNewUserDb = async (adminClient: Client, user: string, password:
  * Sets a user's password: the Postgres role's, which `loginToUserDb` checks. The caller validates
  * the username (`isValidUsername`) and refuses an empty password, which `pg` would treat as none.
  */
-export const setUserPassword = async (adminClient: Client, user: string, password: string) => {
+export const setUserPassword = async (adminClient: Queryable, user: string, password: string) => {
   if (!password) throw new Error('A password must not be empty')
   await query(adminClient, format('ALTER USER %I WITH PASSWORD %L', user, scramSha256Verifier(password)))
 }

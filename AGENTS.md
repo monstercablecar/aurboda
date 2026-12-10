@@ -62,6 +62,8 @@ When adding new features, implement both the MCP tool and REST API endpoint.
 
 Local privacy exception: Family Photos (`docs/family-photos.md`) is REST-only. Never add it to MCP, public OpenAPI paths, personal exports, Feed or federation. Membership stays outside broad account serialization.
 
+Credential-management exception: password login, recovery, administrator reset and current-password changes are REST-only. Do not add MCP tools that collect account passwords. These flows use the same authoritative password service and shared API schemas.
+
 ## Native (Android) and Web Parity
 
 The Android app should offer the same functionality as the web app. To avoid

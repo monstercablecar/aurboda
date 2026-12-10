@@ -261,6 +261,7 @@ describe('listNotificationTypeSettings', () => {
       'autoshare_pending',
       'garmin_key_expiring',
       'admin_signup',
+      'admin_password_reset',
       'adhd_prompt',
       'check_in_due',
       'people_event',

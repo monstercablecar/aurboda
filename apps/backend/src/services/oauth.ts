@@ -95,6 +95,9 @@ export const createAuthorizationCode = async (
   deps: OAuthDeps,
   params: CreateAuthCodeParams,
 ): Promise<string> => {
+  if (await deps.centralDb.getPasswordResetId(params.username)) {
+    throw new Error('Change your password in the web app before authorizing access.')
+  }
   const client = await deps.centralDb.getOAuthClient(params.client_id)
   if (!client) {
     throw new Error('Unknown client_id')
@@ -131,6 +134,9 @@ export const exchangeAuthorizationCode = async (
   const authCode = await deps.centralDb.consumeAuthorizationCode(params.code)
   if (!authCode) {
     throw new Error('Invalid or expired authorization code')
+  }
+  if (await deps.centralDb.getPasswordResetId(authCode.username)) {
+    throw new Error('Change your password in the web app before authorizing access.')
   }
 
   if (authCode.client_id !== params.client_id) {
@@ -190,6 +196,9 @@ export const refreshAccessToken = async (
 
   if (oldRefresh.client_id !== params.client_id) {
     throw new Error('client_id mismatch')
+  }
+  if (await deps.centralDb.getPasswordResetId(oldRefresh.username)) {
+    throw new Error('Change your password in the web app before authorizing access.')
   }
 
   // Revoke old tokens (rotation)

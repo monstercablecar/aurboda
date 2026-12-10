@@ -104,17 +104,17 @@ describe('auth', () => {
   describe('round-trip token creation and validation', () => {
     const auth = createAuth(VALID_SALT)
 
-    test('handles usernames with special characters', () => {
+    test('rejects usernames that cannot name an application account', () => {
       const usernames = ['user@example.com', 'user-name', 'user_name', 'user.name']
       for (const username of usernames) {
-        const token = auth.createToken(username)
-        expect(auth.getUsernameFromToken(token)).toBe(username)
+        if (username === 'user_name') {
+          expect(auth.getUsernameFromToken(auth.createToken(username))).toBe(username)
+        } else expect(() => auth.createToken(username)).toThrow('Invalid username')
       }
     })
 
     test('handles unicode usernames', () => {
-      const token = auth.createToken('用户名')
-      expect(auth.getUsernameFromToken(token)).toBe('用户名')
+      expect(() => auth.createToken('用户名')).toThrow('Invalid username')
     })
 
     test('stress test: create and validate many tokens without cipher reuse errors', () => {
@@ -136,4 +136,18 @@ describe('auth', () => {
       expect(() => auth2.getUsernameFromToken(token)).toThrow('unauthenticated')
     })
   })
+})
+
+test('password-change credentials are purpose-limited and cannot decode as normal sessions', () => {
+  const auth = createAuth(VALID_SALT)
+  const resetId = '00000000-0000-4000-8000-000000000001'
+  const token = auth.createPasswordResetToken('alice', resetId)
+  expect(auth.getSessionFromToken(token)).toEqual({
+    purpose: 'password_change',
+    username: 'alice',
+    reset_id: resetId,
+  })
+  expect(() => auth.getUsernameFromToken(token)).toThrow('unauthenticated')
+  expect(() => auth.createPasswordResetToken('postgres', resetId)).toThrow('unauthenticated')
+  expect(() => auth.createPasswordResetToken('alice', 'bad-id')).toThrow('unauthenticated')
 })

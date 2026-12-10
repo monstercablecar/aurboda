@@ -12,6 +12,12 @@ import { peoplePaths } from './people-paths.ts'
 import { isAllowedWhenReadOnly } from './read-only.ts'
 import { resourcesPaths } from './resources-paths.ts'
 import {
+  adminResetPasswordBodySchema,
+  changeAccountPasswordBodySchema,
+  passwordStatusResponseSchema,
+  passwordChangeResponseSchema,
+} from './schemas/account-password.ts'
+import {
   recoveryCompleteBodySchema,
   recoveryCompleteResponseSchema,
   recoveryRequestBodySchema,
@@ -222,6 +228,8 @@ import {
 } from './schemas/productivity.ts'
 import {
   accountEmailResponseSchema,
+  passwordResetRequestBodySchema,
+  passwordResetRequestsResponseSchema,
   sendEmailVerificationResponseSchema,
   updateAccountEmailBodySchema,
 } from './schemas/profile.ts'
@@ -2960,6 +2968,79 @@ const openApiDocument = createDocument({
         tags: ['Settings'],
       },
     },
+    '/admin/users/{username}/password': {
+      post: {
+        summary: 'Reset a user password',
+        description:
+          'Admins can set a temporary password without SMTP, including for passkey-only accounts. App access is blocked until the user changes it. Temporary-password sign-in creates a password-change-only session that never becomes a full session. Passkeys remain registered.',
+        tags: ['Admin'],
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'username', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: adminResetPasswordBodySchema } },
+        },
+        responses: {
+          200: {
+            description: 'Password changed',
+            content: { 'application/json': { schema: baseResponseSchema } },
+          },
+          400: {
+            description: 'Invalid password or confirmation',
+            content: { 'application/json': { schema: errorResponseSchema } },
+          },
+          401: { description: 'Authentication required' },
+          403: { description: 'Administrator required' },
+          404: { description: 'Account not found' },
+          409: { description: 'Account setup incomplete' },
+          429: { description: 'Too many resets' },
+          503: { description: 'Password change unavailable' },
+        },
+      },
+    },
+    '/account/password': {
+      get: {
+        summary: 'Check whether a password change is required',
+        description:
+          'Available to normal sessions and matching password-change-only sessions. No reset identifier is disclosed.',
+        tags: ['Settings'],
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Current password requirement',
+            content: { 'application/json': { schema: passwordStatusResponseSchema } },
+          },
+          401: { description: 'Session invalid or retired' },
+          503: { description: 'Account access temporarily unavailable' },
+        },
+      },
+      put: {
+        summary: 'Change my password',
+        description:
+          'Requires the current password and a different effective new password. Completes an administrator-required change atomically. When sign_in_required is true, discard the local session and sign in again; temporary-password sessions never gain normal access. Passkeys remain registered. REST-only credential management.',
+        tags: ['Settings'],
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: changeAccountPasswordBodySchema } },
+        },
+        responses: {
+          200: {
+            description: 'Password changed',
+            content: { 'application/json': { schema: passwordChangeResponseSchema } },
+          },
+          400: {
+            description: 'Invalid password',
+            content: { 'application/json': { schema: errorResponseSchema } },
+          },
+          401: { description: 'Authentication required or current password incorrect' },
+          404: { description: 'Account not found' },
+          409: { description: 'Account setup incomplete' },
+          429: { description: 'Too many password attempts' },
+          503: { description: 'Password change unavailable' },
+        },
+      },
+    },
     '/account/email': {
       get: {
         description:
@@ -3046,6 +3127,33 @@ const openApiDocument = createDocument({
         },
         summary: 'Verify an email address',
         tags: ['Auth'],
+      },
+    },
+    '/account/password-reset/request': {
+      post: {
+        summary: 'Ask the administrator for password reset help',
+        tags: ['Auth'],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: passwordResetRequestBodySchema } },
+        },
+        responses: {
+          200: { description: 'Request recorded without account lookup' },
+          429: { description: 'Too many requests' },
+        },
+      },
+    },
+    '/admin/password-reset-requests': {
+      get: {
+        summary: 'List recent reset requests (administrators only)',
+        tags: ['Admin'],
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Recent requests',
+            content: { 'application/json': { schema: passwordResetRequestsResponseSchema } },
+          },
+        },
       },
     },
     '/account/recovery/request': {

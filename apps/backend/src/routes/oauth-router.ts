@@ -6,15 +6,16 @@
 import express, { Router, type Request, type Response } from 'express'
 
 import type { FailedLogins } from '../api/rate-limit-middleware.ts'
-import type { CentralDb } from '../services/central-db.ts'
 
 import { isInvalidPasswordError } from '../db/index.ts'
+import { type CentralDb, createCentralDb } from '../services/central-db.ts'
 import {
   createAuthorizationCode,
   exchangeAuthorizationCode,
   refreshAccessToken,
   registerClient,
 } from '../services/oauth.ts'
+import { PASSWORD_CHANGE_REQUIRED } from '../services/password-change-gate.ts'
 import { tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
 
 export interface OAuthRouterDeps {
@@ -130,7 +131,11 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
     const { client_id, redirect_uri, state, code_challenge, code_challenge_method, username, password } =
       req.body
 
-    if (!client_id || !redirect_uri || !code_challenge || !code_challenge_method || !username || !password) {
+    if (
+      ![client_id, redirect_uri, code_challenge, code_challenge_method, username, password].every(
+        (value) => typeof value === 'string' && value.length > 0,
+      )
+    ) {
       res.status(400).send('Missing required parameters')
       return
     }
@@ -149,8 +154,26 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
 
     // A database we cannot reach is not a bad password: report it as one and
     // the user goes off changing a credential that was fine.
+    let code: string | null
     try {
-      await loginToUserDb(username, password)
+      code = await centralDb.withPasswordLogin(username, async (resetId, tx) => {
+        await loginToUserDb(username, password)
+        if (resetId) return null
+        const scopedDb = createCentralDb({
+          getClient: async () => tx,
+          withTransaction: async (run) => run(tx),
+        })
+        return createAuthorizationCode(
+          { centralDb: scopedDb },
+          {
+            client_id,
+            username,
+            redirect_uri,
+            code_challenge,
+            code_challenge_method,
+          },
+        )
+      })
     } catch (err) {
       const badCredentials = isInvalidPasswordError(err)
       if (!badCredentials) {
@@ -168,16 +191,15 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
       return
     }
     attempt.succeeded()
+    if (code === null) {
+      res
+        .status(403)
+        .type('html')
+        .send(loginFormHtml({ ...form, error: PASSWORD_CHANGE_REQUIRED.error }))
+      return
+    }
 
     try {
-      const code = await createAuthorizationCode(oauthDeps, {
-        client_id,
-        username,
-        redirect_uri,
-        code_challenge,
-        code_challenge_method,
-      })
-
       const redirectUrl = new URL(redirect_uri)
       redirectUrl.searchParams.set('code', code)
       if (state) {
