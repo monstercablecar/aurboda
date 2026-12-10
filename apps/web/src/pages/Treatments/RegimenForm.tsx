@@ -32,7 +32,7 @@ const emptySchedule = (): ScheduleDraft => ({
   startDate: '',
   type: 'daily',
   weekday: '1',
-  weekdays: [1, 2, 3, 4, 5],
+  weekdays: [1, 2, 3, 4, 5, 6, 7],
 })
 
 const scheduleDraft = (rule?: ScheduleRule | null): ScheduleDraft => {
@@ -68,7 +68,7 @@ const buildSchedule = (draft: ScheduleDraft): ScheduleRule => {
     case 'none':
       return { type: draft.type, ...optionalDates(draft) }
     case 'weekdays':
-      if (draft.weekdays.length === 0) throw new Error('Choose at least one weekday.')
+      if (draft.weekdays.length === 0) throw new Error('Choose at least one day of the week.')
       return { type: 'weekdays', weekdays: draft.weekdays, ...optionalDates(draft) }
     case 'every_n_days':
       if (!draft.anchorDate) throw new Error('Choose an anchor date.')
@@ -110,7 +110,14 @@ function ScheduleEditor({
         <span>Rule</span>
         <select
           value={draft.type}
-          onChange={(event) => patch({ type: (event.target as HTMLSelectElement).value as RuleType })}
+          onChange={(event) => {
+            const type = (event.target as HTMLSelectElement).value as RuleType
+            patch({
+              type,
+              ...(type === 'daily' && { weekdays: [1, 2, 3, 4, 5, 6, 7] }),
+              ...(type === 'weekdays' && draft.type === 'daily' && { weekdays: [1, 2, 3, 4, 5] }),
+            })
+          }}
         >
           <option value="daily">Daily</option>
           <option value="weekdays">Selected weekdays</option>
@@ -123,13 +130,30 @@ function ScheduleEditor({
           <option value="none">No schedule</option>
         </select>
       </label>
-      {draft.type === 'weekdays' && (
+      {(draft.type === 'daily' || draft.type === 'weekdays') && (
         <fieldset class="chip-fieldset full-field">
-          <legend>Weekdays</legend>
+          <legend>Days taken</legend>
+          <p class="form-hint">Select the days this schedule applies. Leave off days unselected.</p>
+          <div class="choice-chips" role="group" aria-label="Common day schedules">
+            {[
+              { label: 'Every day', days: [1, 2, 3, 4, 5, 6, 7] },
+              { label: 'Weekdays only', days: [1, 2, 3, 4, 5] },
+              { label: 'Weekends only', days: [6, 7] },
+            ].map(({ label, days }) => (
+              <button
+                key={label}
+                type="button"
+                class="btn-secondary compact-button"
+                onClick={() => patch({ type: days.length === 7 ? 'daily' : 'weekdays', weekdays: days })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div class="choice-chips weekday-chips">
             {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((label, index) => {
               const day = index + 1
-              const active = draft.weekdays.includes(day)
+              const active = draft.type === 'daily' || draft.weekdays.includes(day)
               return (
                 <button
                   class={active ? 'choice-chip selected' : 'choice-chip'}
@@ -138,9 +162,10 @@ function ScheduleEditor({
                   aria-pressed={active}
                   onClick={() =>
                     patch({
+                      type: 'weekdays',
                       weekdays: active
                         ? draft.weekdays.filter((value) => value !== day)
-                        : [...draft.weekdays, day].sort(),
+                        : [...draft.weekdays, day].sort((a, b) => a - b),
                     })
                   }
                 >
@@ -318,7 +343,10 @@ export function RegimenForm({
     mutationFn: () => {
       const bodyItems: RegimenItemInput[] = items.map((item, index) => {
         if (!item.substanceId || !item.dose || !item.doseUnit) throw new Error(`Complete item ${index + 1}.`)
+        const previous = regimen?.items.find((entry) => entry.id === item.id)
         return {
+          start_date: previous?.start_date,
+          end_date: previous?.end_date,
           ...(item.id && { id: item.id }),
           dose: Number(item.dose),
           dose_unit: item.doseUnit,
@@ -403,6 +431,10 @@ export function RegimenForm({
       </fieldset>
       <fieldset class="form-panel">
         <legend>Items</legend>
+        <p class="form-hint">
+          Items follow the regimen schedule unless you choose a different schedule below. Add separate items
+          for different doses or times on different days.
+        </p>
         <div class="builder-items">
           {items.map((item, index) => (
             <div class="builder-item" key={item.id ?? index}>
@@ -500,7 +532,7 @@ export function RegimenForm({
                       updateItem(index, { overrideEnabled: (event.target as HTMLInputElement).checked })
                     }
                   />
-                  Override regimen schedule
+                  Use different days or schedule for this item
                 </label>
               </div>
               {item.overrideEnabled && (
