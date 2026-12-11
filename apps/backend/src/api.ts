@@ -716,7 +716,9 @@ const main = async () => {
   }
 
   // Mount OAuth endpoints BEFORE body-parser (uses its own parsers)
-  httpd.use(createOAuthRouter({ centralDb, failedLogins: rateLimits.failedLogins, loginToUserDb, webHost }))
+  httpd.use(
+    createOAuthRouter({ auth, centralDb, failedLogins: rateLimits.failedLogins, loginToUserDb, webHost }),
+  )
 
   // Live home-timeline updates: one in-process hub fans Postgres NOTIFY pings out
   // to a user's open SSE streams. Injected into the feed router (SSE endpoint) and

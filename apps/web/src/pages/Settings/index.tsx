@@ -4,6 +4,7 @@ import { useCallback, useState } from 'preact/hooks'
 
 import type { BiologicalSex, HrZoneThresholds, UpdateSettingsInput } from '../../state/api'
 
+import { AiConnectionsSettings } from '../../components/AiConnectionsSettings'
 import { AvatarSettings } from '../../components/AvatarSettings'
 import { ConnectedApps } from '../../components/ConnectedApps'
 import { CustomRemindersSettings } from '../../components/CustomRemindersSettings'
@@ -390,6 +391,8 @@ export function Settings() {
         linked={query.oidc === 'linked'}
         linkError={typeof query.oidc_error === 'string' ? query.oidc_error : undefined}
       />
+
+      <AiConnectionsSettings />
 
       <NotificationsSettings />
 

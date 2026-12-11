@@ -142,6 +142,10 @@ import {
   setNotificationPreferenceResponseSchema,
 } from './schemas/notifications.ts'
 import {
+  oauthConnectionsResponseSchema,
+  revokeOAuthConnectionBodySchema,
+} from './schemas/oauth-connections.ts'
+import {
   addOidcProviderBodySchema,
   deleteOidcProviderQuerySchema,
   deleteOidcProviderResponseSchema,
@@ -2646,6 +2650,46 @@ const openApiDocument = createDocument({
       },
     },
 
+    '/oauth/connections': {
+      get: {
+        description:
+          'List active OAuth client grants for the authenticated browser account only. Requires its normal account session token, not an OAuth connector token.',
+        responses: {
+          200: {
+            content: { 'application/json': { schema: oauthConnectionsResponseSchema } },
+            description: 'Account connections',
+          },
+          401: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Unauthorized',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'List your AI connections',
+        tags: ['Auth'],
+      },
+    },
+    '/oauth/connections/revoke': {
+      post: {
+        description:
+          'Revoke all access and refresh tokens and unused authorization codes belonging to this account and client. Requires its normal account session token; does not accept a target username.',
+        requestBody: { content: { 'application/json': { schema: revokeOAuthConnectionBodySchema } } },
+        responses: {
+          200: {
+            content: { 'application/json': { schema: deleteResponseSchema } },
+            description: 'Connection revoked (also returned when already absent)',
+          },
+          401: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Unauthorized',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'Revoke your AI connection',
+
+        tags: ['Auth'],
+      },
+    },
     '/auth/oidc/providers': {
       get: {
         description:

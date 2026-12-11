@@ -105,6 +105,7 @@ const PublicTag = lazyPage(() => import('./pages/PublicTag/index.jsx'), 'PublicT
 const Places = lazyPage(() => import('./pages/Places/index.jsx'), 'Places')
 const RoutesPage = lazyPage(() => import('./pages/Routes/index.jsx'), 'Routes')
 const RouteDetailPage = lazyPage(() => import('./pages/Routes/RouteDetail.jsx'), 'RouteDetail')
+const FoghousePrivacy = lazyPage(() => import('./pages/FoghousePrivacy/index.jsx'), 'FoghousePrivacy')
 const SegmentsPage = lazyPage(() => import('./pages/Segments/index.jsx'), 'Segments')
 const SegmentDetailPage = lazyPage(() => import('./pages/Segments/SegmentDetail.jsx'), 'SegmentDetail')
 const Privacy = lazyPage(() => import('./pages/Privacy/index.jsx'), 'Privacy')
@@ -184,6 +185,7 @@ function AppShell() {
             <Route path="/recover" component={Recover} />
             <Route path="/verify-email" component={VerifyEmail} />
             <Route path="/privacy" component={Privacy} />
+            <Route path="/foghouse-privacy" component={FoghousePrivacy} />
             <Route path="/terms" component={Terms} />
             <Route path="/goals" component={Goals} />
             <Route path="/cpap" component={CPAP} />

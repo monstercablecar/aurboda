@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS oauth_grants (
   id UUID PRIMARY KEY, username VARCHAR(255) NOT NULL, client_id VARCHAR(255) NOT NULL REFERENCES oauth_clients(client_id),
   generation INTEGER NOT NULL, consent_version INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), revoked_at TIMESTAMPTZ
 );
+ALTER TABLE oauth_grants ADD COLUMN IF NOT EXISTS scope TEXT;
 CREATE INDEX IF NOT EXISTS oauth_grants_user ON oauth_grants(username);
 ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS grant_id UUID REFERENCES oauth_grants(id);
 ALTER TABLE oauth_authorization_codes ADD COLUMN IF NOT EXISTS grant_id UUID REFERENCES oauth_grants(id);

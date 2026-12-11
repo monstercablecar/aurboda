@@ -5,7 +5,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
 import type { Queryable } from '../db/pool.ts'
-import type { CentralDb } from './central-db.ts'
+import type { CentralDb, OAuthScope } from './central-db.ts'
 
 import { lockAuthAccount } from './central-auth-sessions.ts'
 
@@ -27,6 +27,7 @@ export interface RegisterClientResult {
 
 export interface CreateAuthCodeParams {
   generation: number
+  scope?: OAuthScope
   client_id: string
   username: string
   redirect_uri: string
@@ -44,6 +45,7 @@ export interface ExchangeCodeParams {
 export interface TokenResult {
   access_token: string
   token_type: 'bearer'
+  scope: OAuthScope
   expires_in: number
   refresh_token: string
 }
@@ -121,12 +123,12 @@ export const createAuthorizationCode = async (
     await requirePasswordReady(tx, params.username)
     const grant = randomUUID()
     await tx.query(
-      `INSERT INTO oauth_grants(id,username,client_id,generation,consent_version) VALUES($1,$2,$3,$4,1)`,
-      [grant, params.username, params.client_id, params.generation],
+      `INSERT INTO oauth_grants(id,username,client_id,generation,consent_version,scope) VALUES($1,$2,$3,$4,1,$5)`,
+      [grant, params.username, params.client_id, params.generation, params.scope ?? 'read'],
     )
     await tx.query(
-      `INSERT INTO oauth_authorization_codes(code,client_id,username,redirect_uri,code_challenge,code_challenge_method,expires_at,grant_id)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+      `INSERT INTO oauth_authorization_codes(code,client_id,username,redirect_uri,code_challenge,code_challenge_method,expires_at,grant_id,scope)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
       [
         code,
         params.client_id,
@@ -136,6 +138,7 @@ export const createAuthorizationCode = async (
         params.code_challenge_method,
         expiresAt,
         grant,
+        params.scope ?? 'read',
       ],
     )
   })
@@ -157,12 +160,13 @@ const lockGrant = async (tx: Queryable, username: string, grantId: string | null
   if (!grantId) throw new Error('Reconnect this client to authorize access')
   const generation = await lockAuthAccount(tx, username)
   await requirePasswordReady(tx, username)
-  const grant = await tx.query(
-    `SELECT 1 FROM oauth_grants WHERE id=$1 AND username=$2 AND client_id=$3
-    AND generation=$4 AND consent_version=1 AND revoked_at IS NULL FOR UPDATE`,
+  const grant = await tx.query<{ scope: OAuthScope }>(
+    `SELECT scope FROM oauth_grants WHERE id=$1 AND username=$2 AND client_id=$3
+    AND generation=$4 AND consent_version=1 AND revoked_at IS NULL AND scope IN ('read','read write') FOR UPDATE`,
     [grantId, username, clientId, generation],
   )
-  if (!grant.rows.length) throw new Error('Authorization revoked')
+  if (!grant.rows.length) throw new Error('Authorization revoked; reconnect this client')
+  return grant.rows[0].scope
 }
 
 const savePair = async (
@@ -170,20 +174,22 @@ const savePair = async (
   username: string,
   clientId: string,
   grantId: string,
+  scope: OAuthScope,
 ): Promise<TokenResult> => {
   const access = generateToken(ACCESS_TOKEN_PREFIX)
   const refresh = generateToken(REFRESH_TOKEN_PREFIX)
   await tx.query(
-    `INSERT INTO oauth_tokens(token,token_type,client_id,username,expires_at,revoked,parent_token,grant_id)
-    VALUES($1,'access',$2,$3,NOW()+INTERVAL '1 hour',FALSE,NULL,$4)`,
-    [access, clientId, username, grantId],
+    `INSERT INTO oauth_tokens(token,token_type,client_id,username,expires_at,revoked,parent_token,grant_id,scope)
+    VALUES($1,'access',$2,$3,NOW()+INTERVAL '1 hour',FALSE,NULL,$4,$5)`,
+    [access, clientId, username, grantId, scope],
   )
   await tx.query(
-    `INSERT INTO oauth_tokens(token,token_type,client_id,username,expires_at,revoked,parent_token,grant_id)
-    VALUES($1,'refresh',$2,$3,NOW()+INTERVAL '30 days',FALSE,$4,$5)`,
-    [refresh, clientId, username, access, grantId],
+    `INSERT INTO oauth_tokens(token,token_type,client_id,username,expires_at,revoked,parent_token,grant_id,scope)
+    VALUES($1,'refresh',$2,$3,NOW()+INTERVAL '30 days',FALSE,$4,$5,$6)`,
+    [refresh, clientId, username, access, grantId, scope],
   )
   return {
+    scope,
     access_token: access,
     refresh_token: refresh,
     token_type: 'bearer',
@@ -201,7 +207,7 @@ export const exchangeAuthorizationCode = async (
     ])
     const owner = lookup.rows[0]
     if (!owner) throw new Error('Invalid or expired authorization code')
-    await lockGrant(tx, owner.username, owner.grant_id, params.client_id)
+    const scope = await lockGrant(tx, owner.username, owner.grant_id, params.client_id)
     const result = await tx.query(
       `SELECT * FROM oauth_authorization_codes WHERE code=$1 AND used=FALSE AND expires_at>NOW() FOR UPDATE`,
       [params.code],
@@ -209,6 +215,7 @@ export const exchangeAuthorizationCode = async (
     const code = result.rows[0]
     if (
       !code ||
+      code.scope !== scope ||
       code.client_id !== params.client_id ||
       code.redirect_uri !== params.redirect_uri ||
       !verifyPkceS256(params.code_verifier, code.code_challenge)
@@ -216,7 +223,7 @@ export const exchangeAuthorizationCode = async (
       throw new Error('Invalid authorization code or verifier')
     }
     await tx.query('UPDATE oauth_authorization_codes SET used=TRUE WHERE code=$1', [params.code])
-    return savePair(tx, owner.username, params.client_id, owner.grant_id)
+    return savePair(tx, owner.username, params.client_id, owner.grant_id, scope)
   })
 
 export const refreshAccessToken = async (deps: OAuthDeps, params: RefreshTokenParams): Promise<TokenResult> =>
@@ -226,33 +233,99 @@ export const refreshAccessToken = async (deps: OAuthDeps, params: RefreshTokenPa
     ])
     const owner = lookup.rows[0]
     if (!owner) throw new Error('Invalid or expired refresh token')
-    await lockGrant(tx, owner.username, owner.grant_id, params.client_id)
+    const scope = await lockGrant(tx, owner.username, owner.grant_id, params.client_id)
     const consumed = await tx.query(
       `UPDATE oauth_tokens SET revoked=TRUE WHERE token=$1 AND token_type='refresh'
-      AND client_id=$2 AND grant_id=$3 AND revoked=FALSE AND expires_at>NOW() RETURNING parent_token`,
-      [params.refresh_token, params.client_id, owner.grant_id],
+      AND client_id=$2 AND grant_id=$3 AND scope=$4 AND revoked=FALSE AND expires_at>NOW() RETURNING parent_token`,
+      [params.refresh_token, params.client_id, owner.grant_id, scope],
     )
     if (!consumed.rows[0]) throw new Error('Invalid or expired refresh token')
     await tx.query('UPDATE oauth_tokens SET revoked=TRUE WHERE token=$1 AND grant_id=$2', [
       consumed.rows[0].parent_token,
       owner.grant_id,
     ])
-    return savePair(tx, owner.username, params.client_id, owner.grant_id)
+    return savePair(tx, owner.username, params.client_id, owner.grant_id, scope)
   })
 
-export const validateAccessToken = async (deps: OAuthDeps, token: string): Promise<string | null> =>
+export const validateAccessIdentity = async (
+  deps: OAuthDeps,
+  token: string,
+): Promise<{ username: string; scope: OAuthScope } | null> =>
   deps.centralDb.authTransaction(async (tx) => {
-    const result = await tx.query<{ username: string }>(
-      `SELECT t.username FROM oauth_tokens t
+    const result = await tx.query<{ username: string; scope: OAuthScope }>(
+      `SELECT t.username,g.scope FROM oauth_tokens t
       JOIN oauth_grants g ON g.id=t.grant_id AND g.username=t.username AND g.client_id=t.client_id
       JOIN account_auth_state a ON a.username=t.username
       WHERE t.token=$1 AND t.token_type='access' AND t.revoked=FALSE AND t.expires_at>NOW()
       AND g.revoked_at IS NULL AND g.consent_version=1 AND g.generation=a.generation
+      AND g.scope IN ('read','read write') AND t.scope=g.scope
       AND NOT EXISTS(SELECT 1 FROM deleted_usernames d WHERE d.username=t.username)
       AND NOT EXISTS(SELECT 1 FROM user_accounts u WHERE u.username=t.username AND u.password_reset_id IS NOT NULL)`,
       [token],
     )
-    return result.rows[0]?.username ?? null
+    return result.rows[0] ?? null
   })
 
 export const isOAuthAccessToken = (token: string): boolean => token.startsWith(ACCESS_TOKEN_PREFIX)
+
+export const validateAccessToken = async (deps: OAuthDeps, token: string): Promise<string | null> =>
+  (await validateAccessIdentity(deps, token))?.username ?? null
+
+const revokeOwnedConnection = async (tx: Queryable, username: string, clientId: string) => {
+  await lockAuthAccount(tx, username)
+  await tx.query(
+    'UPDATE oauth_grants SET revoked_at=COALESCE(revoked_at,NOW()) WHERE username=$1 AND client_id=$2',
+    [username, clientId],
+  )
+  await tx.query('UPDATE oauth_tokens SET revoked=TRUE WHERE username=$1 AND client_id=$2', [
+    username,
+    clientId,
+  ])
+  await tx.query('UPDATE oauth_authorization_codes SET used=TRUE WHERE username=$1 AND client_id=$2', [
+    username,
+    clientId,
+  ])
+}
+export const revokeConnection = (deps: OAuthDeps, username: string, clientId: string) =>
+  deps.centralDb.authTransaction((tx) => revokeOwnedConnection(tx, username, clientId))
+
+export const revokeConnectionByToken = (deps: OAuthDeps, token: string, clientId: string) =>
+  deps.centralDb.authTransaction(async (tx) => {
+    const lookup = await tx.query<{ username: string }>(
+      'SELECT username FROM oauth_tokens WHERE token=$1 AND client_id=$2',
+      [token, clientId],
+    )
+    const owner = lookup.rows[0]?.username
+    if (!owner) return
+    let generation: number
+    try {
+      generation = await lockAuthAccount(tx, owner)
+    } catch (error) {
+      if (error instanceof Error && error.message === 'unauthenticated') return
+      throw error
+    }
+    const result = await tx.query<{ id: string }>(
+      `SELECT g.id FROM oauth_tokens t JOIN oauth_grants g ON g.id=t.grant_id AND g.username=t.username AND g.client_id=t.client_id
+       WHERE t.token=$1 AND t.client_id=$2 AND t.username=$3 AND t.revoked=FALSE AND t.expires_at>NOW()
+       AND g.revoked_at IS NULL AND g.generation=$4 AND g.consent_version=1
+       AND g.scope IN ('read','read write') AND t.scope=g.scope
+       AND NOT EXISTS(SELECT 1 FROM user_accounts u WHERE u.username=t.username AND u.password_reset_id IS NOT NULL)
+       FOR UPDATE OF g`,
+      [token, clientId, owner, generation],
+    )
+    const grant = result.rows[0]?.id
+    if (!grant) return
+    await tx.query('UPDATE oauth_grants SET revoked_at=NOW() WHERE id=$1 AND username=$2 AND client_id=$3', [
+      grant,
+      owner,
+      clientId,
+    ])
+    await tx.query(
+      'UPDATE oauth_tokens SET revoked=TRUE WHERE grant_id=$1 AND username=$2 AND client_id=$3',
+      [grant, owner, clientId],
+    )
+    await tx.query(
+      'UPDATE oauth_authorization_codes SET used=TRUE WHERE grant_id=$1 AND username=$2 AND client_id=$3',
+      [grant, owner, clientId],
+    )
+  })
