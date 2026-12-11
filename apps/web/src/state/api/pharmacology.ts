@@ -14,6 +14,7 @@ import type {
   ContextEventTypeResponse,
   ContextEventTypesResponse,
   CorrectAssessmentBody,
+  CorrectRegimenConfirmationBody,
   CreateAdministrationBody,
   CreateContextEventBody,
   CreateContextEventTypeBody,
@@ -160,6 +161,26 @@ export const updateAdministration = async (
     options(),
   )
   return dataOrThrow(response.data, 'Failed to correct administration.')
+}
+
+export const fetchRegimenConfirmation = async (id: string): Promise<AdministrationEvent[]> => {
+  const response = await axios.get<AdministrationsResponse>(
+    `${BASE}/administrations/${idPath(id)}/regimen-confirmation`,
+    options(),
+  )
+  return dataOrThrow(response.data, 'Failed to load regimen confirmation.')
+}
+
+export const correctRegimenConfirmation = async (
+  id: string,
+  body: CorrectRegimenConfirmationBody,
+): Promise<AdministrationEvent[]> => {
+  const response = await axios.patch<AdministrationsResponse>(
+    `${BASE}/administrations/${idPath(id)}/regimen-confirmation`,
+    body,
+    options(),
+  )
+  return dataOrThrow(response.data, 'Failed to correct regimen confirmation.')
 }
 
 export const voidAdministration = async (id: string): Promise<void> => {

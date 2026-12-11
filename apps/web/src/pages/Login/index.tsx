@@ -4,20 +4,17 @@ import { useEffect, useState } from 'preact/hooks'
 
 import { OidcButtons } from '../../components/OidcButtons'
 import { fetchOidcProviders, startOidcLogin } from '../../state/api'
-import {
-  auth,
-  emailEnabled,
-  ensureStatusLoaded,
-  login,
-  loginWithPasskey,
-  signupAllowed,
-} from '../../state/auth'
+import { auth, ensureStatusLoaded, login, loginWithPasskey, signupAllowed } from '../../state/auth'
 import { oidcErrorMessage } from '../../utils/oidc'
 import './style.css'
+
+const PasswordChangedNotice = ({ show }: { show: boolean }) =>
+  show ? <p role="status">Password changed. Sign in with your new password to continue.</p> : null
 
 export function Login() {
   const { route, query } = useLocation()
   const [error, setError] = useState<string | null>(null)
+  const [passwordFailed, setPasswordFailed] = useState(false)
   const [loading, setLoading] = useState(false)
   const [passkeyLoading, setPasskeyLoading] = useState(false)
   const { data: providers = [] } = useQuery({
@@ -54,6 +51,7 @@ export function Login() {
       if (result.success) {
         route(next)
       } else {
+        setPasswordFailed(true)
         setError(result.error ?? 'Login failed')
       }
     }
@@ -75,6 +73,7 @@ export function Login() {
   return (
     <div class="login-page">
       <h1>Login</h1>
+      <PasswordChangedNotice show={query.password_changed === '1'} />
 
       {oidcError && <p class="error oidc-error">{oidcError}</p>}
 
@@ -102,9 +101,11 @@ export function Login() {
 
       <OidcButtons providers={providers} start={(id) => startOidcLogin(id)} />
 
-      {emailEnabled.value && (
+      {passwordFailed && (
         <p class="signup-link">
-          <a href="/recover-request">Forgot your password or lost your passkey?</a>
+          <button type="button" onClick={() => route('/forgot-password')}>
+            Forgot password
+          </button>
         </p>
       )}
 

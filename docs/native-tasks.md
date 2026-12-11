@@ -32,7 +32,7 @@ The earlier combined Kitchen/Tasks draft was never deployed. It is retained in t
 
 ## Live release
 
-Deployed `foghouse-tasks-20261112-01` to https://stats.foghouse.org on November 12, 2026. The standard backup completed, the build source manifest remained unchanged during the build, and the exact version health check passed. Record: `releases/20261112T224512Z.foghouse-tasks-20261112-01.ycOPMn` in the parent installation. Prior release `treatments-audit-20261112-02` is retained as `localhost/foghouse-aurboda:before-tasks-20261112`.
+Deployed `foghouse-tasks-20261112-01` to https://your-server.example on November 12, 2026. The standard backup completed, the build source manifest remained unchanged during the build, and the exact version health check passed. Record: `releases/20261112T224512Z.foghouse-tasks-20261112-01.ycOPMn` in the parent installation. Prior release `treatments-audit-20261112-02` is retained as `localhost/foghouse-aurboda:before-tasks-20261112`.
 
 Live desktop/mobile browser checks passed: Tasks route loads; Health goals remains available; public Aurboda login/dark presentation remains; no browser page errors. Anonymous task/project/goal APIs return401, Kitchen API returns404, signup remains invite-only. Signed-in mutations were exercised against isolated real database storage before deployment, not real production user accounts. The disposable browser-test database was removed afterward. One broad combined-scope integration attempt was interrupted when the user paused Kitchen; no passing result is claimed for that attempt.
 

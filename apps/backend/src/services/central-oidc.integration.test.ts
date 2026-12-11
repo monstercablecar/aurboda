@@ -194,6 +194,7 @@ describe('central OIDC store', () => {
     }
     await a.saveOidcFlow(appFlow)
     const code = {
+      auth_generation: null,
       code_hash: 'c1',
       created_at: fresh,
       email: 'ada@example.com',
@@ -213,9 +214,9 @@ describe('central OIDC store', () => {
     expect(await a.peekOidcCode('c1')).toEqual(code)
     expect(await a.takeOidcCode('c1')).toEqual(code)
     expect(await a.takeOidcCode('c1')).toBeNull()
-    expect(await a.takeOidcFlow('h1')).toEqual(flow)
+    expect(await a.takeOidcFlow('h1')).toMatchObject({ ...flow, auth_started_at: expect.any(Date) })
     expect(await a.takeOidcFlow('h1')).toBeNull()
-    expect(await a.takeOidcFlow('h3')).toEqual(appFlow)
+    expect(await a.takeOidcFlow('h3')).toMatchObject({ ...appFlow, auth_started_at: expect.any(Date) })
 
     await a.pruneOidcFlows(new Date('2026-11-16T09:30:00Z'), new Date('2026-11-16T09:30:00Z'))
     expect(await a.takeOidcFlow('h2')).toBeNull()

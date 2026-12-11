@@ -1,5 +1,7 @@
 import type { Queryable } from '../db/pool.ts'
 
+import { lockAuthAccount } from './central-auth-sessions.ts'
+
 export type AccountEmailTokenPurpose = 'verify' | 'reset'
 
 /** Only the SHA-256 of a token is stored: the token itself exists only in the mail. */
@@ -47,7 +49,7 @@ export interface AccountEmailTokensApi {
   consumeAccountEmailToken: (
     tokenHash: string,
     purpose: AccountEmailTokenPurpose,
-    use?: (consumed: ConsumedAccountEmailToken) => Promise<void>,
+    use?: (consumed: ConsumedAccountEmailToken, tx?: Queryable) => Promise<void>,
   ) => Promise<ConsumedAccountEmailToken | null>
 }
 
@@ -65,13 +67,14 @@ export const createAccountEmailTokensApi = (
       )
       const consumed = result.rows[0]
       if (!consumed) return null
-      await use?.(consumed)
+      await use?.(consumed, tx)
       await tx.query('UPDATE account_email_tokens SET used_at = NOW() WHERE token_hash = $1', [tokenHash])
       return consumed
     }),
 
   issueAccountEmailToken: (token) =>
     withTransaction(async (tx) => {
+      await lockAuthAccount(tx, token.username)
       await tx.query('DELETE FROM account_email_tokens WHERE expires_at < NOW()')
       await tx.query(
         'DELETE FROM account_email_tokens WHERE username = $1 AND purpose = $2 AND used_at IS NULL',

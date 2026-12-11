@@ -114,9 +114,16 @@ export const recordNewAccount = async (
   centralDb: Pick<CentralDb, 'ensureUserAccount' | 'getServerSetting'>,
   username: string,
   now: Date = new Date(),
+  email?: string,
 ): Promise<void> => {
   const { plan, trialEndsAt } = newAccountPlan(await readBillingSettings(centralDb), now)
-  await centralDb.ensureUserAccount(username, { createdAt: now, plan, preExisting: false, trialEndsAt })
+  await centralDb.ensureUserAccount(username, {
+    createdAt: now,
+    email,
+    plan,
+    preExisting: false,
+    trialEndsAt,
+  })
 }
 
 /**

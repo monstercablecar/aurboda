@@ -2,11 +2,11 @@ import type { RequestHandler } from 'express'
 
 import { type AccountReadOnlyResponse, isAllowedWhenReadOnly } from '@aurboda/api-spec'
 
-import type { Auth } from '../auth.ts'
 import type { AccountGate } from '../services/account-gate.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 
+import { authenticate, authenticateSession, type Auth } from '../auth.ts'
 import { migrateSchemaIfNeeded } from '../db/index.ts'
 import { httpError } from '../http-error.ts'
 import { safeRefusal } from '../services/account-gate.ts'
@@ -15,6 +15,11 @@ import { backfillMealFoodItemNames } from '../services/backfill-meal-food-item-n
 import { backfillScreentimeActivities } from '../services/backfill-screentime-activities.ts'
 import { reconcileExportedSharedFoodItems } from '../services/exported-shared-food.ts'
 import { isFeedbackPath } from '../services/feedback-privacy.ts'
+import {
+  isPasswordChangeRequest,
+  passwordSessionRefusal,
+  PASSWORD_CHANGE_REQUIRED,
+} from '../services/password-change-gate.ts'
 import { redactGarminLoginAudit } from '../services/redact-garmin-login-audit.ts'
 import { retypeLegacyScreentime } from '../services/retype-legacy-screentime.ts'
 import { summarizeAuditBody, auditOperation } from './audit-body.ts'
@@ -25,14 +30,14 @@ import { summarizeAuditBody, auditOperation } from './audit-body.ts'
  */
 export const createAuditLogMiddleware =
   (auth: Auth, isDeletedUser: (user: string) => boolean = () => false): RequestHandler =>
-  (req, res, next) => {
+  async (req, res, next) => {
     if (isFeedbackPath(req.path)) return next()
     if (req.method !== 'GET' && req.method !== 'OPTIONS' && req.method !== 'HEAD') {
-      const user = (() => {
+      const user = await (async () => {
         try {
           const authHeader = req.headers.authorization
           if (typeof authHeader === 'string') {
-            return auth.getUsernameFromToken(authHeader.slice('bearer '.length))
+            return await authenticate(auth, authHeader.slice('bearer '.length))
           }
         } catch {}
         return undefined
@@ -91,6 +96,7 @@ export const createAuditLogMiddleware =
 export const createAuthMiddleware = (
   auth: Auth,
   unauthorized: Error,
+  getPasswordResetId: (username: string) => Promise<string | null>,
   /** A deleted user's token still decodes (it is stateless), so it is refused here. */
   isDeletedUser: (user: string) => boolean = () => false,
   accountGate?: AccountGate,
@@ -101,9 +107,26 @@ export const createAuthMiddleware = (
     try {
       if (typeof req.headers.authorization === 'string') {
         const token = req.headers.authorization.slice('bearer '.length)
-        const user = auth.getUsernameFromToken(token)
+        const session = await authenticateSession(auth, token)
+        if (!session) return next(unauthorized)
+        const user = session.username
         if (isDeletedUser(user)) return next(unauthorized)
         req.user = user
+        let resetId: string | null
+        try {
+          resetId = await getPasswordResetId(user)
+        } catch {
+          return next(httpError(503, 'Account access is temporarily unavailable. Please retry.'))
+        }
+        const passwordRequest = isPasswordChangeRequest(req.method, req.baseUrl + req.path)
+        const passwordRefusal = passwordSessionRefusal(session, resetId, req.method, req.baseUrl + req.path)
+        if (passwordRefusal === 'invalid') return next(unauthorized)
+        if (passwordRefusal === 'required') {
+          res.status(403).set('Cache-Control', 'no-store').json(PASSWORD_CHANGE_REQUIRED)
+          return
+        }
+        if (session.purpose === 'password_change') req.passwordResetId = session.reset_id
+        if (passwordRequest) return next()
 
         try {
           if (!migratedUsers.has(user)) {

@@ -143,13 +143,13 @@ fun LoginScreen(
   val autofillTree = LocalAutofillTree.current
   val uriHandler = LocalUriHandler.current
 
-  var serverUrl by remember { mutableStateOf(initialServerUrl ?: "https://stats.foghouse.org") }
+  var serverUrl by remember { mutableStateOf(initialServerUrl ?: "") }
   var username by remember { mutableStateOf("") }
+  var passwordFailed by remember { mutableStateOf(false) }
   var password by remember { mutableStateOf("") }
   var isLoading by remember { mutableStateOf(false) }
   var isPasskeyLoading by remember { mutableStateOf(false) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
-  var emailEnabled by remember { mutableStateOf(false) }
   var oidcProviders by remember { mutableStateOf<List<OidcPublicProvider>>(emptyList()) }
   var oidcLoadingId by remember { mutableStateOf<String?>(null) }
   // Not a delegated var: it is read only above the effect that sets it, which the compiler reports as never read.
@@ -159,19 +159,11 @@ fun LoginScreen(
   val loginSucceeded by rememberUpdatedState(onLoginSuccess)
 
   LaunchedEffect(serverUrl) {
-    emailEnabled = false
+    passwordFailed = false
     oidcProviders = emptyList()
     if (serverUrl.isBlank()) return@LaunchedEffect
     delay(500)
     val normalizedUrl = serverUrl.trimEnd('/')
-    emailEnabled =
-      try {
-        authApi.isEmailEnabled(normalizedUrl)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        false
-      }
     oidcProviders =
       try {
         authApi.oidcProviders(normalizedUrl)
@@ -260,7 +252,7 @@ fun LoginScreen(
       value = serverUrl,
       onValueChange = { serverUrl = it },
       label = { Text("Server URL") },
-      placeholder = { Text("https://stats.foghouse.org") },
+      placeholder = { Text("https://your-server.example") },
       modifier = Modifier.fillMaxWidth(),
       singleLine = true,
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -401,6 +393,7 @@ fun LoginScreen(
               onLoginSuccess()
             }
             is LoginResult.Error -> {
+              passwordFailed = true
               errorMessage = result.message
             }
           }
@@ -424,13 +417,13 @@ fun LoginScreen(
       }
     }
 
-    if (emailEnabled) {
+    if (passwordFailed) {
       Spacer(modifier = Modifier.height(8.dp))
       TextButton(
-        onClick = { uriHandler.openUri("${serverUrl.trimEnd('/')}/recover-request") },
+        onClick = { uriHandler.openUri("${serverUrl.trimEnd('/')}/forgot-password") },
         enabled = !isBusy,
       ) {
-        Text("Forgot your password or lost your passkey?")
+        Text("Forgot password")
       }
     }
   }

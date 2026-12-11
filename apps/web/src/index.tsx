@@ -8,6 +8,7 @@ import { FeedbackControl } from './components/FeedbackControl'
 import { Footer } from './components/Footer.jsx'
 import { GuestBar } from './components/GuestBar.jsx'
 import { Header } from './components/Header.jsx'
+import { PasswordChangeBoundary } from './components/PasswordChangeBoundary'
 import { PlanBanner } from './components/PlanBanner.jsx'
 import { SessionBoundary } from './components/SessionBoundary'
 import { Sidebar } from './components/Sidebar.jsx'
@@ -85,6 +86,14 @@ const Login = lazyPage(() => import('./pages/Login/index.jsx'), 'Login')
 const LoginOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'LoginOidc')
 const SignupOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'SignupOidc')
 const LinkOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'LinkOidc')
+const PasswordResetRequest = lazyPage(
+  () => import('./pages/PasswordResetRequest.jsx'),
+  'PasswordResetRequest',
+)
+const PasswordResetRequests = lazyPage(
+  () => import('./pages/AdminUsers/PasswordResetRequests.jsx'),
+  'PasswordResetRequests',
+)
 const Recover = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'Recover')
 const RecoverRequest = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'RecoverRequest')
 const VerifyEmail = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'VerifyEmail')
@@ -98,6 +107,7 @@ const PublicTag = lazyPage(() => import('./pages/PublicTag/index.jsx'), 'PublicT
 const Places = lazyPage(() => import('./pages/Places/index.jsx'), 'Places')
 const RoutesPage = lazyPage(() => import('./pages/Routes/index.jsx'), 'Routes')
 const RouteDetailPage = lazyPage(() => import('./pages/Routes/RouteDetail.jsx'), 'RouteDetail')
+const FoghousePrivacy = lazyPage(() => import('./pages/FoghousePrivacy/index.jsx'), 'FoghousePrivacy')
 const SegmentsPage = lazyPage(() => import('./pages/Segments/index.jsx'), 'Segments')
 const SegmentDetailPage = lazyPage(() => import('./pages/Segments/SegmentDetail.jsx'), 'SegmentDetail')
 const Privacy = lazyPage(() => import('./pages/Privacy/index.jsx'), 'Privacy')
@@ -125,10 +135,10 @@ const StrengthLog = lazyPage(() => import('./pages/Strength/Session.jsx'), 'Stre
 const StrengthSession = lazyPage(() => import('./pages/Strength/Session.jsx'), 'StrengthSession')
 const Terms = lazyPage(() => import('./pages/Terms/index.jsx'), 'Terms')
 const Timeline = lazyPage(() => import('./pages/Timeline/index.jsx'), 'Timeline')
+const PhysicalAssessments = lazyPage(() => import('./pages/Assessments/index'), 'PhysicalAssessments')
 const Assessments = lazyPage(() => import('./pages/Assessments/index'), 'Assessments')
 const Treatments = lazyPage(() => import('./pages/Treatments/index'), 'Treatments')
 const CPAP = lazyPage(() => import('./pages/CPAP/index'), 'CPAP')
-const FamilyPhotos = lazyPage(() => import('./pages/FamilyPhotos/index'), 'FamilyPhotos')
 const Resources = lazyPage(() => import('./pages/Resources/index'), 'Resources')
 const Journal = lazyPage(() => import('./pages/Journal/index'), 'Journal')
 const People = lazyPage(() => import('./pages/People/index'), 'People')
@@ -174,10 +184,13 @@ function AppShell() {
             <Route path="/login/oidc" component={LoginOidc} />
             <Route path="/signup/oidc" component={SignupOidc} />
             <Route path="/settings/oidc-link" component={LinkOidc} />
+            <Route path="/forgot-password" component={PasswordResetRequest} />
+            <Route path="/admin/password-reset-requests" component={PasswordResetRequests} />
             <Route path="/recover-request" component={RecoverRequest} />
             <Route path="/recover" component={Recover} />
             <Route path="/verify-email" component={VerifyEmail} />
             <Route path="/privacy" component={Privacy} />
+            <Route path="/foghouse-privacy" component={FoghousePrivacy} />
             <Route path="/terms" component={Terms} />
             <Route path="/goals" component={Goals} />
             <Route path="/cpap" component={CPAP} />
@@ -185,9 +198,9 @@ function AppShell() {
             <Route path="/people" component={People} />
             <Route path="/journal" component={Journal} />
             <Route path="/journal/prompted" component={Journal} />
-            <Route path="/family-photos" component={FamilyPhotos} />
             <Route path="/resources" component={Resources} />
             <Route path="/assessments" component={Assessments} />
+            <Route path="/physical-assessments" component={PhysicalAssessments} />
             <Route path="/check-ins/new" component={CheckInEditor} />
             <Route path="/check-ins/:id/edit" component={CheckInEditor} />
             <Route path="/check-ins/:id" component={CheckInFill} />
@@ -267,7 +280,9 @@ export function App() {
   return (
     <SessionBoundary>
       <LocationProvider>
-        <AppShell />
+        <PasswordChangeBoundary>
+          <AppShell />
+        </PasswordChangeBoundary>
         <ReactQueryDevtools initialIsOpen={false} />
       </LocationProvider>
     </SessionBoundary>

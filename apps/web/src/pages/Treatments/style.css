@@ -388,6 +388,25 @@
   border-color: color-mix(in srgb, var(--treatment-green) 35%, var(--color-border));
 }
 
+.assessment-card-actions {
+  display: grid;
+  flex-shrink: 0;
+}
+
+.assessment-customize {
+  background: transparent;
+  border: 0;
+  color: var(--color-accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  justify-self: end;
+  min-height: 32px;
+  padding: 0.2rem 0.35rem;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
 .two-column-sections,
 .library-columns {
   display: grid;
@@ -542,6 +561,26 @@
   background: var(--color-surface);
   border-radius: 1rem;
   padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+.correction-fields {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.correction-form textarea {
+  min-height: 3.75rem;
+}
+
+.correction-scope:not(:empty) {
+  margin-bottom: 1rem;
+}
+
+.compact-feed-row .row-actions {
+  align-items: center;
+  margin: 0;
 }
 
 .form-heading {
@@ -755,13 +794,13 @@
 }
 
 .likert-segments {
-  flex-wrap: nowrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
 }
 
 .likert-segments .segment {
   border-radius: 0.5rem;
-  flex: 1;
-  min-width: 44px;
+  padding-inline: 0.3rem;
 }
 
 .anchor-labels {
@@ -904,7 +943,7 @@
 }
 
 .stage-flow button,
-.row-actions button,
+.row-actions > button,
 .danger-link {
   background: transparent;
   border: 0;
@@ -916,7 +955,7 @@
 }
 
 .stage-flow button:hover,
-.row-actions button:hover {
+.row-actions > button:hover {
   text-decoration: underline;
 }
 
@@ -1401,4 +1440,20 @@
     --treatment-red: #ff9ba0;
     --treatment-red-soft: #351c20;
   }
+}
+
+.treatments-form [hidden] {
+  display: none !important;
+}
+
+.assessment-library .mental-card button {
+  margin: 0.35rem;
+}
+
+.treatments-form,
+.treatments-form *,
+.assessment-library,
+.assessment-library * {
+  box-sizing: border-box;
+  min-width: 0;
 }

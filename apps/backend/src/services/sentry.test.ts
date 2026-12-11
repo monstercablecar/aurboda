@@ -67,18 +67,48 @@ describe('initSentry', () => {
     expect(keptNames).not.toContain('OnUnhandledRejection')
     expect(keptNames).toHaveLength(defaults.length - 2)
   })
-  test('drops private family events before external reporting', async () => {
-    await initSentry(makeCentralDb('https://abc@o1.ingest.sentry.io/2'))
-    const filter = vi.mocked(Sentry.init).mock.calls[0]?.[0]?.beforeSend
-    if (!filter) throw new Error('Missing private-event filter')
-    const event = {
-      type: undefined,
-      request: { url: 'https://private.example/api/family-photos/upload', data: 'private caption' },
-    }
-    expect(filter(event, {})).toBeNull()
-    const normal = { type: undefined, request: { url: 'https://private.example/api/status' } }
-    expect(filter(normal, {})).toBe(normal)
-  })
+})
+
+test.each([
+  '/account/password',
+  '/api/account/password',
+  '/api/account/password?source=web',
+  '/admin/users/test-user/password',
+  '/api/admin/users/test-user/password',
+  '/api/admin/users/test-user/password/',
+])('drops password-change event %s before external reporting', async (path) => {
+  await initSentry(makeCentralDb('https://abc@o1.ingest.sentry.io/2'))
+  const filter = vi.mocked(Sentry.init).mock.calls.at(-1)?.[0]?.beforeSend
+  if (!filter) throw new Error('Missing filter')
+  expect(
+    filter(
+      {
+        type: undefined,
+        request: {
+          url: 'https://example.com' + path,
+          data: { current_password: 'synthetic current', new_password: 'synthetic temporary' },
+        },
+      },
+      {},
+    ),
+  ).toBeNull()
+})
+
+test.each([
+  '/account/password-reset/request',
+  '/api/account/password-reset/request',
+  '/admin/password-reset-requests',
+  '/api/admin/password-reset-requests',
+])('drops reset email error reports for %s', async (path) => {
+  await initSentry(makeCentralDb('https://fixture@example.com/1'))
+  const filter = vi.mocked(Sentry.init).mock.calls.at(-1)?.[0]?.beforeSend
+  if (!filter) throw new Error('Missing filter')
+  const event = {
+    type: undefined,
+    request: { url: 'https://example.com' + path, data: { email: 'private-fixture@example.com' } },
+    extra: { email: 'private-fixture@example.com' },
+  }
+  expect(await filter(event, {})).toBeNull()
 })
 
 test.each(['/api/feedback', '/api/feedback/export', '/api/feedback/screenshots/private-id'])(
