@@ -16,6 +16,8 @@ import * as Sentry from '@sentry/node'
 
 import type { CentralDb } from './central-db.ts'
 
+import { isFeedbackPath } from './feedback-privacy.ts'
+
 /**
  * Sentry's own process-level integrations, disabled because `api.ts` installs
  * its own handlers that capture and flush before exiting. Left enabled they
@@ -33,6 +35,7 @@ export const initSentry = async (centralDb: CentralDb): Promise<boolean> => {
       defaults.filter((integration) => !OWN_PROCESS_HANDLER_INTEGRATIONS.includes(integration.name)),
     sendDefaultPii: true,
     beforeSend: (event) =>
+      isFeedbackPath(event.request?.url ?? '') ||
       /^\/(?:api\/)?(?:account\/password-reset\/request|admin\/password-reset-requests|account\/password|admin\/users\/[^/]+\/password)(?:\/|$|[?#])/i.test(
         (event.request?.url ?? '').replace(/^https?:\/\/[^/]+/i, ''),
       )

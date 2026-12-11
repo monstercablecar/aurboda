@@ -1,5 +1,6 @@
 import {
   ADMIN_LINK,
+  FEEDBACK_LINK,
   DATA_SOURCE_LINKS,
   HELP_LINK,
   NAV_LINKS_PRIMARY,
@@ -30,7 +31,7 @@ export function featurePages(isAdmin: boolean): NavigationLink[] {
       label: path === '/data-sources' ? 'Data Sources' : link.label,
     })),
     HELP_LINK,
-    ...(isAdmin ? [ADMIN_LINK] : []),
+    ...(isAdmin ? [ADMIN_LINK, FEEDBACK_LINK] : []),
     SETTINGS_LINK,
   ]
   return [...new Map(links.map((link) => [pageKey(link.href), link])).values()]

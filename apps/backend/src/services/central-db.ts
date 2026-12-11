@@ -26,6 +26,11 @@ import {
   type FederationDeliveryFailuresApi,
 } from './central-federation-delivery.ts'
 import {
+  createCentralFeedbackApi,
+  CREATE_FEEDBACK_TABLES,
+  type CentralFeedbackApi,
+} from './central-feedback.ts'
+import {
   ALTER_SHARED_FOOD_ITEMS_COLUMNS,
   createSharedFoodItemsApi,
   CREATE_SHARED_FOOD_ITEMS_INDEXES,
@@ -198,6 +203,7 @@ export interface CentralDb
   extends
     AuthSessionsApi,
     CentralResourcesApi,
+    CentralFeedbackApi,
     AccountEmailTokensApi,
     AccountPasswords,
     SharedFoodItemsApi,
@@ -564,6 +570,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_PASSWORD_RESET_REQUESTS_TABLE)
       await client.query(CREATE_ADMINS_TABLE)
       await client.query(CREATE_RESOURCES_TABLES)
+      await client.query(CREATE_FEEDBACK_TABLES)
       await client.query(CREATE_OURA_USER_MAPPINGS_TABLE)
       await client.query(CREATE_OURA_WEBHOOK_SUBSCRIPTIONS_TABLE)
       await client.query(CREATE_STRAVA_ATHLETE_MAPPINGS_TABLE)
@@ -639,6 +646,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     },
 
     ...createCentralResourcesApi(deps),
+    ...createCentralFeedbackApi(deps),
     ...createAuthSessionsApi(deps),
     ...createAccountEmailTokensApi(getClient, deps.withTransaction),
     ...createAccountPasswords(deps.withTransaction),

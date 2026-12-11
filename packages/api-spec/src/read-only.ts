@@ -8,6 +8,8 @@ const ALLOWED_POSTS = new Set([
   '/deduction-rules/preview',
   '/feed/dashboards/preview',
   '/feed/exercises/preview',
+  '/feedback',
+  '/feedback/',
 ])
 const RESOURCE_SESSION_METHODS = new Set(['POST', 'DELETE'])
 const AUTH_MANAGEMENT_PREFIXES = ['/webauthn/', '/account/oidc/', '/auth/']

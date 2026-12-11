@@ -14,6 +14,7 @@ import { auditError, auditInfo, auditWarn } from '../services/audit-log.ts'
 import { backfillMealFoodItemNames } from '../services/backfill-meal-food-item-names.ts'
 import { backfillScreentimeActivities } from '../services/backfill-screentime-activities.ts'
 import { reconcileExportedSharedFoodItems } from '../services/exported-shared-food.ts'
+import { isFeedbackPath } from '../services/feedback-privacy.ts'
 import {
   isPasswordChangeRequest,
   passwordSessionRefusal,
@@ -30,6 +31,7 @@ import { summarizeAuditBody, auditOperation } from './audit-body.ts'
 export const createAuditLogMiddleware =
   (auth: Auth, isDeletedUser: (user: string) => boolean = () => false): RequestHandler =>
   async (req, res, next) => {
+    if (isFeedbackPath(req.path)) return next()
     if (req.method !== 'GET' && req.method !== 'OPTIONS' && req.method !== 'HEAD') {
       const user = await (async () => {
         try {
