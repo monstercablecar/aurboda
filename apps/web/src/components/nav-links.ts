@@ -11,6 +11,18 @@ export interface NavigationLink {
 // three flat siblings, so "Share" stops being an ambiguous top-level label.
 
 export const NAV_LINKS_PRIMARY: NavigationLink[] = [
+  {
+    href: '/adhd',
+    label: 'ADHD',
+    icon: '◉',
+    description: 'Optional support, private observations and bounded personal experiments.',
+  },
+  {
+    href: '/check-ins',
+    label: 'Check-ins',
+    icon: '✓',
+    description: 'Optional reusable reflections and routines, with due slots and history.',
+  },
   { href: '/', label: 'Home', icon: '🏠', description: 'Your overview, dashboards and setup guide.' },
   { href: '/goals', label: 'Tasks', icon: '🎯', description: 'Organize tasks, goals and Kanban boards.' },
   { href: '/sleep', label: 'Sleep', icon: '🌙', description: 'Review sleep, track naps and add a check-in.' },
@@ -52,6 +64,12 @@ export const NAV_LINKS_PRIMARY: NavigationLink[] = [
     label: 'Treatments',
     icon: '💊',
     description: 'Manage treatments, supplements, routines and intake history.',
+  },
+  {
+    href: '/usage',
+    label: 'Usage',
+    icon: '📱',
+    description: 'View app usage, daily screen time and device coverage.',
   },
   { href: '/timeline', label: 'Timeline', icon: '📅', description: 'Explore activity and events over time.' },
   { href: '/data', label: 'Data', icon: '📊', description: 'Browse your recorded metrics and activity.' },

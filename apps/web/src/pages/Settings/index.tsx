@@ -4,17 +4,19 @@ import { useCallback, useState } from 'preact/hooks'
 
 import type { BiologicalSex, HrZoneThresholds, UpdateSettingsInput } from '../../state/api'
 
+import { AiConnectionsSettings } from '../../components/AiConnectionsSettings'
 import { AvatarSettings } from '../../components/AvatarSettings'
+import { ConnectedApps } from '../../components/ConnectedApps'
 import { CustomRemindersSettings } from '../../components/CustomRemindersSettings'
 import { DataExportSettings } from '../../components/DataExportSettings'
 import { DeleteAccountSettings } from '../../components/DeleteAccountSettings'
-import { FeatureControl } from '../../components/FeatureControl'
 import { LinkedProvidersSettings } from '../../components/LinkedProvidersSettings'
 import { MealPreferencesSettings } from '../../components/MealPreferencesSettings'
 import { NotificationSettings } from '../../components/NotificationSettings'
 import { NotificationsSettings } from '../../components/NotificationsSettings'
 import { OnboardingSettings } from '../../components/OnboardingSettings'
 import { PasskeySettings } from '../../components/PasskeySettings'
+import { PasswordForm } from '../../components/PasswordForm'
 import { PlanSettings } from '../../components/PlanSettings'
 import { ProfileSettings } from '../../components/ProfileSettings'
 import { type SaveStatus, SaveStatusIndicator } from '../../components/SaveStatusIndicator'
@@ -22,7 +24,7 @@ import { SettingsSection } from '../../components/SettingsSection'
 import { SharingSettings } from '../../components/SharingSettings'
 import { TrainingLoadSettings } from '../../components/TrainingLoadSettings'
 import { fetchUserSettings, updateUserSettings } from '../../state/api'
-import { auth } from '../../state/auth'
+import { auth, logout } from '../../state/auth'
 import { defaultHrZoneThresholds } from '../../utils/hrZones'
 import {
   parseZoneValue,
@@ -35,7 +37,7 @@ import './style.css'
 
 export function Settings() {
   const isLoggedIn = auth.value.token
-  const { query } = useLocation()
+  const { query, route } = useLocation()
   const queryClient = useQueryClient()
 
   const { data: userSettings, isLoading } = useQuery({
@@ -208,8 +210,6 @@ export function Settings() {
     <div class="settings-page">
       <h1>Settings</h1>
 
-      <FeatureControl />
-
       <OnboardingSettings />
 
       <PlanSettings />
@@ -217,6 +217,17 @@ export function Settings() {
       <AvatarSettings />
 
       <ProfileSettings />
+      <SettingsSection title="Password">
+        <PasswordForm
+          username={auth.value.user ?? ''}
+          onChanged={(required) => {
+            if (required) {
+              logout()
+              route('/login?password_changed=1', true)
+            }
+          }}
+        />
+      </SettingsSection>
 
       <SettingsSection
         title="Personal Information"
@@ -381,6 +392,8 @@ export function Settings() {
         linkError={typeof query.oidc_error === 'string' ? query.oidc_error : undefined}
       />
 
+      <AiConnectionsSettings />
+
       <NotificationsSettings />
 
       <section class="settings-section">
@@ -408,6 +421,7 @@ export function Settings() {
         </p>
       </section>
 
+      <ConnectedApps />
       <DeleteAccountSettings />
     </div>
   )

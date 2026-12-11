@@ -4,9 +4,11 @@ import { defaultDashboardConfig } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
+import { DueTodayCard } from '../../components/DueTodayCard'
 import { EditableDashboard } from '../../components/EditableDashboard'
 import { FoghouseGames } from '../../components/FoghouseGames'
 import { GetStartedGuide } from '../../components/GetStartedGuide'
+import { HomeRegimens } from '../../components/HomeRegimens'
 import { PeriodDashboardBar } from '../../components/PeriodSwitcher'
 import { ShareDashboardPeriodDialog } from '../../components/ShareDashboardPeriodDialog'
 import { useDashboardDraft } from '../../components/useDashboardDraft'
@@ -113,6 +115,8 @@ export function Dashboard() {
       {!isEditing && (
         <>
           <GetStartedGuide />
+          <DueTodayCard />
+          <HomeRegimens />
           <FoghouseGames />
         </>
       )}

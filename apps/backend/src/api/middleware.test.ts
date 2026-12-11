@@ -49,6 +49,8 @@ const { createAuthMiddleware, createAuditLogMiddleware } = await import('./middl
 
 /** Tokens are `token-<user>`; anything else is rejected, as a bad token is. */
 const auth: Auth = {
+  createPasswordResetToken: (user) => `reset-${user}`,
+  getSessionFromToken: (token) => ({ purpose: 'session', username: auth.getUsernameFromToken(token) }),
   createToken: (user) => `token-${user}`,
   getUsernameFromToken: (token) => {
     if (!token.startsWith('token-')) throw new Error('unauthenticated')
@@ -59,7 +61,7 @@ const auth: Auth = {
 /** One app per test, so the middleware's per-instance map starts empty. */
 const buildApp = (isDeletedUser?: (user: string) => boolean) => {
   const httpd = express()
-  httpd.use(createAuthMiddleware(auth, httpError(401, 'Unauthorized'), isDeletedUser))
+  httpd.use(createAuthMiddleware(auth, httpError(401, 'Unauthorized'), async () => null, isDeletedUser))
   httpd.get('/who', (req, res) => {
     res.json({ user: req.user })
   })
@@ -190,7 +192,13 @@ describe('createAuthMiddleware with an account gate', () => {
 
   const buildGatedApp = () => {
     const httpd = express()
-    const authMiddleware = createAuthMiddleware(auth, httpError(401, 'Unauthorized'), undefined, gate)
+    const authMiddleware = createAuthMiddleware(
+      auth,
+      httpError(401, 'Unauthorized'),
+      async () => null,
+      undefined,
+      gate,
+    )
     const ok = (req: express.Request, res: express.Response) => {
       res.json({ ok: true, user: req.user })
     }
@@ -253,7 +261,7 @@ test('concurrent schema checks share rejection, retry once, and cache only succe
         rejectCheck = reject
       }),
   )
-  const middleware = createAuthMiddleware(auth, httpError(401, 'Unauthorized'))
+  const middleware = createAuthMiddleware(auth, httpError(401, 'Unauthorized'), async () => null)
   const request = () =>
     ({
       headers: { authorization: 'Bearer token-alice' },
@@ -265,7 +273,7 @@ test('concurrent schema checks share rejection, retry once, and cache only succe
     secondNext = vi.fn()
   const first = middleware(request(), {} as express.Response, firstNext)
   const second = middleware(request(), {} as express.Response, secondNext)
-  expect(db.migrateSchemaIfNeeded).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => expect(db.migrateSchemaIfNeeded).toHaveBeenCalledTimes(1))
   expect(firstNext).not.toHaveBeenCalled()
   expect(secondNext).not.toHaveBeenCalled()
   rejectCheck(new Error('private SQL error'))

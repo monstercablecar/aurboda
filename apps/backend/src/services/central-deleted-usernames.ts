@@ -1,5 +1,7 @@
 import type { Queryable } from '../db/pool.ts'
 
+import { lockAuthAccount } from './central-auth-sessions.ts'
+
 /**
  * A deleted account's username stays here for good. Remote ActivityPub servers
  * cache an actor and its key by URL, so a new account under the same name would
@@ -47,6 +49,8 @@ export const CENTRAL_USER_DELETES: Record<string, CentralUserDelete> = {
   import_jobs: forgetImportJobStarter,
   oauth_authorization_codes: deleteOAuthAuthorizationCodes,
   oauth_tokens: deleteOAuthTokens,
+  oauth_grants: deleteWhereUsername('oauth_grants'),
+  auth_sessions: deleteWhereUsername('auth_sessions'),
   oidc_codes: deleteOidcCodeRows,
   oidc_flows: deleteOidcFlowRows,
   oidc_links: deleteOidcLinkRows,
@@ -73,6 +77,7 @@ export const createDeletedUsernamesApi = (
 ): DeletedUsernamesApi => ({
   deleteAllCentralUserData: (username) =>
     withTransaction(async (tx) => {
+      await tx.query('SELECT generation FROM account_auth_state WHERE username=$1 FOR UPDATE', [username])
       const counts: Record<string, number> = {}
       for (const [table, remove] of Object.entries(CENTRAL_USER_DELETES)) {
         counts[table] = await remove(tx, username)
@@ -94,13 +99,16 @@ export const createDeletedUsernamesApi = (
     return result.rows.map((row) => row.username)
   },
 
-  reserveDeletedUsername: async (username, deletedBy) => {
-    const client = await getClient()
-    const result = await client.query(
-      `INSERT INTO deleted_usernames (username, deleted_by) VALUES ($1, $2)
+  reserveDeletedUsername: (username, deletedBy) =>
+    withTransaction(async (client) => {
+      const existing = await client.query('SELECT 1 FROM deleted_usernames WHERE username=$1', [username])
+      if (existing.rows.length) return false
+      await lockAuthAccount(client, username)
+      const result = await client.query(
+        `INSERT INTO deleted_usernames (username, deleted_by) VALUES ($1, $2)
        ON CONFLICT (username) DO NOTHING`,
-      [username, deletedBy],
-    )
-    return (result.rowCount ?? 0) > 0
-  },
+        [username, deletedBy],
+      )
+      return (result.rowCount ?? 0) > 0
+    }),
 })

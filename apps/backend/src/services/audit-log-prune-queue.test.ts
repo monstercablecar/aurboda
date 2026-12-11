@@ -13,6 +13,7 @@ const deps = (overrides: Partial<AuditLogPruneDeps>): AuditLogPruneDeps => ({
   prune: async () => 0,
   pruneDeductionRuleRuns: async () => 0,
   pruneSyncedOutboundSync: async () => 0,
+  prunePasswordResetRequests: async () => 0,
   pruneUsageBefore: async () => 0,
   ...overrides,
 })
@@ -95,6 +96,7 @@ describe('pruneAllAuditLogs', () => {
     const pruned = await pruneAllAuditLogs(
       deps({
         prune,
+        prunePasswordResetRequests: async () => 0,
         pruneUsageBefore: async () => {
           throw new Error('boom')
         },
@@ -105,4 +107,10 @@ describe('pruneAllAuditLogs', () => {
     expect(consoleError).toHaveBeenCalledOnce()
     consoleError.mockRestore()
   })
+})
+
+test('prunes reset requests on scheduled sweeps even without users or submissions', async () => {
+  const prunePasswordResetRequests = vi.fn(async () => 1)
+  expect(await pruneAllAuditLogs(deps({ prunePasswordResetRequests, listUsers: async () => [] }))).toBe(0)
+  expect(prunePasswordResetRequests).toHaveBeenCalledOnce()
 })

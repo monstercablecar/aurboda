@@ -14,6 +14,7 @@ You connect sources from **Data Sources** in the web app's sidebar, one page per
 
 | Source                                            | Data Types                                                                                                                      | Sync Method                                                                        | Admin Setup                                                                                       | User Setup                                                                      |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| [**Android app usage**](./android-usage.md)       | Foreground app sessions, daily screen time and timeline usage                                                                   | Direct Android Usage Access; offline collection and background upload              | None                                                                                              | Grant Usage Access and enable sync in the Aurboda Android Usage tab             |
 | [**Android Health Connect**](./health-connect.md) | Heart rate, HRV, sleep, exercise (60+ types), mindfulness/meditation sessions, steps, weight, SpO2, VO2 max, calories, and more | Push from Android app                                                              | None                                                                                              | Install Android app                                                             |
 | **BLE Sensors**                                   | Real-time heart rate, HRV (Polar H10, etc.) and steps (Zwift RunPod, etc.)                                                      | Live via Android app                                                               | None                                                                                              | Pair sensor in Android app                                                      |
 | [**Oura Ring**](./oura.md)                        | Sleep stages/scores, readiness, resilience, cardiovascular age, HRV, heart rate, meditation, tags                               | Pull (API) + Push (webhooks)                                                       | OAuth credentials (env vars)                                                                      | OAuth connect                                                                   |
@@ -34,6 +35,17 @@ You connect sources from **Data Sources** in the web app's sidebar, one page per
 | **Manual Entry**                                  | Any metric, tag, activity, meal, or note                                                                                        | Web UI, REST API, or MCP                                                           | None                                                                                              | —                                                                               |
 
 <!-- END:data-sources -->
+
+## Data sources page
+
+The web page `/data-sources` (embedded in the Android app's More tab) lists what you collect before where it comes from:
+
+- **What you collect**: one row per kind of data (location, sleep, heart rate and HRV, steps, workouts, strength sets, readiness and stress, body measurements, screen time on a computer and on a phone, music, calendar, your own logging), with the active sources that bring it, or the sources that could when none does.
+- **Sources by group**: a card per source under its heading (health and sleep, workouts, location, screen time, music, calendar, your own logging), with a chip for each kind it brings and its status.
+
+For two kinds one source is enough, since a second sends the same data again: **location** (Home Assistant and OwnTracks both send your phone's position) and **screen time on a computer** (ActivityWatch on the desktop and RescueTime). When two such sources are active, the page warns under that kind, and the setup pages of OwnTracks, Home Assistant, ActivityWatch (Desktop) and RescueTime say so before you set up a second one. Other kinds, such as sleep from both Oura and Garmin, are listed without a warning.
+
+A source counts as active as follows: Oura, Garmin, Strava, Gravl and Last.fm when connected; Home Assistant when its URL, token and entity are set; OwnTracks and ActivityWatch when they delivered data in the last 7 days; RescueTime when it has a key and delivered data in the last 7 days (a key alone is _configured_); the Android app when Health Connect records arrived in the last 30 days; Calendars when one is added. The server works this out, so the REST API (`GET /data-sources/overview`) and MCP (`get_data_sources_overview`) answer the same as the page.
 
 ## Sync Behavior
 
@@ -91,3 +103,5 @@ Home Assistant positions arrive by pull, possibly after the activity's track was
 Activity tracks (one line per activity and source in `activity_tracks`, see [Routes and segments](./features/routes-and-segments.md)) are stored separately and are not subject to precedence.
 
 Points are only ever soft-deleted (`locations.deleted_at`), never removed, but re-inserting them does not bring them back -- both insert paths use `ON CONFLICT DO NOTHING`. To restore a superseded track, clear `deleted_at` directly.
+
+ActivityWatch supports authenticated Android and desktop imports, resumable full history, and per-device persisted coverage. See [ActivityWatch setup and diagnostics](activitywatch.md).

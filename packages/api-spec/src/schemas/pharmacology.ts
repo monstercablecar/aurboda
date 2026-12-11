@@ -151,6 +151,9 @@ export const regimenItemSchema = regimenItemInputSchema
   .extend({
     id: uuid,
     regimen_id: uuid,
+    scheduled_at: dateTimeSchema
+      .optional()
+      .meta({ description: 'Resolved occurrence time in Today responses, including the regimen timezone.' }),
     substance: substanceSchema.pick({ id: true, analysis_key: true, display_name: true, status: true }),
   })
   .meta({ id: 'RegimenItem', description: 'Regimen item resolved with its current substance summary.' })
@@ -159,10 +162,21 @@ export type RegimenItem = z.infer<typeof regimenItemSchema>
 export const reminderConfigSchema = z
   .object({
     enabled: z.boolean().default(false),
-    minutes_before: z.array(z.number().int().min(0).max(10080)).default([]),
+    minutes_before: z.array(z.number().int().min(0).max(10080)).max(20).default([10]),
+    minutes_after: z.array(z.number().int().min(0).max(10080)).max(20).optional(),
+    scheduled_local_time: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .nullable()
+      .optional(),
+    timezone: ianaTimezoneSchema.optional(),
   })
   .passthrough()
-  .meta({ id: 'ReminderConfig', description: 'Stored reminder metadata for a future notification layer.' })
+  .meta({
+    id: 'ReminderConfig',
+    description:
+      'Regimen reminder schedule. Defaults to ten minutes before and after each approximate time; item times override the regimen time.',
+  })
 
 export const regimenSchema = z
   .object({
@@ -192,7 +206,7 @@ export const createRegimenBodySchema = z
     end_date: dateSchema.optional(),
     status: regimenStatusSchema.default('active'),
     sort_order: z.number().int().default(0),
-    reminder: reminderConfigSchema.default({ enabled: false, minutes_before: [] }),
+    reminder: reminderConfigSchema.default({ enabled: true, minutes_before: [10], minutes_after: [10] }),
     items: z.array(regimenItemInputSchema).default([]),
   })
   .meta({ id: 'CreateRegimenBody', description: 'Create a regimen with owned items.' })
@@ -275,12 +289,29 @@ export type CreateAdministrationBody = z.infer<typeof createAdministrationBodySc
 export const updateAdministrationBodySchema = z
   .object(administrationFields)
   .partial()
-  .extend({ correction_reason: z.string().max(2000).optional() })
+  .extend({
+    correction_reason: z.string().max(2000).optional(),
+    source: administrationFields.source.unwrap().optional(),
+    side_effects: administrationFields.side_effects.unwrap().optional(),
+  })
   .meta({
     id: 'UpdateAdministrationBody',
     description: 'Correct an administration after preserving its prior immutable revision.',
   })
 export type UpdateAdministrationBody = z.infer<typeof updateAdministrationBodySchema>
+
+export const correctRegimenConfirmationBodySchema = updateAdministrationBodySchema
+  .pick({ administered_at: true, correction_reason: true })
+  .extend({ status: z.literal('entered_in_error').optional() })
+  .refine((body) => body.administered_at !== undefined || body.status !== undefined, {
+    message: 'Change the actual time or mark the confirmation as logged by mistake.',
+  })
+  .meta({
+    id: 'CorrectRegimenConfirmationBody',
+    description:
+      'Correct the actual time or mark all active entries from one confirmation as entered in error.',
+  })
+export type CorrectRegimenConfirmationBody = z.infer<typeof correctRegimenConfirmationBodySchema>
 
 export const confirmRegimenItemSchema = z
   .object({

@@ -24,6 +24,7 @@ export interface AuditLogPruneDeps {
   prune: (user: string, retentionDays: number) => Promise<unknown>
   pruneDeductionRuleRuns: (user: string, retentionDays: number) => Promise<unknown>
   pruneSyncedOutboundSync: (user: string, retentionDays: number) => Promise<unknown>
+  prunePasswordResetRequests: () => Promise<unknown>
   pruneUsageBefore: (day: Date) => Promise<unknown>
   now?: () => Date
 }
@@ -33,6 +34,11 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** Resolves to the number of users whose every prune step succeeded. */
 export const pruneAllAuditLogs = async (deps: AuditLogPruneDeps): Promise<number> => {
   const now = deps.now?.() ?? new Date()
+  try {
+    await deps.prunePasswordResetRequests()
+  } catch (error) {
+    console.error('⚠️ Password reset request prune failed:', error)
+  }
   try {
     await deps.pruneUsageBefore(new Date(now.getTime() - USAGE_RETENTION_DAYS * DAY_MS))
   } catch (error) {

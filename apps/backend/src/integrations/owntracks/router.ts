@@ -1,11 +1,14 @@
 import type { AccountReadOnlyResponse } from '@aurboda/api-spec'
 
 import type { ReadOnlyRefusal } from '../../services/account-gate.ts'
+import type { AccountPasswords } from '../../services/account-passwords.ts'
 
 import { isInvalidPasswordError } from '../../db/index.ts'
+import { PASSWORD_CHANGE_REQUIRED } from '../../services/password-change-gate.ts'
 import { type TypedRouter, typedRouter } from '../../typed-router.ts'
 
 export interface OwnTracksDeps {
+  withPasswordLogin: AccountPasswords['withPasswordLogin']
   loginToUserDb: (user: string, password: string) => Promise<void>
   insertPlace: (
     user: string,
@@ -66,7 +69,10 @@ export function parseBasicAuth(
 export function createOwnTracksRouter(deps: OwnTracksDeps): TypedRouter {
   const router = typedRouter()
 
-  router.post<Record<string, never>, AccountReadOnlyResponse | { error: string }>('/', async (req, res) => {
+  router.post<
+    Record<string, never>,
+    AccountReadOnlyResponse | typeof PASSWORD_CHANGE_REQUIRED | { error: string }
+  >('/', async (req, res) => {
     const credentials = parseBasicAuth(req.headers.authorization)
     if (!credentials) {
       res.status(401).set('WWW-Authenticate', 'Basic realm="OwnTracks"').json({ error: 'Unauthorized' })
@@ -77,7 +83,14 @@ export function createOwnTracksRouter(deps: OwnTracksDeps): TypedRouter {
 
     try {
       // Authenticate using existing PostgreSQL user credentials
-      await deps.loginToUserDb(user, password)
+      const pending = await deps.withPasswordLogin(user, async (resetId) => {
+        await deps.loginToUserDb(user, password)
+        return resetId !== null
+      })
+      if (pending) {
+        res.status(403).json(PASSWORD_CHANGE_REQUIRED)
+        return
+      }
 
       const refusal = await deps.readOnlyRefusal?.(user)
       if (refusal) {

@@ -6,7 +6,7 @@
 import { z } from 'zod'
 
 import { baseResponseSchema, iso8601DateTimeSchema, queryBooleanSchema } from './common.ts'
-import { displayNameInputSchema } from './profile.ts'
+import { displayNameInputSchema, requiredSignupEmailSchema } from './profile.ts'
 
 export const OIDC_PROVIDER_ID_RE = /^[a-z][a-z0-9_-]{1,30}$/
 
@@ -283,6 +283,7 @@ export type OidcSignupInfoResponse = z.infer<typeof oidcSignupInfoResponseSchema
 export const oidcSignupBodySchema = z
   .object({
     code: oidcCodeSchema,
+    email: requiredSignupEmailSchema,
     display_name: displayNameInputSchema.optional(),
     username: z.string().trim().min(1).meta({ description: 'The username for the new account' }),
     verifier: oidcVerifierSchema,

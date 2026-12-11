@@ -9,6 +9,7 @@ import {
   emailDomainAllowed,
   hashOidcSecret,
   OIDC_LINK_EXPIRED_ERROR,
+  OIDC_SIGNUP_UNFINISHED_ERROR,
   type OidcServiceDeps,
   usernameFromEmail,
 } from './oidc.ts'
@@ -57,6 +58,7 @@ const createMemoryStore = (providers: OidcProviderRecord[]) => {
       links.splice(index, 1)
       return true
     }),
+    getAuthGenerationAt: async () => 0,
     getOidcLinkBySubject: vi.fn(
       async (issuer: string, subject: string) =>
         links.find((l) => l.issuer === issuer && l.subject === subject) ?? null,
@@ -100,7 +102,7 @@ const createMemoryStore = (providers: OidcProviderRecord[]) => {
       codes.set(code.code_hash, code)
     }),
     saveOidcFlow: vi.fn(async (flow: OidcFlowRecord) => {
-      flows.set(flow.state_hash, flow)
+      flows.set(flow.state_hash, { ...flow, auth_started_at: flow.created_at })
     }),
     setPasswordLogin: vi.fn(async (username: string, enabled: boolean) => {
       passwordLogin.set(username, enabled)
@@ -160,9 +162,13 @@ const setup = ({
       : { is_admin: false, ok: true, token: `token-${input.username}`, username: input.username },
   )
   const startEmailVerification = vi.fn()
+  const discardAccount = vi.fn(async (_username: string) => {})
+  const audit = vi.fn(async (_username: string, _message: string, _details?: Record<string, unknown>) => {})
   const deps: OidcServiceDeps = {
+    audit,
     createAccount,
     createSessionToken: (username) => `session-${username}`,
+    discardAccount,
     discover: vi.fn(async () => ({ authorizationUrl, exchange })),
     invitationAuth: {
       validateInvitationToken: (token: string) =>
@@ -196,9 +202,11 @@ const setup = ({
     advance: (ms: number) => {
       clock += ms
     },
+    audit,
     authorizationUrl,
     createAccount,
     deps,
+    discardAccount,
     exchange,
     memory,
     service,
@@ -264,6 +272,7 @@ describe('OIDC flow service', () => {
     })
     expect([...memory.flows.values()]).toEqual([
       {
+        auth_started_at: T0,
         client: null,
         code_verifier: 'random-3',
         created_at: T0,
@@ -472,7 +481,13 @@ describe('OIDC flow service', () => {
       const code = fragmentCode(await startAndCallback())
 
       expect(
-        await service.signup({ code, display_name: 'Ada', username: 'ada', verifier: verifier() }),
+        await service.signup({
+          email: 'ada.lovelace@example.com',
+          code,
+          display_name: 'Ada',
+          username: 'ada',
+          verifier: verifier(),
+        }),
       ).toEqual({
         is_admin: false,
         ok: true,
@@ -481,6 +496,7 @@ describe('OIDC flow service', () => {
       })
       expect(createAccount).toHaveBeenCalledWith({
         display_name: 'Ada',
+        email: 'ada.lovelace@example.com',
         invitation: undefined,
         password: expect.any(String),
         username: 'ada',
@@ -491,7 +507,14 @@ describe('OIDC flow service', () => {
       ])
       expect(memory.emails.get('ada')).toEqual({ email: 'ada.lovelace@example.com', verified: true })
       expect(startEmailVerification).not.toHaveBeenCalled()
-      expect(await service.signup({ code, username: 'ada2', verifier: verifier() })).toMatchObject({
+      expect(
+        await service.signup({
+          email: 'ada.lovelace@example.com',
+          code,
+          username: 'ada2',
+          verifier: verifier(),
+        }),
+      ).toMatchObject({
         ok: false,
         status: 400,
       })
@@ -500,13 +523,25 @@ describe('OIDC flow service', () => {
     test('a wrong verifier is refused like an expired code, and the code is used up', async () => {
       const { service, startAndCallback, createAccount, verifier } = signupSetup()
       const code = fragmentCode(await startAndCallback())
-      const wrong = await service.signup({ code, username: 'ada', verifier: 'not-the-verifier' })
+      const wrong = await service.signup({
+        email: 'ada.lovelace@example.com',
+        code,
+        username: 'ada',
+        verifier: 'not-the-verifier',
+      })
       expect(wrong).toEqual({
         error: 'This sign-up link has expired; start again from the sign-up page',
         ok: false,
         status: 400,
       })
-      expect(await service.signup({ code, username: 'ada', verifier: verifier() })).toEqual(wrong)
+      expect(
+        await service.signup({
+          email: 'ada.lovelace@example.com',
+          code,
+          username: 'ada',
+          verifier: verifier(),
+        }),
+      ).toEqual(wrong)
       expect(createAccount).not.toHaveBeenCalled()
     })
 
@@ -519,20 +554,124 @@ describe('OIDC flow service', () => {
       if (!started.ok) throw new Error('start failed')
       const state = new URL(started.authorization_url).searchParams.get('state')!
       const code = fragmentCode(await service.callback(new URLSearchParams({ code: 'c', state })))
-      await service.signup({ code, username: 'ada', verifier: started.verifier })
+      await service.signup({
+        email: 'ada.lovelace@example.com',
+        code,
+        username: 'ada',
+        verifier: started.verifier,
+      })
       expect(memory.emails.get('ada')).toEqual({ email: 'ada.lovelace@example.com', verified: false })
       expect(startEmailVerification).toHaveBeenCalledWith('ada')
+    })
+
+    test('a link insert that finds the identity taken rolls the new account back and keeps the code', async () => {
+      const { service, startAndCallback, memory, discardAccount, audit, verifier } = signupSetup()
+      const code = fragmentCode(await startAndCallback())
+      memory.store.insertOidcLink.mockImplementationOnce(async () => null)
+
+      expect(
+        await service.signup({
+          email: 'ada.lovelace@example.com',
+          code,
+          username: 'ada',
+          verifier: verifier(),
+        }),
+      ).toEqual({
+        error: OIDC_SIGNUP_UNFINISHED_ERROR,
+        ok: false,
+        status: 500,
+      })
+      expect(discardAccount).toHaveBeenCalledWith('ada')
+      expect(audit).not.toHaveBeenCalled()
+      expect(memory.emails.has('ada')).toBe(false)
+      expect(
+        await service.signup({
+          email: 'ada.lovelace@example.com',
+          code,
+          username: 'ada',
+          verifier: verifier(),
+        }),
+      ).toMatchObject({
+        ok: true,
+      })
+    })
+
+    test('a link insert that throws rolls the new account back', async () => {
+      const { service, startAndCallback, memory, discardAccount, verifier } = signupSetup()
+      const code = fragmentCode(await startAndCallback())
+      memory.store.insertOidcLink.mockRejectedValueOnce(new Error('connection reset'))
+
+      expect(
+        await service.signup({
+          email: 'ada.lovelace@example.com',
+          code,
+          username: 'ada',
+          verifier: verifier(),
+        }),
+      ).toMatchObject({
+        error: OIDC_SIGNUP_UNFINISHED_ERROR,
+        ok: false,
+      })
+      expect(discardAccount).toHaveBeenCalledWith('ada')
+    })
+
+    test('a failed rollback keeps the account, audits it and still refuses the sign-up', async () => {
+      const { service, startAndCallback, memory, discardAccount, audit, verifier } = signupSetup()
+      const code = fragmentCode(await startAndCallback())
+      memory.store.insertOidcLink.mockImplementationOnce(async () => null)
+      discardAccount.mockRejectedValueOnce(new Error('drop failed'))
+
+      expect(
+        await service.signup({
+          email: 'ada.lovelace@example.com',
+          code,
+          username: 'ada',
+          verifier: verifier(),
+        }),
+      ).toEqual({
+        error: OIDC_SIGNUP_UNFINISHED_ERROR,
+        ok: false,
+        status: 500,
+      })
+      expect(audit).toHaveBeenCalledWith('ada', expect.stringContaining('could not link'), {
+        provider_id: 'google',
+      })
+      expect(
+        await service.signup({
+          email: 'ada.lovelace@example.com',
+          code,
+          username: 'ada2',
+          verifier: verifier(),
+        }),
+      ).toMatchObject({
+        ok: false,
+        status: 400,
+      })
     })
 
     test('a refused username keeps the code for another try', async () => {
       const { service, startAndCallback, verifier } = signupSetup()
       const code = fragmentCode(await startAndCallback())
-      expect(await service.signup({ code, username: 'taken', verifier: verifier() })).toEqual({
+      expect(
+        await service.signup({
+          email: 'ada.lovelace@example.com',
+          code,
+          username: 'taken',
+          verifier: verifier(),
+        }),
+      ).toEqual({
         error: 'Username already exists',
         ok: false,
         status: 409,
       })
-      expect(await service.signup({ code, username: 'ada', verifier: verifier() })).toMatchObject({
+      expect(
+        await service.signup({
+          email: 'ada.lovelace@example.com',
+          code,
+          username: 'ada',
+          verifier: verifier(),
+        }),
+      ).toMatchObject({
         ok: true,
       })
     })
@@ -542,7 +681,14 @@ describe('OIDC flow service', () => {
       const code = fragmentCode(await startAndCallback())
       advance(5 * 60 * 1000 + 1)
       expect(await service.signupInfo(code)).toEqual({ ok: false })
-      expect(await service.signup({ code, username: 'ada', verifier: verifier() })).toMatchObject({
+      expect(
+        await service.signup({
+          email: 'ada.lovelace@example.com',
+          code,
+          username: 'ada',
+          verifier: verifier(),
+        }),
+      ).toMatchObject({
         ok: false,
         status: 400,
       })
@@ -560,7 +706,7 @@ describe('OIDC flow service', () => {
         `${WEB}/login?oidc_error=signup_closed`,
       )
       const code = fragmentCode(await startAndCallback({ intent: 'login', invitation: 'good-invite' }))
-      await service.signup({ code, username: 'ada', verifier: verifier() })
+      await service.signup({ email: 'ada.lovelace@example.com', code, username: 'ada', verifier: verifier() })
       expect(createAccount).toHaveBeenCalledWith(expect.objectContaining({ invitation: 'good-invite' }))
     })
 

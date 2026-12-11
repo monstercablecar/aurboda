@@ -80,6 +80,8 @@ val moreGroups: List<MoreGroup> = listOf(
             MoreItem("Simple food", MoreDestination.Web("/simple-food")),
             MoreItem("Mental assessments", MoreDestination.Web("/assessments")),
             MoreItem("Physical assessments", MoreDestination.Web("/physical-assessments")),
+            MoreItem("ADHD", MoreDestination.Web("/adhd")),
+            MoreItem("Check-ins", MoreDestination.Web("/check-ins")),
             MoreItem("Treatments", MoreDestination.Web("/treatments")),
             MoreItem("Meals", MoreDestination.Web("/meals")),
             MoreItem("Reports", MoreDestination.Web("/reports")),

@@ -74,6 +74,11 @@ describe('createPublicOnlyLookup', () => {
     expect(error?.code).toBe('private_address')
   })
 
+  test('normalizes expanded IPv6 loopback and refuses multicast', async () => {
+    expect((await resolve('0:0:0:0:0:0:0:1')).error?.code).toBe('private_address')
+    expect((await resolve('ff02::1')).error?.code).toBe('private_address')
+  })
+
   test('refuses the whole answer when any of several addresses is private', async () => {
     const { error } = await resolve([
       { address: '93.184.216.34', family: 4 },

@@ -183,3 +183,14 @@ it('renders a usable switch for a newly registered page without a description', 
     NAV_LINKS_PRIMARY.pop()
   }
 })
+
+it('keeps Check-ins available with its own visibility preference', async () => {
+  await mount(true)
+  expect(root.querySelector('.sidebar a[href="/check-ins"]')).not.toBeNull()
+  await act(() => render(null, root))
+  await mount(true)
+  expect(root.querySelector('.sidebar a[href="/check-ins"]')).not.toBeNull()
+  await toggle('Check-ins')
+  expect(root.querySelector('.sidebar a[href="/check-ins"]')).toBeNull()
+  expect(api.updateUserSettings).toHaveBeenLastCalledWith({ hidden_pages: ['/future-page', '/check-ins'] })
+})

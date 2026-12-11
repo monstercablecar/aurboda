@@ -7,9 +7,9 @@ This is the customized local Foghouse workflow, separate from upstream Aurboda's
 Stop concurrent source editing, review the intended custom source tree and its `.dockerignore`, and choose a specific release label. The custom source copy is intentionally dirty; its Git HEAD is **not** an exact description of the build input.
 
 ```sh
-BUILD_SHA=reviewed-release-20261112-01 /home/brighton/.local/share/foghouse-stats/scripts/update.sh
+BUILD_SHA=reviewed-release-20261112-01 /home/your-user/.local/share/aurboda/scripts/update.sh
 # Equivalent explicit argument:
-/home/brighton/.local/share/foghouse-stats/scripts/update.sh reviewed-release-20261112-01
+/home/your-user/.local/share/aurboda/scripts/update.sh reviewed-release-20261112-01
 ```
 
 Labels allow letters, numbers, dots, underscores and dashes, beginning with a letter/number, at most 96 characters. Missing labels, the old fixed `foghouse-career` label, mismatched argument/environment labels and unsafe characters fail before backup or restart. `FOGHOUSE_INSTALL_ROOT` defaults to the installation above; it exists for explicitly selected alternate installs and stubbed tests, not automatic discovery.

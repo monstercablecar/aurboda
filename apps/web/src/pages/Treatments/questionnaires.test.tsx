@@ -250,3 +250,17 @@ describe('lightweight shared builder', () => {
     expect(mocks.create).not.toHaveBeenCalled()
   })
 })
+
+test('simple questionnaire creation and adding questions work without randomUUID', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(crypto, 'randomUUID')
+  Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: undefined })
+  try {
+    mount(<QuestionnaireForm simple onCancel={() => {}} onSaved={() => {}} />)
+    expect(container.querySelectorAll('.builder-items > div')).toHaveLength(1)
+    act(() => button('Add question').click())
+    expect(container.querySelectorAll('.builder-items > div')).toHaveLength(2)
+  } finally {
+    if (descriptor) Object.defineProperty(crypto, 'randomUUID', descriptor)
+    else Reflect.deleteProperty(crypto, 'randomUUID')
+  }
+})

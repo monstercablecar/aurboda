@@ -5,6 +5,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
 import { createQuestionnaire, pharmacologyErrorMessage, updateQuestionnaire } from '../../state/api'
+import { newId } from '../../utils/uuid'
 import { QuestionField } from './AssessmentForm'
 import { configuredChoices, hasStructuredChoices } from './questionnaire-choices'
 
@@ -32,31 +33,36 @@ interface QuestionDraft {
 }
 
 // eslint-disable-next-line complexity -- every optional persisted question field needs an independent fallback
-const questionDraft = (question?: AssessmentQuestion): QuestionDraft => ({
-  choices: configuredChoices(question)
-    .map((choice) => choice.label)
-    .join(', '),
-  originalConfig: question?.config ?? {},
-  originalAnchors: question?.anchors ?? {},
-  originalResponseType: question?.response_type,
-  enabled: question?.enabled ?? true,
-  id: question?.id,
-  max: String(typeof question?.config.max === 'number' ? question.config.max : 5),
-  maxAnchor: String(question?.anchors.max ?? ''),
-  metricName: question?.metric_name ?? '',
-  min: String(typeof question?.config.min === 'number' ? question.config.min : 1),
-  minAnchor: String(question?.anchors.min ?? ''),
-  prompt: question?.prompt ?? '',
-  required: question?.required ?? false,
-  responseType: question?.response_type ?? 'likert',
-  stableKey: question?.stable_key ?? '',
-  step: String(typeof question?.config.step === 'number' ? question.config.step : 1),
-  unit: question?.unit ?? 'score',
-  version: question?.version,
-})
+const questionDraft = (question?: AssessmentQuestion): QuestionDraft => {
+  const min = String(typeof question?.config.min === 'number' ? question.config.min : 1)
+  const max = String(typeof question?.config.max === 'number' ? question.config.max : 5)
+  const anchors = question?.anchors ?? {}
+  return {
+    choices: configuredChoices(question)
+      .map((choice) => choice.label)
+      .join(', '),
+    originalConfig: question?.config ?? {},
+    originalAnchors: anchors,
+    originalResponseType: question?.response_type,
+    enabled: question?.enabled ?? true,
+    id: question?.id,
+    max,
+    maxAnchor: String(anchors[max] ?? anchors.max ?? ''),
+    metricName: question?.metric_name ?? '',
+    min,
+    minAnchor: String(anchors[min] ?? anchors.min ?? ''),
+    prompt: question?.prompt ?? '',
+    required: question?.required ?? false,
+    responseType: question?.response_type ?? 'likert',
+    stableKey: question?.stable_key ?? '',
+    step: String(typeof question?.config.step === 'number' ? question.config.step : 1),
+    unit: question?.unit ?? 'score',
+    version: question?.version,
+  }
+}
 
 const responseOptions: Array<{ label: string; value: ResponseType }> = [
-  { label: '1–5 / Likert scale', value: 'likert' },
+  { label: 'Rating scale', value: 'likert' },
   { label: 'Numeric', value: 'numeric' },
   { label: 'Yes / no', value: 'yes_no' },
   { label: 'Single choice', value: 'single_choice' },
@@ -69,6 +75,20 @@ const responseOptions: Array<{ label: string; value: ResponseType }> = [
 
 const numericType = (type: ResponseType) => type === 'likert' || type === 'numeric'
 const choiceType = (type: ResponseType) => type === 'single_choice' || type === 'multiple_choice'
+const lockStableKey = (customizeDaily: boolean | undefined, record?: { id?: string }) =>
+  Boolean(customizeDaily && record?.id)
+
+const scaleAnchors = (question: QuestionDraft, min: number, max: number) => {
+  const anchors: AssessmentQuestion['anchors'] = {
+    ...question.originalAnchors,
+    max: question.maxAnchor.trim(),
+    min: question.minAnchor.trim(),
+  }
+  // The renderer prefers stored labels keyed by their numeric value.
+  if (Object.hasOwn(question.originalAnchors, min)) anchors[min] = anchors.min
+  if (Object.hasOwn(question.originalAnchors, max)) anchors[max] = anchors.max
+  return anchors
+}
 
 // eslint-disable-next-line complexity -- response types carry different validated configuration shapes
 const buildQuestionInput = (question: QuestionDraft, sortOrder: number) => {
@@ -103,9 +123,7 @@ const buildQuestionInput = (question: QuestionDraft, sortOrder: number) => {
   return {
     ...(question.id && { id: question.id }),
     ...(question.version && { version: question.version }),
-    anchors: numericType(question.responseType)
-      ? { ...question.originalAnchors, max: question.maxAnchor.trim(), min: question.minAnchor.trim() }
-      : question.originalAnchors,
+    anchors: numericType(question.responseType) ? scaleAnchors(question, min, max) : question.originalAnchors,
     config: numericType(question.responseType)
       ? { ...question.originalConfig, max, min, ...(Number.isFinite(step) && step > 0 && { step }) }
       : choiceType(question.responseType)
@@ -133,19 +151,26 @@ const buildQuestionInput = (question: QuestionDraft, sortOrder: number) => {
 
 // eslint-disable-next-line complexity -- shared editor preserves advanced fields while supporting simple creation and a renderer-backed preview
 export function QuestionnaireForm({
+  customizeDaily,
   onCancel,
   onSaved,
   template,
   simple = false,
 }: {
   simple?: boolean
+  customizeDaily?: boolean
   onCancel: () => void
-  onSaved: (message: string) => void
+  onSaved: (message: string, saved: QuestionnaireTemplate) => void
   template?: QuestionnaireTemplate
 }) {
+  const title = template
+    ? customizeDaily
+      ? `Customize ${template.display_name}`
+      : 'Edit questionnaire'
+    : 'New questionnaire'
   const [displayName, setDisplayName] = useState(template?.display_name ?? '')
   const [stableKey, setStableKey] = useState(
-    template?.stable_key ?? (simple ? `custom_${crypto.randomUUID().replaceAll('-', '')}` : ''),
+    template?.stable_key ?? (simple ? `custom_${newId().replaceAll('-', '')}` : ''),
   )
   const [domain, setDomain] = useState<'mental' | 'physical' | 'general'>(
     template?.library?.domain ?? 'general',
@@ -161,7 +186,7 @@ export function QuestionnaireForm({
         .slice()
         .sort((a, b) => a.sort_order - b.sort_order)
         .map(questionDraft) ?? [
-        { ...questionDraft(), stableKey: simple ? `q_${crypto.randomUUID().replaceAll('-', '')}` : '' },
+        { ...questionDraft(), stableKey: simple ? `q_${newId().replaceAll('-', '')}` : '' },
       ],
   )
   const [previewQuestions, setPreviewQuestions] = useState<AssessmentQuestion[]>([])
@@ -199,7 +224,7 @@ export function QuestionnaireForm({
       return template ? updateQuestionnaire(template.id, body) : createQuestionnaire(body)
     },
     onError: (mutationError) => setError(pharmacologyErrorMessage(mutationError)),
-    onSuccess: () => onSaved(template ? 'Questionnaire updated.' : 'Questionnaire created.'),
+    onSuccess: (saved) => onSaved(template ? 'Questionnaire updated.' : 'Questionnaire created.', saved),
   })
 
   if (template && isManagedInstrumentKey(template.stable_key)) {
@@ -228,7 +253,7 @@ export function QuestionnaireForm({
       <div class="form-heading">
         <div>
           <p class="treatments-kicker">Assessment builder</p>
-          <h2>{template ? 'Edit questionnaire' : 'New questionnaire'}</h2>
+          <h2 id="treatments-questionnaire-editor-title">{title}</h2>
         </div>
         <button class="icon-button" type="button" onClick={onCancel} aria-label="Close questionnaire form">
           ×
@@ -248,6 +273,7 @@ export function QuestionnaireForm({
           <input
             required
             pattern="[a-z][a-z0-9_]*"
+            readOnly={lockStableKey(customizeDaily, template)}
             value={stableKey}
             onInput={(event) => setStableKey((event.target as HTMLInputElement).value)}
           />
@@ -402,6 +428,7 @@ export function QuestionnaireForm({
                   <input
                     required
                     pattern="[a-z][a-z0-9_]*"
+                    readOnly={lockStableKey(customizeDaily, question)}
                     value={question.stableKey}
                     onInput={(event) =>
                       updateQuestion(index, { stableKey: (event.target as HTMLInputElement).value })
@@ -566,7 +593,7 @@ export function QuestionnaireForm({
             setPreview(false)
             setQuestions((current) => [
               ...current,
-              { ...questionDraft(), stableKey: simple ? `q_${crypto.randomUUID().replaceAll('-', '')}` : '' },
+              { ...questionDraft(), stableKey: simple ? `q_${newId().replaceAll('-', '')}` : '' },
             ])
           }}
         >

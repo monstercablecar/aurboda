@@ -1,3 +1,4 @@
+import './integration-theme.css'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import axios from 'axios'
 import { render } from 'preact'
@@ -6,6 +7,7 @@ import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
 import { Footer } from './components/Footer.jsx'
 import { GuestBar } from './components/GuestBar.jsx'
 import { Header } from './components/Header.jsx'
+import { PasswordChangeBoundary } from './components/PasswordChangeBoundary'
 import { PlanBanner } from './components/PlanBanner.jsx'
 import { SessionBoundary } from './components/SessionBoundary'
 import { Sidebar } from './components/Sidebar.jsx'
@@ -32,6 +34,7 @@ const Chart = lazyPage(() => import('./pages/Chart/index.jsx'), 'Chart')
 const Correlations = lazyPage(() => import('./pages/Correlations/index.jsx'), 'Correlations')
 const Dashboards = lazyPage(() => import('./pages/Dashboards/index.jsx'), 'Dashboards')
 const Data = lazyPage(() => import('./pages/Data/index.jsx'), 'Data')
+const Usage = lazyPage(() => import('./pages/Usage/index.jsx'), 'Usage')
 const ActivityWatchAndroidSource = lazyPage(
   () => import('./pages/DataSources/ActivityWatchAndroidSource.jsx'),
   'ActivityWatchAndroidSource',
@@ -52,6 +55,10 @@ const HomeAssistantSource = lazyPage(
   () => import('./pages/DataSources/HomeAssistantSource.jsx'),
   'HomeAssistantSource',
 )
+const ADHD = lazyPage(() => import('./pages/ADHD/index.jsx'), 'ADHD')
+const CheckIns = lazyPage(() => import('./pages/CheckIns/index.jsx'), 'CheckIns')
+const CheckInEditor = lazyPage(() => import('./pages/CheckIns/Editor.jsx'), 'CheckInEditor')
+const CheckInFill = lazyPage(() => import('./pages/CheckIns/FillIn.jsx'), 'CheckInFill')
 const DataSources = lazyPage(() => import('./pages/DataSources/index.jsx'), 'DataSources')
 const LastFmSource = lazyPage(() => import('./pages/DataSources/LastFmSource.jsx'), 'LastFmSource')
 const OuraSource = lazyPage(() => import('./pages/DataSources/OuraSource.jsx'), 'OuraSource')
@@ -77,6 +84,14 @@ const Login = lazyPage(() => import('./pages/Login/index.jsx'), 'Login')
 const LoginOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'LoginOidc')
 const SignupOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'SignupOidc')
 const LinkOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'LinkOidc')
+const PasswordResetRequest = lazyPage(
+  () => import('./pages/PasswordResetRequest.jsx'),
+  'PasswordResetRequest',
+)
+const PasswordResetRequests = lazyPage(
+  () => import('./pages/AdminUsers/PasswordResetRequests.jsx'),
+  'PasswordResetRequests',
+)
 const Recover = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'Recover')
 const RecoverRequest = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'RecoverRequest')
 const VerifyEmail = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'VerifyEmail')
@@ -90,6 +105,7 @@ const PublicTag = lazyPage(() => import('./pages/PublicTag/index.jsx'), 'PublicT
 const Places = lazyPage(() => import('./pages/Places/index.jsx'), 'Places')
 const RoutesPage = lazyPage(() => import('./pages/Routes/index.jsx'), 'Routes')
 const RouteDetailPage = lazyPage(() => import('./pages/Routes/RouteDetail.jsx'), 'RouteDetail')
+const FoghousePrivacy = lazyPage(() => import('./pages/FoghousePrivacy/index.jsx'), 'FoghousePrivacy')
 const SegmentsPage = lazyPage(() => import('./pages/Segments/index.jsx'), 'Segments')
 const SegmentDetailPage = lazyPage(() => import('./pages/Segments/SegmentDetail.jsx'), 'SegmentDetail')
 const Privacy = lazyPage(() => import('./pages/Privacy/index.jsx'), 'Privacy')
@@ -164,10 +180,13 @@ function AppShell() {
             <Route path="/login/oidc" component={LoginOidc} />
             <Route path="/signup/oidc" component={SignupOidc} />
             <Route path="/settings/oidc-link" component={LinkOidc} />
+            <Route path="/forgot-password" component={PasswordResetRequest} />
+            <Route path="/admin/password-reset-requests" component={PasswordResetRequests} />
             <Route path="/recover-request" component={RecoverRequest} />
             <Route path="/recover" component={Recover} />
             <Route path="/verify-email" component={VerifyEmail} />
             <Route path="/privacy" component={Privacy} />
+            <Route path="/foghouse-privacy" component={FoghousePrivacy} />
             <Route path="/terms" component={Terms} />
             <Route path="/goals" component={Goals} />
             <Route path="/cpap" component={CPAP} />
@@ -178,6 +197,11 @@ function AppShell() {
             <Route path="/resources" component={Resources} />
             <Route path="/assessments" component={Assessments} />
             <Route path="/physical-assessments" component={PhysicalAssessments} />
+            <Route path="/check-ins/new" component={CheckInEditor} />
+            <Route path="/check-ins/:id/edit" component={CheckInEditor} />
+            <Route path="/check-ins/:id" component={CheckInFill} />
+            <Route path="/adhd" component={ADHD} />
+            <Route path="/check-ins" component={CheckIns} />
             <Route path="/treatments" component={Treatments} />
             <Route path="/simple-food" component={SimpleFood} />
             <Route path="/timeline" component={Timeline} />
@@ -219,6 +243,7 @@ function AppShell() {
             <Route path="/data-sources/strava" component={StravaSource} />
             <Route path="/data-sources/gravl" component={GravlSource} />
             <Route path="/data-sources/activitywatch-desktop" component={ActivityWatchDesktopSource} />
+            <Route path="/usage" component={Usage} />
             <Route path="/data-sources/activitywatch-android" component={ActivityWatchAndroidSource} />
             <Route path="/data-sources/rescue-time" component={RescueTimeSource} />
             <Route path="/data-sources/lastfm" component={LastFmSource} />
@@ -250,7 +275,9 @@ export function App() {
   return (
     <SessionBoundary>
       <LocationProvider>
-        <AppShell />
+        <PasswordChangeBoundary>
+          <AppShell />
+        </PasswordChangeBoundary>
         <ReactQueryDevtools initialIsOpen={false} />
       </LocationProvider>
     </SessionBoundary>

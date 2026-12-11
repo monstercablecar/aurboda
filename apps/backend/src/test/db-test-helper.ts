@@ -30,7 +30,7 @@ const adminQuery = async (adminUri: string, sql: string): Promise<void> => {
  * A fresh database on the run's shared server, copied from the schema template that
  * `global-setup.ts` prepared.
  */
-export const createTestDatabase = async (): Promise<TestDatabase> => {
+export const createTestDatabase = async (schema: 'user' | 'empty' = 'user'): Promise<TestDatabase> => {
   const adminUri = inject('pgAdminUri')
   const template = inject('pgTemplateDb')
   if (!adminUri || !template) {
@@ -38,7 +38,7 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
   }
 
   const name = `t_${randomBytes(6).toString('hex')}`
-  await adminQuery(adminUri, `CREATE DATABASE "${name}" TEMPLATE "${template}"`)
+  await adminQuery(adminUri, `CREATE DATABASE "${name}"${schema === 'user' ? ` TEMPLATE "${template}"` : ''}`)
   const uri = new URL(adminUri)
   uri.pathname = `/${name}`
 
@@ -107,6 +107,9 @@ export const cleanTestDb = async (): Promise<void> => {
 
   // Truncate tables in reverse order to handle foreign keys
   const tables = [
+    'check_in_forms',
+    'notification_browser_deliveries',
+    'activity_people',
     'treatment_checkins',
     'treatment_checkin_plans',
     'custom_reminders',

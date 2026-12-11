@@ -1,3 +1,4 @@
+export * from './account-password.ts'
 export * from './account-recovery.ts'
 export * from './activities.ts'
 export * from './activity-features.ts'
@@ -16,6 +17,7 @@ export * from './common.ts'
 export * from './correlations.ts'
 export * from './daily-summary.ts'
 export * from './dashboard.ts'
+export * from './data-sources-overview.ts'
 export * from './data-schema.ts'
 export * from './deduction-rules.ts'
 export * from './exercise-catalog.ts'
@@ -80,9 +82,19 @@ export * from './work-day.ts'
 export * from './native-planning-common.ts'
 export * from './native-tasks.ts'
 
+export * from './oauth-connections.ts'
 export * from './journal.ts'
 
 export * from './reminders.ts'
 
 export * from './treatment-checkin-plan.ts'
 export * from './treatment-checkins.ts'
+
+export * from './private-links.ts'
+
+export * from './check-ins.ts'
+export * from './schedules.ts'
+
+export * from './adhd.ts'
+
+export * from './android-usage.ts'

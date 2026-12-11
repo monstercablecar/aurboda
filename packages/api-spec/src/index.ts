@@ -16,3 +16,6 @@ export * from './report-table.ts'
 export * from './actor-host.ts'
 
 export * from './assessment-catalog.ts'
+export * from './day-overview.ts'
+
+export * from './activitywatch-export.ts'

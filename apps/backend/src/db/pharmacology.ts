@@ -4,6 +4,7 @@ import type {
   AssessmentAnswer,
   AssessmentQuestion,
   ConfirmRegimenBody,
+  CorrectRegimenConfirmationBody,
   ContextEvent,
   ContextEventType,
   CorrectAssessmentBody,
@@ -179,7 +180,19 @@ const SUBSTANCE_PATCH_COLUMNS: Record<string, string> = {
   favorite: 'favorite',
 }
 
-// eslint-disable-next-line complexity -- generic patch construction handles JSON columns and empty updates centrally
+const JSON_PATCH_FIELDS = new Set([
+  'library',
+  'tags',
+  'reminder',
+  'schedule',
+  'metadata',
+  'adverse_events',
+  'follow_up_hours',
+  'default_follow_up_hours',
+  'default_checkin_plan',
+  'side_effects',
+])
+
 const patchRecord = async (
   db: DbTarget,
   table: string,
@@ -193,22 +206,9 @@ const patchRecord = async (
   const sets: string[] = []
   for (const [field, column] of Object.entries(columns)) {
     if (input[field] === undefined) continue
-    values.push(
-      field === 'tags' ||
-        field === 'reminder' ||
-        field === 'schedule' ||
-        field === 'library' ||
-        field === 'metadata' ||
-        field === 'adverse_events' ||
-        field === 'follow_up_hours' ||
-        field === 'default_follow_up_hours' ||
-        field === 'default_checkin_plan'
-        ? JSON.stringify(input[field])
-        : input[field],
-    )
-    sets.push(
-      `${column} = $${values.length}${field === 'library' || field === 'tags' || field === 'reminder' || field === 'schedule' || field === 'library' || field === 'metadata' || field === 'adverse_events' || field === 'follow_up_hours' || field === 'default_follow_up_hours' || field === 'default_checkin_plan' ? '::jsonb' : ''}`,
-    )
+    const jsonField = JSON_PATCH_FIELDS.has(field)
+    values.push(jsonField ? JSON.stringify(input[field]) : input[field])
+    sets.push(`${column} = $${values.length}${jsonField ? '::jsonb' : ''}`)
   }
   sets.push(...extraSet)
   if (sets.length === 0) {
@@ -472,11 +472,7 @@ export const listAdministrations = async (
   return result.rows.map(administrationFromRow)
 }
 
-export interface ProjectionKey {
-  substance_id: string
-  administered_at: string
-  timezone: string
-}
+type ProjectionKey = Pick<AdministrationEvent, 'substance_id' | 'administered_at' | 'timezone' | 'dose_unit'>
 
 export const exposureStatus = (status: AdministrationEvent['status']): boolean =>
   status === 'taken' || status === 'delayed' || status === 'partially_taken'
@@ -509,27 +505,40 @@ export const recomputeExposureProjection = async (db: DbTarget, key: ProjectionK
   ])
   const pointTime = midnight.rows[0].instant as Date
   const prefix = `pharmacology_${substance.analysis_key}`
-  await query(
-    db,
-    `UPDATE time_series SET deleted_at = NOW(), updated_at = NOW() WHERE source = 'pharmacology' AND time = $1 AND metric LIKE $2 AND deleted_at IS NULL`,
-    [pointTime, `${prefix}%`],
-  )
   const aggregate = await query(
     db,
     `SELECT dose_unit, COUNT(*)::int AS count, SUM(dose)::double precision AS total FROM administration_events WHERE substance_id = $1 AND timezone = $2 AND (administered_at AT TIME ZONE timezone)::date = $3::date AND deleted_at IS NULL AND status IN ('taken','delayed','partially_taken') GROUP BY dose_unit`,
     [key.substance_id, key.timezone, localDate],
   )
-  if (aggregate.rows.length === 0) return
+  const takenMetric = `${prefix}_taken`
+  const countMetric = `${prefix}_event_count`
+  const doseMetric = (unit: string) => `${prefix}_dose_${metricUnitKey(unit)}`
   const eventCount = aggregate.rows.reduce((sum, row) => sum + Number(row.count), 0)
-  const definitions = [
-    { metric: `${prefix}_taken`, unit: 'flag', value: 1 },
-    { metric: `${prefix}_event_count`, unit: 'count', value: eventCount },
-    ...aggregate.rows.map((row) => ({
-      metric: `${prefix}_dose_${metricUnitKey(String(row.dose_unit))}`,
-      unit: String(row.dose_unit),
-      value: Number(row.total),
-    })),
-  ]
+  const definitions = eventCount
+    ? [
+        { metric: takenMetric, unit: 'flag', value: 1 },
+        { metric: countMetric, unit: 'count', value: eventCount },
+        ...aggregate.rows.map((row) => ({
+          metric: doseMetric(String(row.dose_unit)),
+          unit: String(row.dose_unit),
+          value: Number(row.total),
+        })),
+      ]
+    : []
+  const updatedMetrics = new Set(definitions.map(({ metric }) => metric))
+  const inactiveMetrics = [
+    takenMetric,
+    countMetric,
+    ...(key.dose_unit ? [doseMetric(key.dose_unit)] : []),
+  ].filter((metric) => !updatedMetrics.has(metric))
+  if (inactiveMetrics.length) {
+    await query(
+      db,
+      `UPDATE time_series SET deleted_at = NOW(), updated_at = NOW()
+       WHERE source = 'pharmacology' AND time = $1 AND metric = ANY($2::text[]) AND deleted_at IS NULL`,
+      [pointTime, inactiveMetrics],
+    )
+  }
   for (const definition of definitions) {
     await query(
       db,
@@ -592,11 +601,18 @@ const insertAdministration = async (
   return { event: administrationFromRow(result.rows[0]), created: true }
 }
 
+const withAdministrationTransaction = <T>(user: string, run: (tx: DbTarget) => Promise<T>): Promise<T> =>
+  withUserTransaction(user, async (tx) => {
+    // The advisory lock is database-local. Serialize exposure recomputes for one account.
+    await query(tx, "SELECT pg_advisory_xact_lock(hashtext('pharmacology_administrations'))")
+    return run(tx)
+  })
+
 export const createAdministration = async (
   user: string,
   input: CreateAdministrationBody,
 ): Promise<AdministrationEvent> =>
-  withUserTransaction(user, async (tx) => {
+  withAdministrationTransaction(user, async (tx) => {
     const { event, created } = await insertAdministration(tx, input)
     if (created) await recomputeExposureProjection(tx, event)
     return event
@@ -633,33 +649,114 @@ const writeAdministrationRevision = async (
   )
 }
 
+const lockAdministration = async (db: DbTarget, id: string): Promise<AdministrationEvent | null> => {
+  const result = await query(
+    db,
+    `SELECT ${ADMIN_COLUMNS} FROM administration_events WHERE id = $1 FOR UPDATE`,
+    [id],
+  )
+  return result.rows[0] ? administrationFromRow(result.rows[0]) : null
+}
+
+const applyAdministrationCorrection = async (
+  tx: DbTarget,
+  existing: AdministrationEvent,
+  input: UpdateAdministrationBody,
+): Promise<AdministrationEvent> => {
+  const status = input.status ?? existing.status
+  const dose = input.dose === undefined ? existing.dose : input.dose
+  const unit = input.dose_unit === undefined ? existing.dose_unit : input.dose_unit
+  if (exposureStatus(status) && (!(dose != null && dose > 0) || !unit)) {
+    throw new Error('Exposure statuses require a positive dose and dose unit.')
+  }
+  await writeAdministrationRevision(
+    tx,
+    existing,
+    input.status === 'entered_in_error' ? 'entered_in_error' : 'corrected',
+    input.correction_reason?.trim() || undefined,
+  )
+  const row = await patchRecord(
+    tx,
+    'administration_events',
+    existing.id,
+    input,
+    ADMIN_PATCH_COLUMNS,
+    ADMIN_COLUMNS,
+    ['updated_at = NOW()'],
+  )
+  const updated = administrationFromRow(row!)
+  await recomputeExposureProjection(tx, existing)
+  await recomputeExposureProjection(tx, updated)
+  return updated
+}
+
 export const updateAdministration = async (
   user: string,
   id: string,
   input: UpdateAdministrationBody,
 ): Promise<AdministrationEvent | null> =>
-  withUserTransaction(user, async (tx) => {
-    const existing = await getAdministration(tx, id)
+  withAdministrationTransaction(user, async (tx) => {
+    const existing = await lockAdministration(tx, id)
     if (!existing) return null
-    await writeAdministrationRevision(
-      tx,
-      existing,
-      input.status === 'entered_in_error' ? 'entered_in_error' : 'corrected',
-      input.correction_reason,
-    )
-    const row = await patchRecord(
-      tx,
-      'administration_events',
-      id,
-      input,
-      ADMIN_PATCH_COLUMNS,
-      ADMIN_COLUMNS,
-      ['updated_at = NOW()'],
-    )
-    const updated = administrationFromRow(row!)
-    await recomputeExposureProjection(tx, existing)
-    await recomputeExposureProjection(tx, updated)
-    return updated
+    return applyAdministrationCorrection(tx, existing, input)
+  })
+
+const REGIMEN_CHILD_KEY_PATTERN = ':[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+
+// Older PATCH requests could default the source to manual. Only trust the same key from a prior confirmation snapshot.
+const recordedAsRegimen = (alias: 'anchor' | 'member') => `(
+  ${alias}.source = 'regimen_confirmation' OR EXISTS (
+    SELECT 1 FROM administration_event_revisions revision
+    WHERE revision.administration_event_id = ${alias}.id
+      AND revision.snapshot->>'source' = 'regimen_confirmation'
+      AND revision.snapshot->>'idempotency_key' = ${alias}.idempotency_key
+  )
+)`
+
+export const listRegimenConfirmation = async (
+  db: DbTarget,
+  id: string,
+  lock = false,
+): Promise<AdministrationEvent[]> => {
+  // Confirmation rows share the original request key and the inserting transaction's timestamp.
+  // The request key remains usable when a regimen item has since been replaced or removed.
+  const result = await query(
+    db,
+    `SELECT member.* FROM administration_events anchor
+     JOIN administration_events member ON
+       member.created_at = anchor.created_at
+       AND member.idempotency_key ~ $2
+       AND left(member.idempotency_key, -37) = left(anchor.idempotency_key, -37)
+     WHERE anchor.id = $1
+       AND anchor.idempotency_key ~ $2
+       AND anchor.deleted_at IS NULL
+       AND member.deleted_at IS NULL AND member.status <> 'entered_in_error'
+       AND ${recordedAsRegimen('anchor')} AND ${recordedAsRegimen('member')}
+     ORDER BY member.id ${lock ? 'FOR UPDATE OF member' : ''}`,
+    [id, REGIMEN_CHILD_KEY_PATTERN],
+  )
+  return result.rows.map(administrationFromRow)
+}
+
+export const correctRegimenConfirmation = async (
+  user: string,
+  id: string,
+  input: CorrectRegimenConfirmationBody,
+): Promise<AdministrationEvent[]> =>
+  withAdministrationTransaction(user, async (tx) => {
+    const events = await listRegimenConfirmation(tx, id, true)
+    const corrected: AdministrationEvent[] = []
+    for (const event of events) {
+      if (
+        input.status ||
+        (input.administered_at && new Date(input.administered_at).toISOString() !== event.administered_at)
+      ) {
+        corrected.push(await applyAdministrationCorrection(tx, event, input))
+      } else {
+        corrected.push(event)
+      }
+    }
+    return corrected
   })
 
 export const voidAdministration = async (
@@ -667,8 +764,8 @@ export const voidAdministration = async (
   id: string,
   reason?: string,
 ): Promise<AdministrationEvent | null> =>
-  withUserTransaction(user, async (tx) => {
-    const existing = await getAdministration(tx, id)
+  withAdministrationTransaction(user, async (tx) => {
+    const existing = await lockAdministration(tx, id)
     if (!existing) return null
     if (existing.deleted_at) return existing
     await writeAdministrationRevision(tx, existing, 'voided', reason)
@@ -686,7 +783,7 @@ export const confirmRegimenItems = async (
   regimenId: string,
   input: ConfirmRegimenBody,
 ): Promise<AdministrationEvent[] | null> =>
-  withUserTransaction(user, async (tx) => {
+  withAdministrationTransaction(user, async (tx) => {
     const regimen = await getRegimen(tx, regimenId)
     if (!regimen) return null
     const byId = new Map(regimen.items.map((item) => [item.id, item]))

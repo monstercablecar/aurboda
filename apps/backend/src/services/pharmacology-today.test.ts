@@ -369,3 +369,93 @@ describe('bedtime completion across midnight', () => {
     )
   })
 })
+
+test('configured midnight schedule uses the explicit next-day occurrence when recorded early', async () => {
+  setItems(undefined)
+  const regimens = await db.listRegimens('user')
+  regimens[0].reminder = {
+    enabled: true,
+    minutes_before: [10],
+    scheduled_local_time: '00:05',
+    timezone: 'America/Denver',
+  }
+  vi.mocked(db.listRegimens).mockResolvedValue(regimens)
+  vi.mocked(db.listAdministrations).mockResolvedValue([
+    {
+      regimen_item_id: 'item-0',
+      administered_at: '2026-11-13T06:55:00Z',
+      scheduled_at: '2026-11-13T07:05:00Z',
+      created_at: '2026-11-13T06:55:00Z',
+      status: 'taken',
+    } as AdministrationEvent,
+  ])
+  expect((await getToday('user', 'America/Denver', '2026-11-13')).due_regimens[0].confirmed_item_ids).toEqual(
+    ['item-0'],
+  )
+  expect((await getToday('user', 'America/Denver', '2026-11-12')).due_regimens[0].confirmed_item_ids).toEqual(
+    [],
+  )
+})
+test('configured timezone produces the same occurrence instant for clients in another timezone', async () => {
+  setItems(undefined)
+  const regimens = await db.listRegimens('user')
+  regimens[0].reminder = {
+    enabled: true,
+    minutes_before: [10],
+    scheduled_local_time: '08:00',
+    timezone: 'America/Denver',
+  }
+  vi.mocked(db.listRegimens).mockResolvedValue(regimens)
+  const result = await getToday('user', 'UTC', '2026-11-12')
+  expect(result.due_regimens[0].regimen.items[0].scheduled_at).toBe('2026-11-12T15:00:00.000Z')
+})
+
+describe('weekday regimen plans', () => {
+  test.each([
+    ['2026-12-04', ['item-0', 'item-1']],
+    ['2026-12-05', ['item-1', 'item-2']],
+    ['2026-12-06', ['item-1', 'item-2']],
+    ['2026-12-07', ['item-0', 'item-1']],
+  ])('returns only matching items on %s', async (date, expected) => {
+    vi.setSystemTime(new Date('2026-12-08T17:00:00Z'))
+    vi.mocked(db.listRegimens).mockResolvedValue([
+      {
+        id: 'mixed',
+        schedule: { type: 'weekdays', weekdays: [1, 2, 3, 4, 5] },
+        items: [
+          { id: 'item-0', paused: false, scheduled_local_time: '08:00' },
+          {
+            id: 'item-1',
+            paused: false,
+            scheduled_local_time: '08:00',
+            schedule_override: { type: 'daily' },
+          },
+          {
+            id: 'item-2',
+            paused: false,
+            scheduled_local_time: '08:00',
+            schedule_override: { type: 'weekdays', weekdays: [6, 7] },
+          },
+        ],
+      } as Regimen,
+    ])
+    const today = await getToday('user', 'America/Denver', date)
+    expect(today.due_regimens[0].regimen.items.map((item) => item.id)).toEqual(expected)
+    expect(today.incomplete_items.map((item) => item.item_id)).toEqual(expected)
+    expect(today.recent_administrations).toEqual([])
+  })
+
+  test.each(['2026-12-05', '2026-12-06'])('does not mark an off-day regimen missing on %s', async (date) => {
+    vi.setSystemTime(new Date('2026-12-08T17:00:00Z'))
+    vi.mocked(db.listRegimens).mockResolvedValue([
+      {
+        id: 'weekdays',
+        schedule: { type: 'weekdays', weekdays: [1, 2, 3, 4, 5] },
+        items: [{ id: 'item', paused: false, scheduled_local_time: '08:00' }],
+      } as Regimen,
+    ])
+    const today = await getToday('user', 'America/Denver', date)
+    expect(today.due_regimens).toEqual([])
+    expect(today.incomplete_items).toEqual([])
+  })
+})

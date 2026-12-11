@@ -1,6 +1,6 @@
 import type { OnboardingStepId, OnboardingProgress, OnboardingStepStatus } from '@aurboda/api-spec'
 
-export const FOGHOUSE_URL = 'https://stats.foghouse.org'
+export const FOGHOUSE_URL = typeof window === 'undefined' ? 'http://localhost' : window.location.origin
 export const chapters = ['Start here', 'Connect your data', 'Explore your workspace']
 export type StepStatus = OnboardingStepStatus
 export interface OnboardingStep {
@@ -19,7 +19,7 @@ const definitions: Omit<OnboardingStep, 'status'>[] = [
     chapter: 0,
     title: 'What would you like to track?',
     description:
-      'Choose what belongs in your menus. These choices can be changed anytime in Settings → Feature Control.',
+      'Choose what belongs in your menus. These choices can be changed anytime with Reorganize in the menu.',
     manualLabel: 'Continue with these pages',
   },
   {
@@ -35,8 +35,7 @@ const definitions: Omit<OnboardingStep, 'status'>[] = [
     id: 'android_app',
     chapter: 0,
     title: 'Bring your Android along',
-    description:
-      'Download Aurboda Android. Set Server URL to https://stats.foghouse.org and sign in with your existing account. In Sync, grant Health Connect read permissions, allow background access and battery exemption, then tap Sync Now. The public APK may still default to the upstream server: enter this address yourself. Optional: use Live for Bluetooth heart rate or enable ActivityWatch mobile syncing.',
+    description: `Download Aurboda Android. Set Server URL to ${FOGHOUSE_URL} and sign in with your existing account. In Sync, grant Health Connect read permissions, allow background access and battery exemption, then tap Sync Now. Enter this installation's address in the app. Optional: use Live for Bluetooth heart rate or enable ActivityWatch mobile syncing.`,
     action: { href: '/data-sources/android-app', label: 'Download & setup' },
   },
   {

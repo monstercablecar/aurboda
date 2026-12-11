@@ -104,6 +104,7 @@ export interface WebAuthnConfig {
  * the central database.
  */
 export interface UserHandleStore {
+  getAuthGeneration?: (username: string) => Promise<number>
   getOrCreateWebAuthnUserHandle: (username: string) => Promise<string>
   getUsernameByWebAuthnUserHandle: (userHandle: string) => Promise<string | null>
 }
@@ -137,7 +138,7 @@ export interface WebAuthnService {
   getAuthenticationOptions: () => Promise<PublicKeyCredentialRequestOptionsJSON>
   verifyAuthentication: (
     response: AuthenticationResponseJSON,
-  ) => Promise<{ verified: boolean; user?: string }>
+  ) => Promise<{ verified: boolean; user?: string; generation?: number }>
   listCredentials: (user: string) => Promise<ReturnType<typeof credentialToWire>[]>
   renameCredential: (user: string, credentialId: string, nickname: string) => Promise<boolean>
   deleteCredential: (user: string, credentialId: string) => Promise<boolean>
@@ -349,6 +350,9 @@ export const createWebAuthnService = (
       const username = await userHandleStore.getUsernameByWebAuthnUserHandle(userHandleUuid)
       if (!username) return { verified: false }
 
+      const generation = userHandleStore.getAuthGeneration
+        ? await userHandleStore.getAuthGeneration(username)
+        : 0
       let credRow: WebAuthnCredentialRow | null
       try {
         credRow = await getWebAuthnCredentialById(username, response.id)
@@ -379,7 +383,7 @@ export const createWebAuthnService = (
         verification.authenticationInfo.newCounter,
       )
 
-      return { verified: true, user: username }
+      return { verified: true, user: username, generation }
     },
 
     listCredentials: async (user) => {

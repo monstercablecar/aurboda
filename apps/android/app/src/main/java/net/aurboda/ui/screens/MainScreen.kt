@@ -35,6 +35,7 @@ fun MainScreen(
     feedContent: @Composable (Modifier) -> Unit,
     syncContent: @Composable (Modifier) -> Unit,
     moreContent: @Composable (Modifier) -> Unit,
+    usageContent: @Composable (Modifier) -> Unit = {},
     unreadNotifications: Int = 0
 ) {
     val navItems = listOf(
@@ -42,6 +43,7 @@ fun MainScreen(
         BottomNavItem(MainTab.Add, "Add", Icons.Default.Add),
         BottomNavItem(MainTab.Feed, "Feed", Icons.AutoMirrored.Filled.List),
         BottomNavItem(MainTab.Sync, "Sync", Icons.Default.Refresh),
+        BottomNavItem(MainTab.Usage, "Usage", Icons.AutoMirrored.Filled.List),
         BottomNavItem(MainTab.More, "More", Icons.Default.Menu)
     )
 
@@ -72,6 +74,7 @@ fun MainScreen(
             MainTab.Add -> addContent(Modifier.padding(innerPadding))
             MainTab.Feed -> feedContent(Modifier.padding(innerPadding))
             MainTab.Sync -> syncContent(Modifier.padding(innerPadding))
+            MainTab.Usage -> usageContent(Modifier.padding(innerPadding))
             MainTab.More -> moreContent(Modifier.padding(innerPadding))
         }
     }

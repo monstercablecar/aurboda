@@ -152,7 +152,9 @@ export const displayCategorySchema = z.enum(displayCategories).meta({
 
 export const dataSourceSchema = z
   .enum([
+    'check_in',
     'activitywatch',
+    'android_usage',
     'aurboda',
     'aurboda_gap_fill',
     'deduction-rule',

@@ -551,14 +551,25 @@ export function LibraryView({ notify }: { notify: (message: string, tone?: 'succ
             {action === 'substance' && (
               <SubstanceForm substance={selectedSubstance} onCancel={close} onSaved={saved} />
             )}
-            {action === 'regimen' && (
-              <RegimenForm
-                regimen={selectedRegimen}
-                substances={substancesQuery.data ?? []}
-                onCancel={close}
-                onSaved={saved}
-              />
-            )}
+            {action === 'regimen' &&
+              (regimensQuery.isPending || substancesQuery.isPending ? (
+                <p role="status">Loading regimen…</p>
+              ) : query.regimen && !selectedRegimen ? (
+                <div class="empty-state error-state">
+                  <p role="alert">This regimen could not be found.</p>
+                  <button class="btn-secondary" type="button" onClick={close}>
+                    Close
+                  </button>
+                </div>
+              ) : (
+                <RegimenForm
+                  key={selectedRegimen?.id ?? 'new'}
+                  regimen={selectedRegimen}
+                  substances={substancesQuery.data ?? []}
+                  onCancel={close}
+                  onSaved={saved}
+                />
+              ))}
             {action === 'treatment-type' && (
               <TreatmentTypeForm
                 questionnaires={questionnairesQuery.data ?? []}

@@ -1,8 +1,11 @@
 import type { TopApps } from '@aurboda/api-spec'
 
 import { getProductivity, getScreentimeCategories, type ProductivityRecord } from '../../db/index.ts'
+import { getAndroidUsageAppLabels } from '../android-usage.ts'
+import { allocateProductivity } from '../productivity-union.ts'
 
 export interface TopAppsDeps {
+  getAndroidUsageAppLabels: typeof getAndroidUsageAppLabels
   getProductivity: typeof getProductivity
   getScreentimeCategories: typeof getScreentimeCategories
 }
@@ -19,7 +22,7 @@ export const getTopApps = async (
   user: string,
   window: { start: Date; end: Date },
   limit: number,
-  deps: TopAppsDeps = { getProductivity, getScreentimeCategories },
+  deps: TopAppsDeps = { getAndroidUsageAppLabels, getProductivity, getScreentimeCategories },
 ): Promise<TopApps> => {
   const [records, categories] = await Promise.all([
     deps.getProductivity(user, window.start, window.end),
@@ -29,14 +32,29 @@ export const getTopApps = async (
     categories.filter((c) => c.exclude_from_screentime).map((c) => c.name.join(' > ')),
   )
   const seconds = new Map<string, number>()
-  for (const record of records) {
+  for (const record of allocateProductivity(
+    records.filter((r) => !isExcluded(r, excludedPaths)),
+    window.start,
+    window.end,
+  )) {
     if (!record.activity || isExcluded(record, excludedPaths)) continue
     seconds.set(record.activity, (seconds.get(record.activity) ?? 0) + record.duration_sec)
   }
   const ranked = [...seconds].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+  const top = ranked.slice(0, limit)
+  const nativePackages = new Set(
+    records.filter((record) => record.source === 'android_usage').map((record) => record.activity),
+  )
+  const packages = top.map(([name]) => name).filter((name) => nativePackages.has(name))
+  const labels =
+    packages.length > 0 ? await deps.getAndroidUsageAppLabels(user, packages) : new Map<string, string>()
   return {
     distinct_apps: seconds.size,
-    items: ranked.slice(0, limit).map(([name, sec]) => ({ hours: hours(sec), name })),
+    items: top.map(([name, sec]) => ({
+      hours: hours(sec),
+      name,
+      ...(labels.has(name) ? { display_name: labels.get(name) } : {}),
+    })),
     total_hours: hours(ranked.reduce((total, [, sec]) => total + sec, 0)),
   }
 }

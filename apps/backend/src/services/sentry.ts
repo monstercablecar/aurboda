@@ -32,6 +32,12 @@ export const initSentry = async (centralDb: CentralDb): Promise<boolean> => {
     integrations: (defaults) =>
       defaults.filter((integration) => !OWN_PROCESS_HANDLER_INTEGRATIONS.includes(integration.name)),
     sendDefaultPii: true,
+    beforeSend: (event) =>
+      /^\/(?:api\/)?(?:account\/password-reset\/request|admin\/password-reset-requests|account\/password|admin\/users\/[^/]+\/password)(?:\/|$|[?#])/i.test(
+        (event.request?.url ?? '').replace(/^https?:\/\/[^/]+/i, ''),
+      )
+        ? null
+        : event,
   })
   console.info('🛡️ Sentry error reporting enabled')
   return true

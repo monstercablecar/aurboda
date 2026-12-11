@@ -68,6 +68,18 @@ class MoreScreenTest {
     }
 
     @Test
+    fun `ADHD opens the embedded web route`() {
+        assertEquals(MoreDestination.Web("/adhd"), allItems.single { it.label == "ADHD" }.destination)
+        assertEquals("https://example.com/adhd?embed=1", embeddedPageUrl("https://example.com", "/adhd"))
+    }
+
+    @Test
+    fun `Check-ins opens the embedded web route`() {
+        val checkIns = moreGroups.flatMap { it.items }.single { it.label == "Check-ins" }
+        assertEquals(MoreDestination.Web("/check-ins"), checkIns.destination)
+    }
+
+    @Test
     fun `Treatments is in Log and opens the embedded web route`() {
         val log = moreGroups.single { it.header == "Log" }
         val treatments = log.items.single { it.label == "Treatments" }

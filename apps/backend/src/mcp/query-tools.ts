@@ -16,6 +16,7 @@ import {
   type MetricType,
   overnightStaysQuerySchema,
   placesSummaryQuerySchema,
+  recentActivitiesFilterShape,
   sleepDebtQuerySchema,
   timeRangeQuerySchema,
   timeWeightedAveragesNote,
@@ -46,7 +47,9 @@ import {
   getLocationSummary,
   getPeriodSummary,
   getPlacesSummary,
+  getRecentActivities,
   getTopApps,
+  getProductivityCoverage,
   getTopMedia,
   parseActivityId,
   parseDataFilter,
@@ -245,6 +248,16 @@ Use cases:
   )
 
   server.tool(
+    'get_recent_activities',
+    "The latest activities, newest first, as short rows: type and display name, title, start and end, duration, and distance, set count, average heart rate and calories where recorded; id is the one get_activity_detail takes. Without types it lists the types a day overview draws as icons (shown on the timeline, in an activity category, not sleep), so sleep, screen time, music, calendar events and other tags are left out; types lists exactly those types and their subtypes, whatever their category. window today lists today's so far in tz, latest the most recent ones over lookback_days (default 30). manual_only keeps only activities logged by hand in Aurboda. The read behind the dashboard's latest activities card.",
+    { ...recentActivitiesFilterShape, tz: tzSchema },
+    async ({ tz, ...filter }) => {
+      const data = await getRecentActivities(user, filter, { tz })
+      return tzJsonResponse({ data, success: true }, tz)
+    },
+  )
+
+  server.tool(
     'query_activity_sessions',
     `Sessions of one activity type (descendant types included), newest first, each with duration, avg/max HR, HR-zone seconds and the five-number summary of its HR samples, plus the values of the type's data_schema fields.
 
@@ -434,6 +447,13 @@ Each play has url, title, artist, album, player, device, started_at/ended_at, pl
       const top = await getTopMedia(user, { end: new Date(end), start: new Date(start) }, by, limit, source)
       return tzJsonResponse({ data: top, success: true }, tz)
     },
+  )
+
+  server.tool(
+    'get_productivity_coverage',
+    'Get the earliest and latest stored active app-usage timestamps for this account across all sources. Empty history returns null bounds.',
+    { tz: tzSchema },
+    async ({ tz }) => tzJsonResponse({ success: true, data: await getProductivityCoverage(user) }, tz),
   )
 
   server.tool(

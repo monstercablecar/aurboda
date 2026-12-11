@@ -26,7 +26,7 @@ it('checks Health Connect provenance and explains the private server setup', asy
     })
     expect(count).toHaveBeenCalledWith({ source: 'health_connect' })
     expect(root.textContent).toContain('Waiting for first Health Connect data')
-    expect(root.textContent).toContain('https://stats.foghouse.org')
+    expect(root.textContent).toContain(window.location.origin)
     expect(root.textContent).toContain('Sync Now')
     expect(root.textContent).toContain('battery exemption')
     expect(root.textContent).not.toContain('Data detected in the last 7 days')

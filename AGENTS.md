@@ -1,15 +1,23 @@
 ## Fork context
 
-This is Brighton Marcroft's customized Aurboda fork. Read [fork scope and changes](docs/foghouse-fork.md) and [publication validation](docs/fork-validation.md) before making changes. The upstream instructions below remain the engineering baseline.
+This is a customized Aurboda fork. Read [fork scope and changes](docs/foghouse-fork.md) and [publication validation](docs/fork-validation.md) before making changes. The upstream instructions below remain the engineering baseline, subject to the personal-fork overrides in this file.
 
 - Preserve Fredrik Liljegren's existing authorship and license. New fork commits use the actual contributor's identity, never Fredrik's identity from the upstream cloud-session example.
 - Keep the Aurboda product name and original icons on public and signed-in pages. Do not reintroduce host-specific product branding. Existing hosting identifiers, data keys and contributor provenance remain distinct from the application presentation; see [branding](docs/branding.md).
 - `upstream` is `fiddur/aurboda`; `origin` is this user's fork. Confirm the remote before any write. No upstream PR, message, release or deployment is implied by a fork commit.
 - The customization branch is `feat/foghouse-customizations`. The original publication used the November 9 release; the released-main integration and validation are recorded in `docs/upstream-main-sync.md`. Keep updates isolated until reviewed and tested. This does not imply current upstream `develop` is included.
-- Future contributions use focused branches and draft PRs into `develop`, merge upstream updates without rebasing, and retain the original review/test gates. Do not claim the upstream review automation is installed on this fork.
-- This fork does not distribute an Android APK. Preserve the upstream-only guards on Android and Docker publication workflows until a separate release setup is explicitly requested.
+- Personal-fork changes use focused branches and PRs into `feat/foghouse-customizations`, with the fork review policy below. Contributions to upstream `fiddur/aurboda` target `develop` and retain its original review/test gates. Merge upstream updates without rebasing.
+- This fork distributes signed Android APKs through the separately authorized `fork-android.yml` workflow. Follow [fork APK releases](docs/fork-android-releases.md). Keep the original upstream Android and Docker publication guards unchanged; fork APK authorization does not authorize container publication.
 - Never publish runtime configuration, account data, private dashboard links, database backups, agent state or raw verification logs. Existing local deployment guides contain historical paths and labels; adapt them rather than running them blindly.
 - Use GitHub PRs and passing CI for ongoing Foghouse work, and record the exact deployed commit. Run the secret scan and review personal-data exposure before publishing. Follow [GitHub privacy and release boundaries](docs/github-privacy-and-releases.md); a merged PR is not a deployment.
+
+## Personal-fork review and merge policy
+
+On December 10, 2026, the fork owner confirmed that completed Astra review is sufficient for `monstercablecar/aurboda`. For substantive changes, a completed bounded Astra review of the final changes satisfies the fork review gate once its findings are resolved. A review of a private composite may cover the public feature delta only when the exact changed bytes are verified equivalent; record the public head and reviewed source identity separately. Do not fabricate a submitted GitHub review. Straightforward documentation and cosmetic edits retain the existing exemption from automatic specialist review.
+
+Do not add `needs-review`, request a second GitHub-posted approval, or wait for the upstream automated reviewer on this fork. Use that service only when the owner explicitly requests it and its configuration is verified. The inherited review-label protocol later in this file applies to upstream `fiddur/aurboda`, not this personal fork.
+
+Before merging, require applicable checks and secret scans to pass on the current head, resolve actual review findings and inline threads, confirm a clean merge state and explicit or standing merge authorization, and merge with a merge commit and expected head SHA. Intentional path-filter skips are allowed. Preserve all existing consultation/concurrency limits, GitHub-enforced protections, authentication, privacy, publication and deployment controls. Never bypass branch protections. A merge does not deploy the application; keep exact deployed identity separate.
 
 ## Local checkout: start here
 
@@ -25,7 +33,7 @@ Check `git status` and identify the checkout/deployment target before changing a
 
 ## Page visibility
 
-When adding a menu page, add its entry to the shared navigation lists in `apps/web/src/components/nav-links.ts`. Feature Control discovers these entries automatically. A concise `description` is encouraged for hover/focus help, but is optional: an undescribed page must still be hideable. Preserve Settings recovery and do not use visibility preferences as authorization or to stop tracking. See [Feature Control](docs/feature-control.md).
+When adding a menu page, add its entry to the shared navigation lists in `apps/web/src/components/nav-links.ts`. The sidebar Reorganize editor and onboarding Feature Control discover these entries automatically. A concise `description` is encouraged for hover/focus help, but is optional: an undescribed page must still be hideable. Preserve Settings recovery and do not use visibility preferences as authorization or to stop tracking. See [Feature Control](docs/feature-control.md).
 
 ## Repository structure
 
@@ -51,6 +59,8 @@ The REST API and MCP tools should have the same capabilities:
   twin; REST's equivalent is the OpenAPI document
 
 When adding new features, implement both the MCP tool and REST API endpoint.
+
+Credential-management exception: password login, recovery, administrator reset and current-password changes are REST-only. Do not add MCP tools that collect account passwords. These flows use the same authoritative password service and shared API schemas.
 
 ## Native (Android) and Web Parity
 
@@ -205,7 +215,9 @@ Row mappers in `db/row-mappers.ts` use type guards with api-spec constants (e.g.
 - Branch naming: `feat/<issue>-<slug>`, `fix/<issue>-<slug>`, `docs/<slug>`.
 - Commit and PR titles use conventional-commit style: `feat(feed): ...`.
 
-## Working an issue: merge on approval
+## Working an issue: merge on approval (upstream only)
+
+This inherited workflow applies to `fiddur/aurboda`. For `monstercablecar/aurboda`, use the personal-fork review and merge policy above, including its Astra review gate and fork target branch.
 
 This project works **merge on approval**: once an issue is ironed out and assigned,
 take it end to end, up to the merge. A claude.ai routine reviews every PR that carries

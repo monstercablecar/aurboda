@@ -8,6 +8,7 @@ WORKDIR /app
 
 # Copy workspace files
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
+COPY patches/ patches/
 COPY apps/web/package.json apps/web/
 COPY apps/backend/package.json apps/backend/
 COPY packages/api-spec/package.json packages/api-spec/
@@ -18,7 +19,8 @@ RUN pnpm install --frozen-lockfile
 # Copy source and build
 COPY packages/api-spec/ packages/api-spec/
 COPY apps/web/ apps/web/
-RUN pnpm --filter @aurboda/api-spec build && pnpm --filter aurboda-web build
+ARG VITE_FOGHOUSE_PRIVACY_ENABLED=false
+RUN pnpm --filter @aurboda/api-spec build && VITE_FOGHOUSE_PRIVACY_ENABLED=${VITE_FOGHOUSE_PRIVACY_ENABLED} pnpm --filter aurboda-web build
 
 # Generate OpenAPI spec and HTML documentation
 RUN pnpm --filter @aurboda/api-spec generate:openapi && pnpm --filter @aurboda/api-spec generate:html
@@ -30,7 +32,7 @@ FROM node:26-alpine
 # rasterize SVG <text> in server-rendered images — the base image ships none).
 # postgresql16-client provides pg_dump for the per-user data export; its major
 # must be at least the database server's (postgis/postgis:16 in docker-compose.yml).
-RUN apk add --no-cache nginx fontconfig postgresql16-client
+RUN apk add --no-cache nginx fontconfig postgresql16-client ffmpeg libheif-tools util-linux
 
 # Install pnpm
 RUN npm install -g pnpm@10
@@ -39,6 +41,7 @@ WORKDIR /app
 
 # Copy workspace files and install production dependencies
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/ patches/
 COPY apps/backend/package.json ./apps/backend/
 COPY packages/api-spec/package.json ./packages/api-spec/
 RUN pnpm install --frozen-lockfile

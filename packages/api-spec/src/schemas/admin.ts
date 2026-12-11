@@ -4,7 +4,7 @@ import { normalizeFediverseHandle, normalizeRedditUsername } from '../support-co
 import { baseResponseSchema, dateOnlySchema, iso8601DateTimeSchema } from './common.ts'
 import { hashtagInputSchema, officialFeedSettingSchema } from './feed.ts'
 import { adminUserPlanShape } from './plans.ts'
-import { emailInputSchema, signupProfileShape } from './profile.ts'
+import { emailInputSchema, signupProfileShape, requiredSignupEmailSchema } from './profile.ts'
 
 export const signupModeSchema = z.enum(['open', 'invite_only', 'closed']).meta({
   description: 'Server signup mode',
@@ -75,6 +75,7 @@ export const accountPasswordSchema = z.string().min(1)
 export const signupBodySchema = z
   .object({
     ...signupProfileShape,
+    email: requiredSignupEmailSchema,
     invitation: z
       .string()
       .optional()
@@ -412,9 +413,12 @@ export const updateAdminSettingsBodySchema = z
       .string()
       .trim()
       .max(320)
-      .refine((value) => value === '' || /^[^@\s<>]+@[^@\s<>]+$|<[^@\s<>]+@[^@\s<>]+>$/.test(value), {
-        message: 'A sender address, e.g. no-reply@example.org or Aurboda <no-reply@example.org>',
-      })
+      .refine(
+        (value) => value === '' || /^(?:[^@\s<>]+@[^@\s<>]+|[^<>]*<[^@\s<>]+@[^@\s<>]+>)$/.test(value),
+        {
+          message: 'A sender address, e.g. no-reply@example.org or Aurboda <no-reply@example.org>',
+        },
+      )
       .nullable()
       .optional()
       .meta({
@@ -791,3 +795,18 @@ export const federationDeliveryFailuresResponseSchema = baseResponseSchema
   .meta({ id: 'FederationDeliveryFailuresResponse' })
 
 export type FederationDeliveryFailuresResponse = z.infer<typeof federationDeliveryFailuresResponseSchema>
+
+export const connectedGrantSchema = z
+  .object({
+    id: z.string().uuid(),
+    client_id: z.string(),
+    client_name: z.string(),
+    created_at: z.string().datetime(),
+    revoked_at: z.string().datetime().nullable(),
+  })
+  .meta({ id: 'ConnectedGrant', description: 'An account-owned MCP OAuth authorization.' })
+export const connectedGrantsResponseSchema = baseResponseSchema
+  .extend({ data: z.array(connectedGrantSchema) })
+  .meta({ id: 'ConnectedGrantsResponse', description: 'Connected MCP clients, without credentials.' })
+export type ConnectedGrant = z.infer<typeof connectedGrantSchema>
+export type ConnectedGrantsResponse = z.infer<typeof connectedGrantsResponseSchema>
