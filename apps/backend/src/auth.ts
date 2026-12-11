@@ -1,5 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 
+import type { Queryable } from './db/pool.ts'
+import type { AuthSessionsApi } from './services/central-auth-sessions.ts'
+
 import { isValidUsername } from './services/account-signup.ts'
 
 export type SessionIdentity =
@@ -7,6 +10,11 @@ export type SessionIdentity =
   | { purpose: 'password_change'; username: string; reset_id: string }
 
 export interface Auth {
+  generation?: (username: string) => Promise<number>
+  issue?: (username: string, generation: number, parent?: string, tx?: Queryable) => Promise<string>
+  identity?: (token: string) => Promise<SessionIdentity | null>
+  authenticate?: (token: string) => Promise<string | null>
+  revoke?: (token: string) => Promise<void>
   createToken: (username: string) => string
   getUsernameFromToken: (token: string) => string
   createPasswordResetToken: (username: string, resetId: string) => string
@@ -82,3 +90,63 @@ export function createAuth(sessionSalt: string): Auth {
     },
   }
 }
+
+export const createPersistentAuth = (
+  sessions: AuthSessionsApi,
+  resetCodec?: Pick<Auth, 'createPasswordResetToken' | 'getSessionFromToken'>,
+): Auth => {
+  const resetIdentity = (token: string): SessionIdentity => {
+    const identity = resetCodec?.getSessionFromToken(token)
+    if (identity?.purpose !== 'password_change') throw new Error('unauthenticated')
+    return identity
+  }
+  return {
+    createToken: () => {
+      throw new Error('Persistent sessions require asynchronous issuance')
+    },
+    getUsernameFromToken: () => {
+      throw new Error('Persistent sessions require database validation')
+    },
+    createPasswordResetToken: (username, resetId) => {
+      if (!resetCodec) throw new Error('Password reset codec unavailable')
+      return resetCodec.createPasswordResetToken(username, resetId)
+    },
+    getSessionFromToken: resetIdentity,
+    identity: async (token) => {
+      const username = await sessions.resolveSession(token)
+      if (username) return { purpose: 'session', username }
+      try {
+        return resetIdentity(token)
+      } catch {
+        return null
+      }
+    },
+    generation: sessions.getAuthGeneration,
+    issue: sessions.issueSession,
+    authenticate: sessions.resolveSession,
+    revoke: sessions.revokeSession,
+  }
+}
+
+export const authenticateSession = async (auth: Auth, token: string): Promise<SessionIdentity | null> => {
+  if (auth.identity) return auth.identity(token)
+  if (auth.authenticate) {
+    const username = await auth.authenticate(token)
+    return username ? { purpose: 'session', username } : null
+  }
+  return auth.getSessionFromToken(token)
+}
+
+export const authenticate = async (auth: Auth, token: string): Promise<string | null> =>
+  auth.authenticate ? auth.authenticate(token) : auth.getUsernameFromToken(token)
+
+export const issueSession = async (
+  auth: Auth,
+  user: string,
+  generation: number,
+  parent?: string,
+  tx?: Queryable,
+): Promise<string> => (auth.issue ? auth.issue(user, generation, parent, tx) : auth.createToken(user))
+
+export const authGeneration = async (auth: Auth, user: string): Promise<number> =>
+  auth.generation ? auth.generation(user) : 0

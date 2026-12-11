@@ -6,6 +6,7 @@ import type { Queryable } from '../db/pool.ts'
 
 import { isInvalidPasswordError, loginToUserDb, setUserPassword, userDbName } from '../db/connection.ts'
 import { isValidUsername } from './account-signup.ts'
+import { lockAuthAccount } from './central-auth-sessions.ts'
 
 export type PasswordChangeResult =
   | { ok: true; sign_in_required?: boolean }
@@ -27,6 +28,16 @@ export interface AccountPasswords {
 }
 
 type Transaction = <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>
+
+const lockExistingAuthAccount = async (tx: Queryable, username: string): Promise<boolean> => {
+  try {
+    await lockAuthAccount(tx, username)
+    return true
+  } catch (error) {
+    if (error instanceof Error && error.message === 'unauthenticated') return false
+    throw error
+  }
+}
 
 export const createAccountPasswords = (
   transaction: Transaction,
@@ -57,11 +68,6 @@ export const createAccountPasswords = (
           return { error: 'Forbidden', ok: false, status: 403 }
         }
       }
-      // The row lock serializes current-password proof with admin and self-service changes.
-      const account = await tx.query<{ password_reset_id: string | null }>(
-        'SELECT password_reset_id FROM user_accounts WHERE username = $1 FOR UPDATE',
-        [username],
-      )
       const target = await tx.query(
         `SELECT 1 FROM pg_roles r JOIN pg_database d ON d.datdba = r.oid
          WHERE r.rolname = $1 AND d.datname = $2 AND r.rolcanlogin
@@ -70,6 +76,14 @@ export const createAccountPasswords = (
         [username, userDbName(username)],
       )
       if (target.rowCount !== 1) return { error: 'Account not found', ok: false, status: 404 }
+      if (!(await lockExistingAuthAccount(tx, username))) {
+        return { error: 'Account not found', ok: false, status: 404 }
+      }
+      // The row lock serializes current-password proof with admin and self-service changes.
+      const account = await tx.query<{ password_reset_id: string | null }>(
+        'SELECT password_reset_id FROM user_accounts WHERE username = $1 FOR UPDATE',
+        [username],
+      )
       if (account.rowCount !== 1) {
         return {
           error: 'Account setup is incomplete. Try again after server maintenance.',
@@ -108,6 +122,7 @@ export const createAccountPasswords = (
   return {
     withPasswordLogin: (username, run) =>
       transaction(async (tx) => {
+        await lockAuthAccount(tx, username)
         const result = await tx.query<{ password_reset_id: string | null }>(
           'SELECT password_reset_id FROM user_accounts WHERE username = $1 FOR UPDATE',
           [username],
@@ -117,6 +132,7 @@ export const createAccountPasswords = (
     setRecoveryPassword: (username, password, currentTx) => {
       const write = async (tx: Queryable) => {
         if (!isValidUsername(username) || !password) throw new Error('Invalid recovery password change')
+        await lockAuthAccount(tx, username)
         const account = await tx.query('SELECT username FROM user_accounts WHERE username = $1 FOR UPDATE', [
           username,
         ])

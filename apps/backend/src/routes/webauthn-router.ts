@@ -38,6 +38,7 @@ import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware, TypedRouter } from '../typed-router.ts'
 
 import { RESERVED_USERNAMES } from '../api/auth-routes.ts'
+import { authGeneration, issueSession } from '../auth.ts'
 import { dropUserDb, makeNewUserDb, query } from '../db/index.ts'
 import { insertWebAuthnCredential } from '../db/webauthn.ts'
 import { recordNewAccount } from '../services/account-plan.ts'
@@ -265,7 +266,7 @@ export const createWebAuthnRouter = ({
         raiseBestEffort: notifier.raiseBestEffort,
       })(username)
 
-      const token = auth.createToken(username)
+      const token = await issueSession(auth, username, await authGeneration(auth, username))
       res.json({
         is_admin: isAdmin,
         success: true,
@@ -341,7 +342,7 @@ export const createWebAuthnRouter = ({
           res.status(401).json({ error: 'Verification failed', success: false, verified: false })
           return
         }
-        const token = auth.createToken(result.user)
+        const token = await issueSession(auth, result.user, result.generation ?? -1)
         const isAdmin = await centralDb.isAdmin(result.user)
         res.json({
           is_admin: isAdmin,

@@ -10,7 +10,7 @@ const ALLOWED_POSTS = new Set([
   '/feed/exercises/preview',
 ])
 const RESOURCE_SESSION_METHODS = new Set(['POST', 'DELETE'])
-const AUTH_MANAGEMENT_PREFIXES = ['/webauthn/', '/account/oidc/']
+const AUTH_MANAGEMENT_PREFIXES = ['/webauthn/', '/account/oidc/', '/auth/']
 const ACTIVITY_SHARE_PREVIEW = /^\/feed\/activities\/[^/]+\/preview$/
 const NOTIFICATION_READ = /^\/notifications\/(read-all|[^/]+\/read)$/
 

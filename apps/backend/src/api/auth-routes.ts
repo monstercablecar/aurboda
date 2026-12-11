@@ -4,6 +4,8 @@
  */
 import type {
   AuthTokenResponse,
+  ConnectedGrantsResponse,
+  BaseResponse,
   LoginResponse,
   ServerStatusResponse,
   SignupBody,
@@ -15,12 +17,12 @@ import type { Client } from 'pg'
 
 import { signupBodySchema, passwordResetRequestBodySchema } from '@aurboda/api-spec'
 
-import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
 
+import { authGeneration, issueSession, type Auth } from '../auth.ts'
 import { dropUserDb, isInvalidPasswordError, loginToUserDb, makeNewUserDb, query } from '../db/index.ts'
 import { httpError } from '../http-error.ts'
 import { readBillingSettings } from '../services/account-plan.ts'
@@ -66,7 +68,7 @@ export const accountSignupDeps = ({
 >): AccountSignupDeps => ({
   centralDb,
   discardUserDb: (username) => dropUserDb(userDb, username),
-  createToken: (username) => auth.createToken(username),
+  createToken: async (username) => issueSession(auth, username, await authGeneration(auth, username)),
   invitationAuth,
   makeNewUserDb: (username, password) => makeNewUserDb(userDb, username, password),
   notifyAdmins: (username) =>
@@ -215,11 +217,14 @@ export const registerAuthRoutes = ({
     // is a server fault. Those are logged here and answered 503, because the
     // central handler replies with `err.message` and a pg failure's message
     // names internal hosts, database names and connection limits.
+    const generation = await authGeneration(auth, user)
     let token: string
     try {
-      token = await centralDb.withPasswordLogin(user, async (resetId) => {
+      token = await centralDb.withPasswordLogin(user, async (resetId, tx) => {
         await loginToUserDb(user, password)
-        return resetId ? auth.createPasswordResetToken(user, resetId) : auth.createToken(user)
+        return resetId
+          ? auth.createPasswordResetToken(user, resetId)
+          : issueSession(auth, user, generation, undefined, tx)
       })
     } catch (err) {
       if (isInvalidPasswordError(err)) return next(unauthorized)
@@ -243,10 +248,44 @@ export const registerAuthRoutes = ({
     res.end(JSON.stringify({ is_admin: isAdmin, token }))
   })
 
+  httpd.post<Record<string, never>, BaseResponse>('/auth/logout', async (req, res) => {
+    const header = req.headers.authorization
+    if (!header?.startsWith('Bearer ') || !auth.revoke) throw unauthorized
+    await auth.revoke(header.slice(7))
+    res.set('Cache-Control', 'no-store').json({ success: true })
+  })
+  httpd.get<Record<string, never>, ConnectedGrantsResponse>(
+    '/auth/connections',
+    authMiddleware,
+    async (req, res) => {
+      const grants = await centralDb.listConnectedGrants(req.user!)
+      res.set('Cache-Control', 'no-store').json({
+        success: true,
+        data: grants.map((grant) => ({
+          ...grant,
+          created_at: grant.created_at.toISOString(),
+          revoked_at: grant.revoked_at?.toISOString() ?? null,
+        })),
+      })
+    },
+  )
+  httpd.delete<{ id: string }, BaseResponse>('/auth/connections/:id', authMiddleware, async (req, res) => {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) throw httpError(400, 'Invalid connection')
+    if (!(await centralDb.revokeConnectedGrant(req.user!, req.params.id))) {
+      throw httpError(404, 'Connection not found')
+    }
+    res.set('Cache-Control', 'no-store').json({ success: true })
+  })
+
   // Generate a fresh API token for the authenticated user (e.g. for push agents like ActivityWatch)
-  httpd.get<Record<string, never>, AuthTokenResponse>('/auth/token', authMiddleware, (req, res) => {
+  httpd.get<Record<string, never>, AuthTokenResponse>('/auth/token', authMiddleware, async (req, res) => {
     const user = req.user!
-    const token = auth.createToken(user)
+    const token = await issueSession(
+      auth,
+      user,
+      await authGeneration(auth, user),
+      req.headers.authorization?.slice(7),
+    )
     res.json({ success: true, token })
   })
 }

@@ -17,7 +17,7 @@ if [[ -n "${1:-}" && -n "${BUILD_SHA:-}" && "$1" != "$BUILD_SHA" ]]; then
   exit 2
 fi
 
-INSTALL_ROOT="${FOGHOUSE_INSTALL_ROOT:-/home/brighton/.local/share/foghouse-stats}"
+INSTALL_ROOT="${FOGHOUSE_INSTALL_ROOT:-$HOME/.local/share/foghouse-stats}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 RELEASE_DIR="$INSTALL_ROOT/releases"
 mkdir -p -- "$RELEASE_DIR"

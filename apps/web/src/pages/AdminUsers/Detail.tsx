@@ -3,7 +3,6 @@ import { useLocation, useRoute } from 'preact-iso'
 import { useMemo } from 'preact/hooks'
 
 import { DeleteAccountConfirm } from '../../components/DeleteAccountConfirm'
-import { FamilyMembership } from '../../components/FamilyMembership'
 import { PasswordForm } from '../../components/PasswordForm'
 import { deleteAdminUser, fetchAdminUserUsage } from '../../state/api'
 import { auth } from '../../state/auth'
@@ -75,9 +74,7 @@ export function AdminUserDetail() {
             </div>
           </dl>
 
-          <div>
-            <FamilyMembership username={username} />
-          </div>
+          <div></div>
           <PlanEditor key={username} username={username} plan={usage} />
           <section class="au-section">
             <h2>Reset password</h2>

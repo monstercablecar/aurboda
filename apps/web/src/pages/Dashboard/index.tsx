@@ -6,7 +6,6 @@ import { useState } from 'preact/hooks'
 
 import { DueTodayCard } from '../../components/DueTodayCard'
 import { EditableDashboard } from '../../components/EditableDashboard'
-import { FamilyPhotoQuickLink } from '../../components/FamilyPhotoQuickLink'
 import { FoghouseGames } from '../../components/FoghouseGames'
 import { GetStartedGuide } from '../../components/GetStartedGuide'
 import { HomeRegimens } from '../../components/HomeRegimens'
@@ -118,7 +117,6 @@ export function Dashboard() {
           <GetStartedGuide />
           <DueTodayCard />
           <HomeRegimens />
-          <FamilyPhotoQuickLink />
           <FoghouseGames />
         </>
       )}

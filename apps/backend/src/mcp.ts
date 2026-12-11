@@ -45,6 +45,7 @@ import type { HrSettingsChanged, ProfileChanged } from './services/settings.ts'
 import type { StravaQueue } from './services/strava-queue.ts'
 import type { RetroEnrichTrigger } from './services/timeline-retro-enrich.ts'
 
+import { authenticate } from './auth.ts'
 import { registerAccountDeletionTools } from './mcp/account-deletion-tools.ts'
 import { registerAccountEmailTools } from './mcp/account-email-tools.ts'
 import { registerAccountPlanTools } from './mcp/account-plan-tools.ts'
@@ -98,7 +99,7 @@ import { registerSettingsTools } from './mcp/settings-tools.ts'
 import { registerSharedDashboardTools } from './mcp/shared-dashboard-tools.ts'
 import { registerSharedExerciseTools } from './mcp/shared-exercise-tools.ts'
 import { registerSyncTools } from './mcp/sync-tools.ts'
-import { installToolCatalogue } from './mcp/tool-catalogue.ts'
+import { registeredTools, installToolCatalogue } from './mcp/tool-catalogue.ts'
 import { registerTrainingLoadTools } from './mcp/training-load-tools.ts'
 import { registerTreatmentCheckinTools } from './mcp/treatment-checkin-tools.ts'
 import { registerTrendTools } from './mcp/trend-tools.ts'
@@ -336,7 +337,7 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
 
       // Fall back to existing AES-256-GCM token
       try {
-        return auth.getUsernameFromToken(token)
+        return await authenticate(auth, token)
       } catch {
         return null
       }
@@ -344,11 +345,14 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     return user && deps.isDeletedUser?.(user) ? null : user
   }
 
+  const requiresPasswordChange = async (user: string | null) =>
+    Boolean(user && deps.centralDb && (await deps.centralDb.getPasswordResetId(user)))
+
   router.post('/', json({ limit: '4mb' }), async (req: Request, res: Response) => {
     let user: string | null
     try {
       user = await getAuthenticatedUser(req)
-      if (user && deps.centralDb && (await deps.centralDb.getPasswordResetId(user))) {
+      if (await requiresPasswordChange(user)) {
         res.status(403).set('Cache-Control', 'no-store').json(PASSWORD_CHANGE_REQUIRED)
         return
       }
@@ -381,6 +385,21 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
 
     const server = createMcpServer(user, deps)
     if (refusal) refuseMutatingTools(server, refusal)
+    for (const tool of Object.values(registeredTools(server))) {
+      const callback = tool.handler
+      if (typeof callback !== 'function') throw new Error('Unsupported MCP task handler')
+      tool.update({
+        callback: async (...args) => {
+          if ((await getAuthenticatedUser(req)) !== user) {
+            return {
+              content: [{ type: 'text', text: 'Authorization expired. Sign in again.' }],
+              isError: true,
+            }
+          }
+          return Reflect.apply(callback, undefined, args)
+        },
+      })
+    }
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     })

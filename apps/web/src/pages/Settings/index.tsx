@@ -5,6 +5,7 @@ import { useCallback, useState } from 'preact/hooks'
 import type { BiologicalSex, HrZoneThresholds, UpdateSettingsInput } from '../../state/api'
 
 import { AvatarSettings } from '../../components/AvatarSettings'
+import { ConnectedApps } from '../../components/ConnectedApps'
 import { CustomRemindersSettings } from '../../components/CustomRemindersSettings'
 import { DataExportSettings } from '../../components/DataExportSettings'
 import { DeleteAccountSettings } from '../../components/DeleteAccountSettings'
@@ -417,6 +418,7 @@ export function Settings() {
         </p>
       </section>
 
+      <ConnectedApps />
       <DeleteAccountSettings />
     </div>
   )

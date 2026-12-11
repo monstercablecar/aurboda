@@ -2,11 +2,11 @@ import type { RequestHandler } from 'express'
 
 import { type AccountReadOnlyResponse, isAllowedWhenReadOnly } from '@aurboda/api-spec'
 
-import type { Auth } from '../auth.ts'
 import type { AccountGate } from '../services/account-gate.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 
+import { authenticate, authenticateSession, type Auth } from '../auth.ts'
 import { migrateSchemaIfNeeded } from '../db/index.ts'
 import { httpError } from '../http-error.ts'
 import { safeRefusal } from '../services/account-gate.ts'
@@ -29,13 +29,13 @@ import { summarizeAuditBody, auditOperation } from './audit-body.ts'
  */
 export const createAuditLogMiddleware =
   (auth: Auth, isDeletedUser: (user: string) => boolean = () => false): RequestHandler =>
-  (req, res, next) => {
+  async (req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'OPTIONS' && req.method !== 'HEAD') {
-      const user = (() => {
+      const user = await (async () => {
         try {
           const authHeader = req.headers.authorization
           if (typeof authHeader === 'string') {
-            return auth.getUsernameFromToken(authHeader.slice('bearer '.length))
+            return await authenticate(auth, authHeader.slice('bearer '.length))
           }
         } catch {}
         return undefined
@@ -105,7 +105,8 @@ export const createAuthMiddleware = (
     try {
       if (typeof req.headers.authorization === 'string') {
         const token = req.headers.authorization.slice('bearer '.length)
-        const session = auth.getSessionFromToken(token)
+        const session = await authenticateSession(auth, token)
+        if (!session) return next(unauthorized)
         const user = session.username
         if (isDeletedUser(user)) return next(unauthorized)
         req.user = user

@@ -533,8 +533,4 @@ Admin Settings → **Tag page moderation** lists the blocks (kind, value, when a
 with a form to add one, and the hidden posts (link to the post, author, when hidden, **Unhide**).
 Every route and tool is admin-only.
 
-## Private Family Photos (local deployment)
-
-When enabled locally, Admin Users and each account details page include an independent **Family Member** checkbox. It defaults false and changes no administrative or billing privileges. Administrators have full access to the Marcroft Family channel; members browse and download optimized media. See [Family Photos](family-photos.md) for the privacy boundary, storage, limits and restoration procedure.
-
 Temporary-password sign-in in the Android app must be completed in the web app first. Open the same server in a browser, sign in with the temporary password, choose a personal password, then sign in to Android with that personal password. An app restart does not remove this server-enforced requirement. Password-management requests are excluded from external error reporting.

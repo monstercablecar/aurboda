@@ -48,7 +48,7 @@ Use synthetic data only for future verification. No live deployment or productio
 
 ## Browser compatibility investigation — November 14, 2026
 
-A report described inert prompted-reflection and arcade launch buttons in Safari and Chrome on a Mac, while other computers worked. Browser and OS versions are unknown. The site address was reported as `stats.foghouse.org`; the exact scheme and console error were not captured. No production account or private journal records were inspected.
+A report described inert prompted-reflection and arcade launch buttons in Safari and Chrome on a Mac, while other computers worked. Browser and OS versions are unknown. The site address was reported as `your-server.example`; the exact scheme and console error were not captured. No production account or private journal records were inspected.
 
 Both actions called `crypto.randomUUID()` directly. Disabling that method reproduced both failures in tests; the game tabs continued to work. Journal entry/copy IDs and arcade run tokens now use the existing `utils/uuid.ts` helper, which retains secure randomness through `crypto.getRandomValues()` when the convenience method is absent. New journal draft snapshots use JSON cloning, matching the request schema and preserving nested snapshots without requiring `structuredClone`. Session guards and retry IDs are unchanged.
 

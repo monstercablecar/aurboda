@@ -58,6 +58,7 @@ const createMemoryStore = (providers: OidcProviderRecord[]) => {
       links.splice(index, 1)
       return true
     }),
+    getAuthGenerationAt: async () => 0,
     getOidcLinkBySubject: vi.fn(
       async (issuer: string, subject: string) =>
         links.find((l) => l.issuer === issuer && l.subject === subject) ?? null,
@@ -101,7 +102,7 @@ const createMemoryStore = (providers: OidcProviderRecord[]) => {
       codes.set(code.code_hash, code)
     }),
     saveOidcFlow: vi.fn(async (flow: OidcFlowRecord) => {
-      flows.set(flow.state_hash, flow)
+      flows.set(flow.state_hash, { ...flow, auth_started_at: flow.created_at })
     }),
     setPasswordLogin: vi.fn(async (username: string, enabled: boolean) => {
       passwordLogin.set(username, enabled)
@@ -271,6 +272,7 @@ describe('OIDC flow service', () => {
     })
     expect([...memory.flows.values()]).toEqual([
       {
+        auth_started_at: T0,
         client: null,
         code_verifier: 'random-3',
         created_at: T0,

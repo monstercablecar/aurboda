@@ -27,28 +27,28 @@ describe('work metrics model', () => {
     values.bmi_declines.server = 3
     values.sent_for_approval.deckhand = 2
 
-    writeWorkDraft(storage, 'brighton', '2026-11-10', values, 'Entered during the day')
+    writeWorkDraft(storage, 'testuser', '2026-11-10', values, 'Entered during the day')
 
-    expect(readWorkDraft(storage, 'brighton', '2026-11-10')).toEqual({
+    expect(readWorkDraft(storage, 'testuser', '2026-11-10')).toEqual({
       note: 'Entered during the day',
       values,
     })
     expect(readWorkDraft(storage, 'someone-else', '2026-11-10')).toBeUndefined()
-    expect(readWorkDraft(storage, 'brighton', '2026-11-09')).toBeUndefined()
+    expect(readWorkDraft(storage, 'testuser', '2026-11-09')).toBeUndefined()
 
-    deleteWorkDraft(storage, 'brighton', '2026-11-10')
-    expect(readWorkDraft(storage, 'brighton', '2026-11-10')).toBeUndefined()
+    deleteWorkDraft(storage, 'testuser', '2026-11-10')
+    expect(readWorkDraft(storage, 'testuser', '2026-11-10')).toBeUndefined()
   })
 
   test('discards malformed drafts instead of breaking the tracker', () => {
-    const saved = new Map([['aurboda.work-metrics.draft.v1:brighton:2026-11-10', '{not-json']])
+    const saved = new Map([['aurboda.work-metrics.draft.v1:testuser:2026-11-10', '{not-json']])
     const storage = {
       getItem: (key: string) => saved.get(key) ?? null,
       removeItem: (key: string) => saved.delete(key),
       setItem: (key: string, value: string) => saved.set(key, value),
     }
 
-    expect(readWorkDraft(storage, 'brighton', '2026-11-10')).toBeUndefined()
+    expect(readWorkDraft(storage, 'testuser', '2026-11-10')).toBeUndefined()
     expect(saved.size).toBe(0)
   })
 

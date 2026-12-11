@@ -134,7 +134,7 @@ Resources is web-only for this deployment, as requested. No APK update is requir
 
 ## Foghouse deployment — November 12, 2026
 
-Released as `resources-4ef0930b949e` at `https://stats.foghouse.org/resources`. Reviewed feature changes were applied to the deployment `source/` checkout while preserving unrelated customizations. This is a web-only release; no Android APK was built or required.
+Released as `resources-4ef0930b949e` at `https://your-server.example/resources`. Reviewed feature changes were applied to the deployment `source/` checkout while preserving unrelated customizations. This is a web-only release; no Android APK was built or required.
 
 - Container has the persistent `foghouse-aurboda-resources` volume mounted at `/data/resources`, with the 256 MiB application upload limit.
 - Central initialization installed all four Resources tables. Local and public status returned the release label; `/resources` returned 200 and anonymous metadata, content and upload requests returned 401 without redirects.

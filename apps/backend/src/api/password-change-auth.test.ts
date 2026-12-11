@@ -48,7 +48,13 @@ const setup = () => {
     createMcpRouter(codec, {
       centralDb: {
         getPasswordResetId: state,
-        getOAuthToken: async () => ({ username: 'alice', token_type: 'access' }),
+        authTransaction: async (run: (tx: unknown) => Promise<unknown>) =>
+          run({
+            query: async () => {
+              if (unavailable) throw new Error('synthetic database outage')
+              return { rows: pending ? [] : [{ username: 'alice' }] }
+            },
+          }),
       } as unknown as CentralDb,
     }),
   )
@@ -116,10 +122,13 @@ test('status lookup is fresh for each request and fails closed without reflectin
 test('MCP refuses pending AES and OAuth sessions, reset-only tokens and store outages', async () => {
   const { app, setUnavailable } = setup()
   const message = { jsonrpc: '2.0', id: 1, method: 'tools/list' }
-  for (const token of [fullToken, 'aur_at_synthetic']) {
+  for (const [token, status] of [
+    [fullToken, 403],
+    ['aur_at_synthetic', 401],
+  ] as const) {
     expect(
       (await supertest(app).post('/mcp').set('Authorization', `Bearer ${token}`).send(message)).status,
-    ).toBe(403)
+    ).toBe(status)
   }
   expect(
     (await supertest(app).post('/mcp').set('Authorization', `Bearer ${resetToken}`).send(message)).status,

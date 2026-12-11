@@ -6,6 +6,8 @@ For this personal fork, completed bounded Astra review of the final substantive 
 
 Keep runtime environment files, database exports, uploaded Resources, account records, browser sessions and raw operational logs outside Git. Ignore rules prevent accidental adds; they do not remove files already committed. Never paste a suspected credential into an issue, PR, workflow log or screenshot.
 
+Use portable server examples in documentation and GitHub no-reply attribution for fork contributions. Browser setup derives this installation's address from its current origin; a new Android installation requires an explicit server address. Existing saved server choices remain intact. Removing deployment-specific source or identifiers from the current tree does not erase earlier commits, other refs, PR discussions or distributed release assets; historical cleanup requires a separately coordinated scope. Source changes do not update an existing deployment.
+
 ## Checks
 
 The Secret scan workflow uses a pinned, SHA-256-verified Gitleaks release. It scans all fetched Git history on pushes and PRs with a read-only token and does not persist checkout credentials. Findings fail the job. Public output contains only rule identifiers, file locations and commit fingerprints; secret values and raw reports are not uploaded. Do not make this pass by broadly excluding tests or accepting a whole baseline. Inspect each candidate and document any narrowly scoped false-positive exception.

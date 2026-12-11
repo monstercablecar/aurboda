@@ -2,6 +2,8 @@ import type { OidcClient, OidcPreset } from '@aurboda/api-spec'
 
 import type { Queryable } from '../db/pool.ts'
 
+import { lockAuthAccount } from './central-auth-sessions.ts'
+
 export const CREATE_OIDC_PROVIDERS_TABLE = `
   CREATE TABLE IF NOT EXISTS oidc_providers (
     id                    VARCHAR(31) PRIMARY KEY,
@@ -46,11 +48,15 @@ export const CREATE_OIDC_FLOWS_TABLE = `
   )
 `
 
-export const ALTER_OIDC_FLOWS_COLUMNS = ['ALTER TABLE oidc_flows ADD COLUMN IF NOT EXISTS client TEXT']
+export const ALTER_OIDC_FLOWS_COLUMNS = [
+  'ALTER TABLE oidc_flows ADD COLUMN IF NOT EXISTS client TEXT',
+  'ALTER TABLE oidc_flows ADD COLUMN IF NOT EXISTS auth_started_at TIMESTAMPTZ',
+]
 
 export const CREATE_OIDC_CODES_TABLE = `
   CREATE TABLE IF NOT EXISTS oidc_codes (
     code_hash      TEXT PRIMARY KEY,
+    auth_generation INTEGER,
     kind           TEXT NOT NULL CHECK (kind IN ('login', 'signup', 'link')),
     username       VARCHAR(255),
     provider_id    VARCHAR(31) NOT NULL REFERENCES oidc_providers(id) ON DELETE CASCADE,
@@ -102,6 +108,7 @@ export interface OidcLinkRecord {
 }
 
 export interface OidcLinkInput {
+  auth_generation?: number
   provider_id: string
   issuer: string
   subject: string
@@ -112,6 +119,7 @@ export interface OidcLinkInput {
 export type OidcIntent = 'login' | 'link'
 
 export interface OidcFlowRecord {
+  auth_started_at?: Date | null
   state_hash: string
   provider_id: string
   nonce: string
@@ -129,6 +137,7 @@ export interface OidcFlowRecord {
 export type OidcCodeKind = 'login' | 'signup' | 'link'
 
 export interface OidcCodeRecord {
+  auth_generation?: number | null
   code_hash: string
   kind: OidcCodeKind
   username: string | null
@@ -177,10 +186,10 @@ const LINK_COLUMNS =
   'l.id, l.provider_id, p.display_name AS provider_display_name, l.issuer, l.subject, l.username, l.email, l.created_at, l.last_login_at'
 
 const FLOW_COLUMNS =
-  'state_hash, provider_id, nonce, code_verifier, intent, username, invitation, verifier_hash, client, created_at'
+  'state_hash, provider_id, nonce, code_verifier, intent, username, invitation, verifier_hash, client, created_at, auth_started_at'
 
 const CODE_COLUMNS =
-  'code_hash, kind, username, provider_id, issuer, subject, email, email_verified, name, invitation, verifier_hash, created_at'
+  'code_hash, kind, username, provider_id, issuer, subject, email, email_verified, name, invitation, verifier_hash, created_at, auth_generation'
 
 const UPDATABLE = [
   'display_name',
@@ -243,19 +252,25 @@ export const createOidcApi = (
     return result.rows[0] ?? null
   },
 
-  insertOidcLink: async (input) => {
-    const client = await getClient()
-    const inserted = await client.query<{ id: string }>(
-      `INSERT INTO oidc_links (provider_id, issuer, subject, username, email)
+  insertOidcLink: (input) =>
+    withTransaction(async (client) => {
+      if (
+        input.auth_generation !== undefined &&
+        (await lockAuthAccount(client, input.username)) !== input.auth_generation
+      ) {
+        return null
+      }
+      const inserted = await client.query<{ id: string }>(
+        `INSERT INTO oidc_links (provider_id, issuer, subject, username, email)
        VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (issuer, subject) DO NOTHING
        RETURNING id`,
-      [input.provider_id, input.issuer, input.subject, input.username, input.email],
-    )
-    if (inserted.rows.length === 0) return null
-    const result = await client.query<OidcLinkRecord>(selectLinks('l.id = $1'), [inserted.rows[0].id])
-    return result.rows[0] ?? null
-  },
+        [input.provider_id, input.issuer, input.subject, input.username, input.email],
+      )
+      if (inserted.rows.length === 0) return null
+      const result = await client.query<OidcLinkRecord>(selectLinks('l.id = $1'), [inserted.rows[0].id])
+      return result.rows[0] ?? null
+    }),
 
   insertOidcProvider: async (input) => {
     const client = await getClient()
@@ -332,7 +347,7 @@ export const createOidcApi = (
   saveOidcCode: async (code) => {
     const client = await getClient()
     await client.query(
-      `INSERT INTO oidc_codes (${CODE_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      `INSERT INTO oidc_codes (${CODE_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
         code.code_hash,
         code.kind,
@@ -346,6 +361,7 @@ export const createOidcApi = (
         code.invitation,
         code.verifier_hash,
         code.created_at,
+        code.auth_generation ?? null,
       ],
     )
   },
@@ -353,7 +369,7 @@ export const createOidcApi = (
   saveOidcFlow: async (flow) => {
     const client = await getClient()
     await client.query(
-      `INSERT INTO oidc_flows (${FLOW_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      `INSERT INTO oidc_flows (${FLOW_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, clock_timestamp())`,
       [
         flow.state_hash,
         flow.provider_id,

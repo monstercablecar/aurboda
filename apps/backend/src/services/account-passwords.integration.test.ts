@@ -5,8 +5,11 @@ import format from 'pg-format'
 import supertest from 'supertest'
 import { afterAll, beforeAll, beforeEach, expect, inject, test } from 'vitest'
 
+import { createAuthMiddleware } from '../api/middleware.ts'
+import { createAuth, createPersistentAuth, authenticateSession, issueSession } from '../auth.ts'
 import { createUserRole, isInvalidPasswordError, setUserPassword, userDbName } from '../db/connection.ts'
 import { createRolePool, type UserDb, withTransaction } from '../db/pool.ts'
+import { httpError } from '../http-error.ts'
 import { createOAuthRouter } from '../routes/oauth-router.ts'
 import { createTableStatements } from '../schema.ts'
 import { createTestDatabase, type TestDatabase } from '../test/db-test-helper.ts'
@@ -71,11 +74,15 @@ beforeAll(async () => {
   ]) {
     await pool.query(statement)
   }
+  await createCentralDb({
+    getClient: async () => pool,
+    withTransaction: (fn) => withTransaction(pool, fn),
+  }).initializeCentralDb()
   passwords = createAccountPasswords((fn) => withTransaction(pool, fn), verify)
 }, 120000)
 
 beforeEach(async () => {
-  await pool.query('TRUNCATE user_accounts, admins, deleted_usernames')
+  await pool.query('TRUNCATE auth_sessions, account_auth_state, user_accounts, admins, deleted_usernames')
   await pool.query('INSERT INTO admins VALUES ($1)', [actor])
   await pool.query('INSERT INTO user_accounts (username, password_login) VALUES ($1, FALSE)', [username])
   await setUserPassword(admin, username, oldPassword)
@@ -326,6 +333,7 @@ test('OAuth proof and code issuance succeed with one central connection, includi
       .post('/authorize')
       .type('form')
       .send({
+        consent: 'authorize',
         client_id: 'synthetic-client',
         redirect_uri: 'https://client.example.test/cb',
         code_challenge: 'synthetic-challenge',
@@ -391,4 +399,46 @@ test('email recovery consumes its link and changes credentials atomically with o
   } finally {
     await one.end()
   }
+})
+
+test('persistent login and reset-only credentials share the password transaction without promoting resets', async () => {
+  const central = createCentralDb({
+    getClient: async () => pool,
+    withTransaction: (fn) => withTransaction(pool, fn),
+  })
+  const codec = createAuth('0123456789abcdef0123456789abcdef')
+  const auth = createPersistentAuth(central, codec)
+  const login = (password: string) =>
+    passwords.withPasswordLogin(username, async (pendingResetId, tx) => {
+      await verify(username, password)
+      return pendingResetId
+        ? auth.createPasswordResetToken(username, pendingResetId)
+        : issueSession(auth, username, await central.getAuthGeneration(username), undefined, tx)
+    })
+  const trusted = await login(oldPassword)
+  expect(await authenticateSession(auth, trusted)).toEqual({ purpose: 'session', username })
+  expect(await authenticateSession(auth, codec.createToken(username))).toBeNull()
+  await passwords.resetAccountPassword(actor, username, newPassword)
+  const restricted = await login(newPassword)
+  const firstId = (await authenticateSession(auth, restricted))!
+  expect(firstId.purpose).toBe('password_change')
+  const middleware = createAuthMiddleware(auth, httpError(401, 'Unauthorized'), central.getPasswordResetId)
+  const app = express()
+  app.get('/account/password', middleware, (_req, res) => res.json({ success: true }))
+  app.get('/private', middleware, (_req, res) => res.json({ success: true }))
+  app.use(((error, _req, res, _next) =>
+    res.status(error.status ?? 500).json({ success: false })) as express.ErrorRequestHandler)
+  await supertest(app).get('/private').set('Authorization', `Bearer ${restricted}`).expect(403)
+  await supertest(app).get('/private').set('Authorization', `Bearer ${trusted}`).expect(403)
+  await supertest(app).get('/account/password').set('Authorization', `Bearer ${restricted}`).expect(200)
+  await passwords.resetAccountPassword(actor, username, oldPassword)
+  await supertest(app).get('/account/password').set('Authorization', `Bearer ${restricted}`).expect(401)
+  const replacement = await login(oldPassword)
+  const replacementId = (await authenticateSession(auth, replacement))!
+  if (replacementId.purpose !== 'password_change') throw new Error('Expected restricted identity')
+  expect(
+    await passwords.changeAccountPassword(username, oldPassword, newPassword, replacementId.reset_id),
+  ).toMatchObject({ ok: true })
+  await supertest(app).get('/account/password').set('Authorization', `Bearer ${replacement}`).expect(401)
+  await supertest(app).get('/account/password').set('Authorization', `Bearer ${trusted}`).expect(200)
 })

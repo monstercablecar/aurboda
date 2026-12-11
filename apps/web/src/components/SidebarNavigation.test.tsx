@@ -1,5 +1,3 @@
-import type { FamilyAccess } from '@aurboda/api-spec'
-
 import { signal } from '@preact/signals'
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -14,8 +12,6 @@ import { Sidebar } from './Sidebar'
 
 const api = vi.hoisted(() => ({ fetchUserSettings: vi.fn(), updateUserSettings: vi.fn() }))
 vi.mock('../state/api', () => api)
-let familyAccess: FamilyAccess
-vi.mock('../state/api/family-photos', () => ({ useFamilyAccess: () => ({ data: familyAccess }) }))
 vi.mock('../state/auth', () => ({
   auth: signal({ token: 'test', user: 'test', is_admin: true }),
   signupMode: signal('open'),
@@ -65,13 +61,6 @@ beforeEach(() => {
   root = document.createElement('div')
   document.body.append(root)
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  familyAccess = {
-    enabled: true,
-    allowed: false,
-    is_admin: false,
-    originals_enabled: false,
-    max_upload_bytes: 1024,
-  }
   settings = { hidden_pages: ['/work', '/future-page'], sidebar_order: ['/future-order', '/admin'] }
   api.fetchUserSettings.mockImplementation(async () => settings)
   api.updateUserSettings.mockImplementation(async (update) => {
@@ -98,7 +87,6 @@ it('places Reorganize immediately above Logout and restores hidden pages in edit
   expect(root.querySelector<HTMLInputElement>('.sidebar input[aria-label="Show Settings"]')?.disabled).toBe(
     true,
   )
-  expect(root.querySelector('.sidebar input[aria-label="Show Family Photos"]')).toBeNull()
   await click('.sidebar input[aria-label="Show Work"]')
   expect(api.updateUserSettings).toHaveBeenLastCalledWith({ hidden_pages: ['/future-page'] })
   await edit()
@@ -172,15 +160,6 @@ it('recovers preferences after a load failure and keeps Settings when every opti
   expect(root.querySelector('.sidebar [role="alert"]')?.textContent).toContain('Could not load')
   await click('.sidebar .sidebar-edit-help button')
   expect(root.querySelector<HTMLInputElement>('.sidebar input[aria-label="Show Work"]')?.disabled).toBe(false)
-})
-it('allows mobile editing and preserves hidden family access checks', async () => {
-  familyAccess = { ...familyAccess, allowed: true }
-  settings.hidden_pages.push('/family-photos')
-  await mount()
-  await click('.nav-drawer input[aria-label="Reorganize"]')
-  expect(root.querySelector('.nav-drawer input[aria-label="Show Family Photos"]')).not.toBeNull()
-  await click('.nav-drawer input[aria-label="Show Family Photos"]')
-  expect(root.querySelector('.sidebar a[href="/family-photos"]')).not.toBeNull()
 })
 
 it('cancels an older preference read before applying a saved reorder', async () => {

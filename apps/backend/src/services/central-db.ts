@@ -14,6 +14,7 @@ import {
   CREATE_ACCOUNT_EMAIL_TOKENS_INDEXES,
   CREATE_ACCOUNT_EMAIL_TOKENS_TABLE,
 } from './central-account-email-tokens.ts'
+import { createAuthSessionsApi, CREATE_AUTH_TABLES, type AuthSessionsApi } from './central-auth-sessions.ts'
 import {
   createDeletedUsernamesApi,
   CREATE_DELETED_USERNAMES_TABLE,
@@ -88,8 +89,6 @@ import {
   CREATE_USER_USAGE_DAILY_TABLE,
   type UserUsageApi,
 } from './central-user-usage.ts'
-import { CREATE_FAMILY_TABLES } from './family-photos.ts'
-import { familyEnabled } from './family-storage.ts'
 
 export type SignupMode = 'open' | 'invite_only' | 'closed'
 
@@ -192,6 +191,7 @@ export interface CentralDbDeps {
 
 export interface CentralDb
   extends
+    AuthSessionsApi,
     CentralResourcesApi,
     AccountEmailTokensApi,
     AccountPasswords,
@@ -595,7 +595,6 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_ACCOUNT_EMAIL_TOKENS_TABLE)
       for (const stmt of CREATE_ACCOUNT_EMAIL_TOKENS_INDEXES) await client.query(stmt)
       await client.query(CREATE_DELETED_USERNAMES_TABLE)
-      if (familyEnabled()) await client.query(CREATE_FAMILY_TABLES)
       await client.query(CREATE_USER_USAGE_DAILY_TABLE)
       for (const stmt of CREATE_USER_USAGE_DAILY_INDEXES) await client.query(stmt)
 
@@ -614,6 +613,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_OIDC_FLOWS_TABLE)
       for (const stmt of ALTER_OIDC_FLOWS_COLUMNS) await client.query(stmt)
       await client.query(CREATE_OIDC_CODES_TABLE)
+      await client.query(CREATE_AUTH_TABLES)
       for (const stmt of CREATE_OIDC_INDEXES) await client.query(stmt)
 
       await client.query(CREATE_SHARED_NUTRIENT_RECOMMENDATIONS_TABLE)
@@ -627,6 +627,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     },
 
     ...createCentralResourcesApi(deps),
+    ...createAuthSessionsApi(deps),
     ...createAccountEmailTokensApi(getClient, deps.withTransaction),
     ...createAccountPasswords(deps.withTransaction),
     ...createSharedFoodItemsApi(getClient),

@@ -87,6 +87,7 @@ export interface OidcServiceDeps {
     | 'recordOidcLogin'
     | 'saveOidcCode'
     | 'saveOidcFlow'
+    | 'getAuthGenerationAt'
     | 'setPasswordLogin'
     | 'setUserEmail'
     | 'takeOidcCode'
@@ -101,7 +102,7 @@ export interface OidcServiceDeps {
   audit: (username: string, message: string, details?: Record<string, unknown>) => Promise<void>
   usernameTaken: (username: string) => Promise<boolean>
   loginMethods: LoginMethodCounter
-  createSessionToken: (username: string) => string
+  createSessionToken: (username: string, generation: number) => string | Promise<string>
   startEmailVerification?: (username: string) => void
   redirectUri: string
   webHost: string
@@ -180,10 +181,16 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     kind: OidcCodeKind,
     provider: OidcProviderRecord,
     identity: OidcIdentity,
-    fields: { username: string | null; invitation: string | null; verifier_hash: string },
+    fields: {
+      username: string | null
+      invitation: string | null
+      verifier_hash: string
+      auth_generation?: number
+    },
   ): Promise<string> => {
     const code = randomToken()
     await store.saveOidcCode({
+      auth_generation: fields.auth_generation ?? null,
       code_hash: hashOidcSecret(code),
       created_at: now(),
       email: identity.email ?? null,
@@ -241,7 +248,10 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     identity: OidcIdentity,
   ) => {
     if (!flow.username) return settingsError('failed')
+    const generation = await store.getAuthGenerationAt(flow.username, flow.auth_started_at!)
+    if (generation === null) return settingsError('expired')
     const code = await issueCode('link', provider, identity, {
+      auth_generation: generation,
       invitation: null,
       username: flow.username,
       verifier_hash: flow.verifier_hash,
@@ -256,8 +266,11 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
   ) => {
     const existing = await store.getOidcLinkBySubject(identity.iss, identity.sub)
     if (existing) {
+      const generation = await store.getAuthGenerationAt(existing.username, flow.auth_started_at!)
+      if (generation === null) return flow.client === 'app' ? appError('expired') : loginError('expired')
       await store.recordOidcLogin(existing.id, identity.email ?? null, now())
       const code = await issueCode('login', provider, identity, {
+        auth_generation: generation,
         invitation: null,
         username: existing.username,
         verifier_hash: flow.verifier_hash,
@@ -285,7 +298,9 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       const state = params.get('state')
       if (!state) return loginError('expired')
       const flow = await store.takeOidcFlow(hashOidcSecret(state))
-      if (!flow || !isFresh(flow.created_at, OIDC_FLOW_TTL_MS)) return loginError('expired')
+      if (!flow || !flow.auth_started_at || !isFresh(flow.created_at, OIDC_FLOW_TTL_MS)) {
+        return loginError('expired')
+      }
       const fail = flow.client === 'app' ? appError : flow.intent === 'link' ? settingsError : loginError
       if (params.get('error')) return fail('failed')
 
@@ -302,7 +317,11 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
 
     completeLink: async (username, code, verifier) => {
       const record = await store.takeOidcCode(hashOidcSecret(code))
-      if (!ownCode(record, 'link', verifier) || record.username !== username) {
+      if (
+        !ownCode(record, 'link', verifier) ||
+        record.username !== username ||
+        record.auth_generation == null
+      ) {
         return { error: OIDC_LINK_EXPIRED_ERROR, ok: false, status: 400 }
       }
       if (!(await enabledProvider(record.provider_id))) {
@@ -316,6 +335,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       const existing = await store.getOidcLinkBySubject(record.issuer, record.subject)
       if (existing) return existing.username === username ? { ok: true } : alreadyLinked
       const inserted = await store.insertOidcLink({
+        auth_generation: record.auth_generation,
         email: record.email,
         issuer: record.issuer,
         provider_id: record.provider_id,
@@ -327,13 +347,15 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
 
     exchange: async (code, verifier) => {
       const record = await store.takeOidcCode(hashOidcSecret(code))
-      if (!ownCode(record, 'login', verifier) || !record.username) return { ok: false }
+      if (!ownCode(record, 'login', verifier) || !record.username || record.auth_generation == null) {
+        return { ok: false }
+      }
       const link = await store.getOidcLinkBySubject(record.issuer, record.subject)
       if (link?.username !== record.username) return { ok: false }
       return {
         is_admin: await store.isAdmin(record.username),
         ok: true,
-        token: deps.createSessionToken(record.username),
+        token: await deps.createSessionToken(record.username, record.auth_generation),
         username: record.username,
       }
     },
