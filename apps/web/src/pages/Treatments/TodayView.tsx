@@ -303,7 +303,9 @@ export function TodayView({
                 timezone={timezone}
                 onCancel={closeAction}
                 onSaved={(events) => {
-                  notify(`${events.length} administration${events.length === 1 ? '' : 's'} recorded.`)
+                  if (events.length) {
+                    notify(`${events.length} administration${events.length === 1 ? '' : 's'} recorded.`)
+                  }
                   void refresh()
                 }}
               />

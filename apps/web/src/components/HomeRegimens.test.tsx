@@ -256,6 +256,7 @@ it('marks only yesterday’s still-unrecorded items missed and clears the banner
     'Morning',
     expect.objectContaining({
       administered_at: '2026-11-24T12:00:00.000Z',
+      occurrence_date: '2026-11-24',
       items: [{ item_id: 'two', side_effects: [], status: 'skipped' }],
     }),
   )

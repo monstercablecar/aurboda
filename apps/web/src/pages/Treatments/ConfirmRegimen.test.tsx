@@ -164,6 +164,7 @@ test('prefills the remaining item’s prior scheduled time and saves the edited 
     'stack',
     expect.objectContaining({
       administered_at: '2026-11-11T17:15:00.000Z',
+      occurrence_date: '2026-11-11',
       scheduled_at: '2026-11-11T15:00:00Z',
       items: [expect.objectContaining({ item_id: 'two', status: 'taken' })],
     }),

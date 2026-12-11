@@ -27,6 +27,40 @@ const confirmationTimeHint = (fromYesterdayPrompt: boolean, needsActualTime: boo
     : 'Check the actual date and time before saving. For an earlier dose, enter when it happened.'
 }
 
+function RegimenConfirmationResult({
+  result,
+  regimenName,
+  onCancel,
+}: {
+  result: AdministrationEvent[]
+  regimenName: string
+  onCancel: () => void
+}) {
+  return (
+    <section class="treatments-form" aria-live="polite">
+      <h2>{result.length ? 'Recorded' : 'Already recorded'}</h2>
+      <p>
+        {result.length
+          ? `${result.length} administration${result.length === 1 ? '' : 's'} saved for ${regimenName}.`
+          : 'The selected items already have a recorded outcome.'}
+      </p>
+      <ul class="item-list">
+        {result.map((event) => (
+          <li key={event.id}>
+            <span>{new Date(event.administered_at).toLocaleTimeString([], { timeStyle: 'short' })}</span>
+            <strong>
+              {event.dose} {event.dose_unit}
+            </strong>
+          </li>
+        ))}
+      </ul>
+      <button class="btn-primary" type="button" onClick={onCancel}>
+        Done
+      </button>
+    </section>
+  )
+}
+
 export function ConfirmRegimen({
   date,
   due,
@@ -106,7 +140,10 @@ export function ConfirmRegimen({
         timezone,
       })
       if (body.items.length === 0) throw new Error('Select at least one item to record.')
-      return confirmRegimen(due.regimen.id, body)
+      return confirmRegimen(due.regimen.id, {
+        ...body,
+        ...(fromYesterdayPrompt && { occurrence_date: date }),
+      })
     },
     onError: (mutationError) => setError(pharmacologyErrorMessage(mutationError)),
     onSuccess: (events) => {
@@ -120,27 +157,7 @@ export function ConfirmRegimen({
     setDrafts((current) => current.map((item) => (item.item_id === id ? { ...item, ...updates } : item)))
 
   if (result) {
-    return (
-      <section class="treatments-form" aria-live="polite">
-        <h2>Recorded</h2>
-        <p>
-          {result.length} administration{result.length === 1 ? '' : 's'} saved for {due.regimen.name}.
-        </p>
-        <ul class="item-list">
-          {result.map((event) => (
-            <li key={event.id}>
-              <span>{new Date(event.administered_at).toLocaleTimeString([], { timeStyle: 'short' })}</span>
-              <strong>
-                {event.dose} {event.dose_unit}
-              </strong>
-            </li>
-          ))}
-        </ul>
-        <button class="btn-primary" type="button" onClick={onCancel}>
-          Done
-        </button>
-      </section>
-    )
+    return <RegimenConfirmationResult result={result} regimenName={due.regimen.name} onCancel={onCancel} />
   }
 
   return (

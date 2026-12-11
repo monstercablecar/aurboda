@@ -43,6 +43,7 @@ function YesterdayRegimen({ date, due, timezone }: { date: string; due: DueRegim
         ),
         idempotency_key: idempotencyKey,
         items: items.map((item) => ({ item_id: item.id, side_effects: [], status: 'skipped' })),
+        occurrence_date: date,
         scheduled_at: scheduledAt,
         timezone,
       })

@@ -332,6 +332,9 @@ export const confirmRegimenBodySchema = z
     administered_at: dateTimeSchema,
     timezone: ianaTimezoneSchema,
     scheduled_at: dateTimeSchema.optional(),
+    occurrence_date: dateSchema
+      .optional()
+      .describe('Only record items without an outcome for this regimen calendar date.'),
     idempotency_key: z.string().min(1).max(255),
     items: z.array(confirmRegimenItemSchema).min(1),
   })
