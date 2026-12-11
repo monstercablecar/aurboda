@@ -29,6 +29,16 @@ export interface AccountPasswords {
 
 type Transaction = <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>
 
+const lockExistingAuthAccount = async (tx: Queryable, username: string): Promise<boolean> => {
+  try {
+    await lockAuthAccount(tx, username)
+    return true
+  } catch (error) {
+    if (error instanceof Error && error.message === 'unauthenticated') return false
+    throw error
+  }
+}
+
 export const createAccountPasswords = (
   transaction: Transaction,
   verifyPassword: (username: string, password: string) => Promise<unknown> = loginToUserDb,
@@ -66,13 +76,8 @@ export const createAccountPasswords = (
         [username, userDbName(username)],
       )
       if (target.rowCount !== 1) return { error: 'Account not found', ok: false, status: 404 }
-      try {
-        await lockAuthAccount(tx, username)
-      } catch (error) {
-        if (error instanceof Error && error.message === 'unauthenticated') {
-          return { error: 'Account not found', ok: false, status: 404 }
-        }
-        throw error
+      if (!(await lockExistingAuthAccount(tx, username))) {
+        return { error: 'Account not found', ok: false, status: 404 }
       }
       // The row lock serializes current-password proof with admin and self-service changes.
       const account = await tx.query<{ password_reset_id: string | null }>(

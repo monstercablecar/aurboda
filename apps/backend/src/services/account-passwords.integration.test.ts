@@ -409,10 +409,10 @@ test('persistent login and reset-only credentials share the password transaction
   const codec = createAuth('0123456789abcdef0123456789abcdef')
   const auth = createPersistentAuth(central, codec)
   const login = (password: string) =>
-    passwords.withPasswordLogin(username, async (resetId, tx) => {
+    passwords.withPasswordLogin(username, async (pendingResetId, tx) => {
       await verify(username, password)
-      return resetId
-        ? auth.createPasswordResetToken(username, resetId)
+      return pendingResetId
+        ? auth.createPasswordResetToken(username, pendingResetId)
         : issueSession(auth, username, await central.getAuthGeneration(username), undefined, tx)
     })
   const trusted = await login(oldPassword)

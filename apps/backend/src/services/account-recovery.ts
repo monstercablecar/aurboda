@@ -7,7 +7,6 @@ import type { UserAccount } from './central-user-accounts.ts'
 import type { Mailer } from './email.ts'
 import type { TokenBucketLimiter } from './rate-limit.ts'
 
-import { createUserAccountsApi } from './central-user-accounts.ts'
 import {
   type RecoveryNoticeKind,
   recoveryEmail,
