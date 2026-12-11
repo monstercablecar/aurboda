@@ -1,34 +1,82 @@
 import type { AdministrationEvent, TodayResponse } from '@aurboda/api-spec'
 
-import { useMutation } from '@tanstack/react-query'
-import { useMemo, useState } from 'preact/hooks'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'preact/hooks'
 
 import { confirmRegimen, pharmacologyErrorMessage } from '../../state/api'
+import { currentSessionGeneration } from '../../state/sessionBoundary'
 import { newId } from '../../utils/uuid'
 import {
   buildConfirmRegimenBody,
+  isoToLocalDateTime,
   nowLocalDateTime,
+  regimenDefaultTime,
   regimenItemDrafts,
-  regimenScheduledAt,
+  sharedRegimenScheduledAt,
   stableActionKey,
   type ConfirmItemDraft,
 } from './model'
+import { regimenPlanQuery, regimenWasScheduled } from './regimen-plan'
 
 type DueRegimen = TodayResponse['data']['due_regimens'][number]
+
+const confirmationTimeHint = (fromYesterdayPrompt: boolean, needsActualTime: boolean): string => {
+  if (fromYesterdayPrompt) return 'Check the suggested time and edit it to match when you took the dose.'
+  return needsActualTime
+    ? 'Enter the actual date and time for this historical entry. No time has been filled in for you.'
+    : 'Check the actual date and time before saving. For an earlier dose, enter when it happened.'
+}
+
+function RegimenConfirmationResult({
+  result,
+  regimenName,
+  onCancel,
+}: {
+  result: AdministrationEvent[]
+  regimenName: string
+  onCancel: () => void
+}) {
+  return (
+    <section class="treatments-form" aria-live="polite">
+      <h2>{result.length ? 'Recorded' : 'Already recorded'}</h2>
+      <p>
+        {result.length
+          ? `${result.length} administration${result.length === 1 ? '' : 's'} saved for ${regimenName}.`
+          : 'The selected items already have a recorded outcome.'}
+      </p>
+      <ul class="item-list">
+        {result.map((event) => (
+          <li key={event.id}>
+            <span>{new Date(event.administered_at).toLocaleTimeString([], { timeStyle: 'short' })}</span>
+            <strong>
+              {event.dose} {event.dose_unit}
+            </strong>
+          </li>
+        ))}
+      </ul>
+      <button class="btn-primary" type="button" onClick={onCancel}>
+        Done
+      </button>
+    </section>
+  )
+}
 
 export function ConfirmRegimen({
   date,
   due,
+  fromYesterdayPrompt = false,
   onCancel,
   onSaved,
   timezone,
 }: {
   date: string
   due: DueRegimen
+  fromYesterdayPrompt?: boolean
   onCancel: () => void
   onSaved: (events: AdministrationEvent[]) => void
   timezone: string
 }) {
+  const queryClient = useQueryClient()
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone,
     year: 'numeric',
@@ -36,40 +84,66 @@ export function ConfirmRegimen({
     day: '2-digit',
   }).format(new Date())
   const needsActualTime = date < today || due.incomplete_item_ids.length > 0
-  const [items, setItems] = useState<ConfirmItemDraft[]>(() =>
+  const [drafts, setDrafts] = useState<ConfirmItemDraft[]>(() =>
     regimenItemDrafts(due.regimen).filter(
       (item) =>
+        (!fromYesterdayPrompt || due.incomplete_item_ids.includes(item.item_id)) &&
         !due.confirmed_item_ids.includes(item.item_id) &&
         !due.regimen.items.find((source) => source.id === item.item_id)?.paused,
     ),
   )
-  const [actualLocal, setActualLocal] = useState(() => (needsActualTime ? '' : nowLocalDateTime()))
+  const [actualLocal, setActualLocal] = useState(() => {
+    if (!fromYesterdayPrompt) return needsActualTime ? '' : nowLocalDateTime()
+    const remaining = due.regimen.items.filter((item) => drafts.some((draft) => draft.item_id === item.id))
+    return isoToLocalDateTime(
+      regimenDefaultTime(
+        date,
+        due.regimen.reminder?.timezone ?? timezone,
+        sharedRegimenScheduledAt(remaining),
+      ),
+    )
+  })
   const [error, setError] = useState('')
   const [result, setResult] = useState<AdministrationEvent[] | null>(null)
   const [idempotencyKey] = useState(() => stableActionKey(`regimen:${due.regimen.id}`, newId))
+  const items = fromYesterdayPrompt
+    ? drafts.filter((draft) => due.incomplete_item_ids.includes(draft.item_id))
+    : drafts
   const selectedCount = items.filter((item) => item.selected).length
   const isPartial = selectedCount > 0 && selectedCount < items.length
-  const scheduledAt = useMemo(() => {
-    const times = items
-      .filter((draft) => draft.selected)
-      .map((draft) => {
-        const source = due.regimen.items.find((item) => item.id === draft.item_id)
-        return source ? regimenScheduledAt(source, date) : undefined
-      })
-    return new Set(times).size === 1 ? times[0] : undefined
-  }, [date, due.regimen.items, items])
-
   const mutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async (session: number) => {
+      let selected = items.filter((item) => item.selected)
+      let configured = due.regimen.items
+      if (fromYesterdayPrompt) {
+        const plan = await queryClient.fetchQuery({ ...regimenPlanQuery(date, timezone), staleTime: 0 })
+        if (session !== currentSessionGeneration()) {
+          throw new Error('Your session changed. Please reopen the form.')
+        }
+        const latest = plan.due_regimens.find((entry) => entry.regimen.id === due.regimen.id)
+        if (!latest || !regimenWasScheduled(latest.regimen, date, timezone)) {
+          throw new Error('This regimen is unavailable for that date.')
+        }
+        selected = selected.filter((item) => latest.incomplete_item_ids.includes(item.item_id))
+        configured = latest.regimen.items
+        if (selected.length === 0) throw new Error('The selected items already have a recorded outcome.')
+      }
+      const scheduledAt = sharedRegimenScheduledAt(
+        configured.filter((item) => selected.some((draft) => draft.item_id === item.id)),
+        fromYesterdayPrompt ? undefined : date,
+      )
       const body = buildConfirmRegimenBody({
         actualLocal,
         idempotencyKey,
-        items,
+        items: selected,
         scheduledAt,
         timezone,
       })
       if (body.items.length === 0) throw new Error('Select at least one item to record.')
-      return confirmRegimen(due.regimen.id, body)
+      return confirmRegimen(due.regimen.id, {
+        ...body,
+        ...(fromYesterdayPrompt && { occurrence_date: date }),
+      })
     },
     onError: (mutationError) => setError(pharmacologyErrorMessage(mutationError)),
     onSuccess: (events) => {
@@ -79,33 +153,11 @@ export function ConfirmRegimen({
     },
   })
 
-  const updateItem = (index: number, updates: Partial<ConfirmItemDraft>) =>
-    setItems((current) =>
-      current.map((item, itemIndex) => (itemIndex === index ? { ...item, ...updates } : item)),
-    )
+  const updateItem = (id: string, updates: Partial<ConfirmItemDraft>) =>
+    setDrafts((current) => current.map((item) => (item.item_id === id ? { ...item, ...updates } : item)))
 
   if (result) {
-    return (
-      <section class="treatments-form" aria-live="polite">
-        <h2>Recorded</h2>
-        <p>
-          {result.length} administration{result.length === 1 ? '' : 's'} saved for {due.regimen.name}.
-        </p>
-        <ul class="item-list">
-          {result.map((event) => (
-            <li key={event.id}>
-              <span>{new Date(event.administered_at).toLocaleTimeString([], { timeStyle: 'short' })}</span>
-              <strong>
-                {event.dose} {event.dose_unit}
-              </strong>
-            </li>
-          ))}
-        </ul>
-        <button class="btn-primary" type="button" onClick={onCancel}>
-          Done
-        </button>
-      </section>
-    )
+    return <RegimenConfirmationResult result={result} regimenName={due.regimen.name} onCancel={onCancel} />
   }
 
   return (
@@ -113,7 +165,7 @@ export function ConfirmRegimen({
       class="treatments-form"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!mutation.isPending) mutation.mutate()
+        if (!mutation.isPending) mutation.mutate(currentSessionGeneration())
       }}
     >
       <div class="form-heading">
@@ -134,20 +186,19 @@ export function ConfirmRegimen({
           onInput={(event) => setActualLocal((event.target as HTMLInputElement).value)}
         />
       </label>
-      <p class="form-hint">
-        {needsActualTime
-          ? 'Enter the actual date and time for this historical entry. No time has been filled in for you.'
-          : 'Check the actual date and time before saving. For an earlier dose, enter when it happened.'}
-      </p>
+      <p class="form-hint">{confirmationTimeHint(fromYesterdayPrompt, needsActualTime)}</p>
       {due.regimen.items.some((item) => Number(item.scheduled_local_time?.slice(0, 2) ?? -1) >= 18) && (
         <p class="form-hint">
           Evening doses scheduled for 6 p.m. or later count toward the previous night when taken before 6 a.m.
           Keep the actual date and time taken; tonight’s stack stays unfinished.
         </p>
       )}
+      {fromYesterdayPrompt && items.length === 0 && (
+        <p role="status">There are no unrecorded items for this regimen.</p>
+      )}
       <fieldset class="confirm-items">
         <legend>Items to record</legend>
-        {items.map((item, index) => {
+        {items.map((item) => {
           const configured = due.regimen.items.find((candidate) => candidate.id === item.item_id)!
           return (
             <div class={`confirm-item${item.selected ? '' : ' unselected'}`} key={item.item_id}>
@@ -156,7 +207,7 @@ export function ConfirmRegimen({
                   type="checkbox"
                   checked={item.selected}
                   onChange={(event) =>
-                    updateItem(index, { selected: (event.target as HTMLInputElement).checked })
+                    updateItem(item.item_id, { selected: (event.target as HTMLInputElement).checked })
                   }
                 />
                 <strong>{configured.substance.display_name}</strong>
@@ -171,7 +222,9 @@ export function ConfirmRegimen({
                     step="any"
                     type="number"
                     value={item.dose}
-                    onInput={(event) => updateItem(index, { dose: (event.target as HTMLInputElement).value })}
+                    onInput={(event) =>
+                      updateItem(item.item_id, { dose: (event.target as HTMLInputElement).value })
+                    }
                   />
                 </label>
                 <label class="field">
@@ -181,7 +234,7 @@ export function ConfirmRegimen({
                     required={item.selected}
                     value={item.dose_unit}
                     onInput={(event) =>
-                      updateItem(index, { dose_unit: (event.target as HTMLInputElement).value })
+                      updateItem(item.item_id, { dose_unit: (event.target as HTMLInputElement).value })
                     }
                   />
                 </label>
@@ -191,7 +244,7 @@ export function ConfirmRegimen({
                     disabled={!item.selected}
                     value={item.route}
                     onInput={(event) =>
-                      updateItem(index, { route: (event.target as HTMLInputElement).value })
+                      updateItem(item.item_id, { route: (event.target as HTMLInputElement).value })
                     }
                   />
                 </label>
@@ -201,7 +254,7 @@ export function ConfirmRegimen({
                     disabled={!item.selected}
                     value={item.status}
                     onChange={(event) =>
-                      updateItem(index, {
+                      updateItem(item.item_id, {
                         status: (event.target as HTMLSelectElement).value as ConfirmItemDraft['status'],
                       })
                     }

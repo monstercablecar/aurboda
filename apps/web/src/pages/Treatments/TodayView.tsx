@@ -5,7 +5,6 @@ import { useLocation } from 'preact-iso'
 
 import {
   fetchContextTypes,
-  fetchPharmacologyToday,
   fetchQuestionnaires,
   fetchSubstances,
   pharmacologyErrorMessage,
@@ -19,8 +18,10 @@ import { actualVsScheduledLabel, treatmentStageLabel, treatmentUrl } from './mod
 import { PrnForm } from './PrnForm'
 import { isNutritionQuestionnaire, NutritionQuestionnaireNotice } from './questionnaire-scope'
 import { QuestionnaireForm } from './QuestionnaireForm'
+import { regimenPlanQuery } from './regimen-plan'
 import { RegimenCard } from './RegimenCard'
 import { TreatmentCheckins } from './TreatmentCheckins'
+import { YesterdayRegimens } from './YesterdayRegimens'
 
 const questionnaireKey = ['pharmacology', 'questionnaires'] as const
 const dailyMoments = ['morning', 'midday', 'evening']
@@ -29,20 +30,25 @@ const dailyMoments = ['morning', 'midday', 'evening']
 export function TodayView({
   date,
   notify,
+  showYesterday = false,
   timezone,
 }: {
   date: string
+  showYesterday?: boolean
   notify: (message: string, tone?: 'success' | 'error', celebrationMessage?: string) => void
   timezone: string
 }) {
   const { query, route } = useLocation()
   const queryClient = useQueryClient()
   const action = query.action
+  const fromYesterdayPrompt = action === 'confirm-yesterday'
+  const isConfirmation = action === 'confirm' || fromYesterdayPrompt
   const closeAction = () =>
     route(
       treatmentUrl(query, {
         action: undefined,
         assessment: undefined,
+        date: fromYesterdayPrompt ? undefined : query.date,
         regimen: undefined,
         substance: undefined,
       }),
@@ -52,8 +58,7 @@ export function TodayView({
     route(treatmentUrl(query, { ...changes, view: 'today' }))
 
   const todayQuery = useQuery({
-    queryFn: () => fetchPharmacologyToday({ date, timezone }),
-    queryKey: ['pharmacology', 'today', date, timezone],
+    ...regimenPlanQuery(date, timezone),
     refetchInterval: 60_000,
   })
   const substancesQuery = useQuery({
@@ -116,6 +121,7 @@ export function TodayView({
   return (
     <div class="today-view">
       <TreatmentCheckins compact />
+      {showYesterday && <YesterdayRegimens date={date} timezone={timezone} />}
       <section class="today-hero">
         <div>
           <p class="treatments-kicker">
@@ -288,15 +294,18 @@ export function TodayView({
             }
             aria-modal="true"
           >
-            {action === 'confirm' && due && (
+            {isConfirmation && due && (
               <ConfirmRegimen
-                key={`${due.regimen.id}:${today.date}`}
+                key={`${action}:${due.regimen.id}:${today.date}`}
                 date={today.date}
                 due={due}
+                fromYesterdayPrompt={fromYesterdayPrompt}
                 timezone={timezone}
                 onCancel={closeAction}
                 onSaved={(events) => {
-                  notify(`${events.length} administration${events.length === 1 ? '' : 's'} recorded.`)
+                  if (events.length) {
+                    notify(`${events.length} administration${events.length === 1 ? '' : 's'} recorded.`)
+                  }
                   void refresh()
                 }}
               />
@@ -371,7 +380,7 @@ export function TodayView({
                 }}
               />
             )}
-            {action === 'confirm' && !due && <p class="empty-state">That stack is not in today’s plan.</p>}
+            {isConfirmation && !due && <p class="empty-state">That stack is unavailable for this date.</p>}
             {((action === 'assessment' && !assessmentTemplate) ||
               (action === 'customize-check-in' && !customizationTemplate)) && (
               <p class="empty-state">That questionnaire is not available.</p>
