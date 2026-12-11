@@ -7,11 +7,16 @@ import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { httpError, isHttpError } from '../http-error.ts'
+import { createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
+import { createRateLimits } from './rate-limit-middleware.ts'
 
 vi.mock('../db/index.ts', () => ({
+  getNotificationPreference: vi.fn(async () => null),
   initializeSchema: vi.fn(async () => {}),
+  insertNotification: vi.fn(async () => null),
   isInvalidPasswordError: vi.fn(),
   loginToUserDb: vi.fn(async () => {}),
+  dropUserDb: vi.fn(async () => {}),
   makeNewUserDb: vi.fn(async () => {}),
   migrateSchema: vi.fn(async () => {}),
   query: vi.fn(async () => ({ rowCount: 1, rows: [{ usename: 'alice' }] })),
@@ -26,17 +31,28 @@ const { registerAuthRoutes } = await import('./auth-routes.ts')
 
 const pgError = (code: string, message = 'pg failure') => Object.assign(new Error(message), { code })
 
+const requestReset = vi.fn(async () => false)
 const ensureUserAccount = vi.fn(async () => true)
 const isUsernameDeleted = vi.fn(async (_username: string) => false)
 const setUserEmail = vi.fn(async (): Promise<object | null> => ({}))
 
+const createFailedLogins = (now: () => number = Date.now) =>
+  createRateLimits({
+    accountOf: () => undefined,
+    clientIp: () => '203.0.113.7',
+    now,
+    uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, now),
+  }).failedLogins
+
 const buildApp = ({
   blogUsername = null,
+  failedLogins = createFailedLogins(),
   signupMode = 'closed',
   settings = {},
   users = ['fiddur'],
 }: {
   blogUsername?: string | null
+  failedLogins?: ReturnType<typeof createFailedLogins>
   signupMode?: string
   settings?: Record<string, unknown>
   users?: string[]
@@ -49,8 +65,11 @@ const buildApp = ({
     authMiddleware: ((_req: express.Request, _res: express.Response, next: express.NextFunction) =>
       next()) as never,
     centralDb: {
+      withPasswordLogin: <T>(_username: string, run: (resetId: string | null) => Promise<T>) => run(null),
+      requestPasswordReset: requestReset,
       ensureUserAccount,
       getAdminCount: vi.fn(async () => 1),
+      getAdmins: vi.fn(async () => ['fiddur']),
       getAuditLogRetentionDays: vi.fn(async () => 30),
       getServerSetting: vi.fn(async (key: string) =>
         key === 'blog_username' ? blogUsername : (settings[key] ?? null),
@@ -60,6 +79,7 @@ const buildApp = ({
       isUsernameDeleted,
       setUserEmail,
     } as never,
+    failedLogins,
     httpd,
     invitationAuth: {} as never,
     unauthorized: httpError(401, 'Unauthorized'),
@@ -134,6 +154,64 @@ describe('GET /status', () => {
 })
 
 describe('POST /login', () => {
+  test('slows down a username after repeated wrong passwords, and a later success clears it', async () => {
+    let now = 0
+    const http = supertest(buildApp({ failedLogins: createFailedLogins(() => now) }))
+    const attempt = (password: string) => http.post('/login').send({ password, username: 'alice' })
+    vi.mocked(db.loginToUserDb).mockImplementation(async (_user, password) => {
+      if (password !== 'secret') throw new Error('bad password')
+    })
+    vi.mocked(db.isInvalidPasswordError).mockReturnValue(true)
+
+    for (let i = 0; i <= RATE_LIMITS.failed_logins_by_username.free_failures; i++) {
+      expect((await attempt('wrong')).status).toBe(401)
+    }
+
+    const slowed = await attempt('secret')
+    expect(slowed.status).toBe(429)
+    expect(slowed.headers['retry-after']).toBe('1')
+    expect(slowed.body).toEqual({
+      error: 'Too many failed sign-in attempts. Try again in 1 second.',
+      success: false,
+    })
+    expect(db.loginToUserDb).toHaveBeenCalledTimes(RATE_LIMITS.failed_logins_by_username.free_failures + 1)
+
+    now += 1000
+    expect((await attempt('secret')).status).toBe(200)
+    expect((await attempt('wrong')).status).toBe(401)
+    expect((await attempt('wrong')).status).toBe(401)
+  })
+
+  test('guesses sent together past the free failures do not all reach the password check', async () => {
+    const http = supertest(buildApp({ failedLogins: createFailedLogins(() => 0) }))
+    const attempt = () => http.post('/login').send({ password: 'wrong', username: 'alice' })
+    vi.mocked(db.isInvalidPasswordError).mockReturnValue(true)
+    vi.mocked(db.loginToUserDb).mockRejectedValue(new Error('bad password'))
+    for (let i = 0; i < RATE_LIMITS.failed_logins_by_username.free_failures; i++) {
+      expect((await attempt()).status).toBe(401)
+    }
+
+    let rejectPending: (err: Error) => void = () => {}
+    let reached: () => void = () => {}
+    const pendingReached = new Promise<void>((resolve) => (reached = resolve))
+    vi.mocked(db.loginToUserDb).mockClear()
+    vi.mocked(db.loginToUserDb).mockImplementation(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectPending = reject
+          reached()
+        }),
+    )
+
+    const first = attempt().then((r) => r)
+    await pendingReached
+    const second = await attempt()
+    expect(second.status).toBe(429)
+    rejectPending(new Error('bad password'))
+    expect((await first).status).toBe(401)
+    expect(db.loginToUserDb).toHaveBeenCalledTimes(1)
+  })
+
   test('issues a token for a correct password', async () => {
     const response = await login({ password: 'secret', username: 'alice' })
 
@@ -235,12 +313,13 @@ describe('POST /signup', () => {
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ password: ' pass word ', username: 'alice ' })
+      .send({ email: 'alice@example.com', password: ' pass word ', username: 'alice ' })
 
     expect(response.status).toBe(200)
     expect(db.makeNewUserDb).toHaveBeenCalledWith(expect.anything(), 'alice', ' pass word ')
     expect(ensureUserAccount).toHaveBeenCalledWith('alice', {
       createdAt: expect.any(Date),
+      email: 'alice@example.com',
       plan: null,
       preExisting: false,
       trialEndsAt: null,
@@ -254,7 +333,7 @@ describe('POST /signup', () => {
       buildApp({ settings: { billing_enabled: true, trial_days: 30 }, signupMode: 'open' }),
     )
       .post('/signup')
-      .send({ password: 'secret', username: 'alice' })
+      .send({ email: 'alice@example.com', password: 'secret', username: 'alice' })
 
     expect(response.status).toBe(200)
     const [, options] = ensureUserAccount.mock.lastCall as unknown as [
@@ -265,12 +344,32 @@ describe('POST /signup', () => {
     expect(options.trialEndsAt.getTime() - options.createdAt.getTime()).toBe(30 * 86_400_000)
   })
 
+  test('notifies every admin of the new account', async () => {
+    vi.mocked(db.query).mockResolvedValue({ rowCount: 0, rows: [] } as never)
+
+    const response = await supertest(buildApp({ signupMode: 'open' }))
+      .post('/signup')
+      .send({ email: 'alice@example.com', password: 'secret', username: 'alice' })
+
+    expect(response.status).toBe(200)
+    await vi.waitFor(() =>
+      expect(db.insertNotification).toHaveBeenCalledWith(
+        'fiddur',
+        expect.objectContaining({
+          dedupe_key: 'admin_signup:alice',
+          link: '/admin/users/alice',
+          type: 'admin_signup',
+        }),
+      ),
+    )
+  })
+
   test('refuses a name whose role still exists, as during an account deletion before the name is reserved', async () => {
     vi.mocked(db.query).mockResolvedValue({ rowCount: 1, rows: [{ usename: 'leaving' }] } as never)
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ password: 'secret', username: 'leaving' })
+      .send({ email: 'alice@example.com', password: 'secret', username: 'leaving' })
 
     expect(response.status).toBe(409)
     expect(response.body.error).toBe('Username already exists')
@@ -283,7 +382,7 @@ describe('POST /signup', () => {
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ password: 'secret', username: 'racer' })
+      .send({ email: 'alice@example.com', password: 'secret', username: 'racer' })
 
     expect(response.status).toBe(409)
     expect(response.body.error).toBe('Username already exists')
@@ -302,14 +401,14 @@ describe('POST /signup', () => {
     expect(setUserEmail).toHaveBeenCalledWith('ada', 'Ada@Example.com')
   })
 
-  test('stores neither without them', async () => {
+  test('requires email before account creation', async () => {
     vi.mocked(db.query).mockResolvedValue({ rowCount: 0, rows: [] } as never)
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
       .send({ display_name: '', email: '', password: 'secret', username: 'ada' })
 
-    expect(response.status).toBe(200)
+    expect(response.status).toBe(400)
     expect(db.upsertUserSettings).not.toHaveBeenCalled()
     expect(setUserEmail).not.toHaveBeenCalled()
   })
@@ -363,7 +462,7 @@ describe('POST /signup', () => {
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ display_name, password: 'secret', username: 'ada' })
+      .send({ email: 'alice@example.com', display_name, password: 'secret', username: 'ada' })
 
     expect(response.status).toBe(400)
     expect(response.body.error).toEqual({
@@ -375,7 +474,7 @@ describe('POST /signup', () => {
   test('answers 400 without a password', async () => {
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ username: 'ada' })
+      .send({ email: 'alice@example.com', username: 'ada' })
 
     expect(response.status).toBe(400)
     expect(response.body.error).toHaveProperty('password')
@@ -388,7 +487,7 @@ describe('POST /signup', () => {
 
     const response = await supertest(buildApp({ signupMode: 'open' }))
       .post('/signup')
-      .send({ password: 'secret', username: 'gone' })
+      .send({ email: 'alice@example.com', password: 'secret', username: 'gone' })
 
     expect(response.status).toBe(409)
     expect(response.body.error).toBe('Username already exists')
@@ -421,5 +520,36 @@ describe('GET /status', () => {
       buildApp({ settings: { contact_fediverse: 'fiddur@aurboda.net', contact_reddit: 'fiddur' } }),
     ).get('/status')
     expect(set.body).toMatchObject({ contact_fediverse: 'fiddur@aurboda.net', contact_reddit: 'fiddur' })
+  })
+})
+
+describe('public administrator reset requests', () => {
+  test('accepts an email without looking up or disclosing an account', async () => {
+    const app = buildApp()
+    const response = await supertest(app)
+      .post('/account/password-reset/request')
+      .send({ email: 'Nobody@Example.com' })
+    expect(response.status).toBe(200)
+    expect(response.body.success).toBe(true)
+    expect(requestReset).toHaveBeenCalledWith('Nobody@Example.com')
+    expect(response.headers['cache-control']).toBe('no-store')
+  })
+  test.each(['', 'invalid', 'x\n@example.com'])('rejects invalid email %j', async (email) => {
+    expect((await supertest(buildApp()).post('/account/password-reset/request').send({ email })).status).toBe(
+      400,
+    )
+  })
+  test('limits requests even from private addresses', async () => {
+    const app = buildApp()
+    for (let i = 0; i < 3; i++) {
+      expect(
+        (await supertest(app).post('/account/password-reset/request').send({ email: 'ada@example.com' }))
+          .status,
+      ).toBe(200)
+    }
+    expect(
+      (await supertest(app).post('/account/password-reset/request').send({ email: 'other@example.com' }))
+        .status,
+    ).toBe(429)
   })
 })

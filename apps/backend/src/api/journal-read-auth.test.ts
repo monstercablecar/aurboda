@@ -3,6 +3,7 @@ import request from 'supertest'
 import { beforeEach, expect, test, vi } from 'vitest'
 
 import type { CentralDb, OAuthToken } from '../services/central-db.ts'
+import type * as OAuth from '../services/oauth.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 
 import { createAuth } from '../auth.ts'
@@ -13,6 +14,21 @@ import { createJournalReadAuth } from './journal-read-auth.ts'
 
 vi.mock('../db/index.ts', () => ({ migrateSchemaIfNeeded: vi.fn(async () => {}) }))
 vi.mock('../services/audit-log.ts', () => ({ auditWarn: vi.fn() }))
+vi.mock('../services/oauth.ts', async (original) => ({
+  ...(await original<typeof OAuth>()),
+  validateAccessIdentity: vi.fn(async (_deps, token: string) => {
+    const stored = grants.get(token)
+    if (
+      !stored ||
+      stored.revoked ||
+      stored.expires_at.getTime() <= Date.now() ||
+      !['read', 'read write'].includes(stored.scope ?? '')
+    ) {
+      return null
+    }
+    return { username: stored.username, scope: stored.scope }
+  }),
+}))
 vi.mock('../services/journal.ts', () => ({
   getJournalEntry: vi.fn(async (user: string, id: string) => {
     if (id !== entryId || user !== 'alice') throw httpError(404, 'Journal entry not found.')

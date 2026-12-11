@@ -29,7 +29,11 @@ const okExporter = (body = 'dump-bytes'): DumpExporter & { runs: number } => {
   return exporter
 }
 
-const buildApp = (exporter: DumpExporter, now = () => NOW) => {
+const buildApp = (
+  exporter: DumpExporter,
+  now = () => NOW,
+  getPasswordResetId: (user: string) => Promise<string | null> = async () => null,
+) => {
   const tokens = createExportTokens(SECRET)
   const app = express()
   app.use(express.json())
@@ -48,7 +52,17 @@ const buildApp = (exporter: DumpExporter, now = () => NOW) => {
     next()
   }
   const requestDumpLink = createDumpLinkIssuer({ apiBaseUrl: 'http://api.test', exporter, tokens })
-  app.use('/export', createExportRouter({ authMiddleware, exporter, now, requestDumpLink, tokens }))
+  app.use(
+    '/export',
+    createExportRouter({
+      authMiddleware,
+      exporter,
+      now,
+      requestDumpLink,
+      tokens,
+      getPasswordResetId,
+    }),
+  )
   return { app, tokens }
 }
 
@@ -190,4 +204,21 @@ describe('GET /export/dump', () => {
     expect(res.status).toBe(409)
     expect(res.body.error).toBe('An export is already running')
   })
+})
+
+test('existing export links cannot start a download while password change is required or status is unavailable', async () => {
+  for (const lookup of [
+    async () => 'pending-reset',
+    async (): Promise<string | null> => {
+      throw new Error('synthetic status outage')
+    },
+  ]) {
+    const exporter = okExporter()
+    const { app, tokens } = buildApp(exporter, () => NOW, lookup)
+    const { token } = tokens.createExportToken('alice', 600, NOW)
+    const result = await supertest(app).get('/export/dump').query({ token })
+    expect([403, 503]).toContain(result.status)
+    expect(result.headers['content-disposition']).toBeUndefined()
+    expect(exporter.runs).toBe(0)
+  }
 })

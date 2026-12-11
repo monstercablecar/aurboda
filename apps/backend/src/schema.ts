@@ -9,18 +9,24 @@ import { activitiesTables } from './schema/activities.ts'
  * See docs/data-storage.md for design decisions and data flow documentation.
  */
 import { activityFeaturesTables } from './schema/activity-features.ts'
+import { adhdTables } from './schema/adhd.ts'
+import { checkInsTables } from './schema/check-ins.ts'
 import { journalTables } from './schema/journal.ts'
 import { locationsTables } from './schema/locations.ts'
 import { mealsTables } from './schema/meals.ts'
 import { metricsTables } from './schema/metrics.ts'
 import { nativeTaskTables } from './schema/native-tasks.ts'
+import { notificationsTables } from './schema/notifications.ts'
 import { peopleTables } from './schema/people.ts'
 import { pharmacologyTables } from './schema/pharmacology.ts'
+import { privateLinkTables } from './schema/private-links.ts'
 import { productivityTables } from './schema/productivity.ts'
+import { reminderTables } from './schema/reminders.ts'
 import { reportsTables } from './schema/reports.ts'
 import { socialTables } from './schema/social.ts'
 import { systemTables } from './schema/system.ts'
 import { tracksTables } from './schema/tracks.ts'
+import { treatmentCheckinTables } from './schema/treatment-checkins.ts'
 
 export {
   aurbodaOnlyMetrics,
@@ -33,10 +39,12 @@ export {
   hrZoneMetrics,
   isContextualHrvMetric,
   isHrZoneMetric,
+  isTimeWeightedMetric,
   isValidMetric,
   isValidMetricOrCustom,
   metricUnits,
   sumMetrics,
+  timeWeightedMetrics,
   validMetrics,
   type ActivityType,
   type CustomMetricDefinition,
@@ -52,14 +60,20 @@ export const SCHEMA_VERSION = 1
  * Assembled from per-domain SQL modules under `schema/`.
  */
 export const createTableStatements: Record<string, string> = {
+  ...checkInsTables,
+  ...adhdTables,
   ...journalTables,
   ...peopleTables,
+  ...privateLinkTables,
   ...activitiesTables,
   ...activityFeaturesTables,
   ...locationsTables,
   ...mealsTables,
   ...metricsTables,
   ...pharmacologyTables,
+  ...treatmentCheckinTables,
+  ...notificationsTables,
+  ...reminderTables,
   ...productivityTables,
   ...reportsTables,
   ...socialTables,
@@ -77,9 +91,15 @@ export const createTableStatements: Record<string, string> = {
  *  - meals + food_items before meal_food_items (FK)
  *  - deduction_rules before deduction_rule_runs (FK)
  *  - tag_definitions before tags (FK)
- *  - activities before activity_tracks, routes, activity_routes (FK)
+ *  - activities before activity_tracks, routes, activity_routes, segments, segment_efforts (FK)
  */
 export const tableCreationOrder = [
+  'check_in_forms',
+  'check_in_form_versions',
+  'check_ins',
+  'check_in_requests',
+  'check_ins_indexes',
+  ...Object.keys(adhdTables),
   ...Object.keys(journalTables),
   ...Object.keys(nativeTaskTables),
   ...Object.keys(peopleTables),
@@ -96,6 +116,9 @@ export const tableCreationOrder = [
   'activities_created_at',
   'activities_updated_at',
   'activities_indexes',
+  'check_in_metric_outputs',
+  'check_in_activity_outputs',
+  ...Object.keys(privateLinkTables),
   'activity_override_targets',
   'activity_override_targets_indexes',
   'activity_override_targets_trigger',
@@ -106,9 +129,18 @@ export const tableCreationOrder = [
   'routes_indexes',
   'activity_routes',
   'activity_routes_indexes',
+  'segments',
+  'segments_indexes',
+  'segment_efforts',
+  'segment_efforts_indexes',
+  'suggested_segments',
+  'suggested_segments_indexes',
+  'activity_tracks_segments_suggested_at',
   'activity_features',
   'item_value_aliases',
   'item_value_aliases_indexes',
+  'item_value_identities',
+  'item_value_identities_indexes',
   'meals',
   'meals_indexes',
   'meal_log_completed',
@@ -141,6 +173,9 @@ export const tableCreationOrder = [
   'tags_indexes',
   'productivity',
   'productivity_indexes',
+  'activitywatch_projection',
+  'activitywatch_observations',
+  'android_usage_observations',
   'screentime_categories',
   'screentime_categories_indexes',
   'lab_results',
@@ -148,8 +183,10 @@ export const tableCreationOrder = [
   'reports',
   'reports_indexes',
   'report_entries',
+  'report_entries_reported_value',
   'report_entries_indexes',
   'oauth_tokens',
+  'oauth_tokens_refused_at',
   'sync_state',
   'uploaded_icons',
   'custom_metrics',
@@ -216,6 +253,7 @@ export const tableCreationOrder = [
   'challenge_participations',
   'challenge_participations_indexes',
   'challenge_participations_protocol_column',
+  'challenge_participations_host_checked_column',
   'challenge_left',
   'challenge_left_token_column',
   'feed_posts',
@@ -234,6 +272,7 @@ export const tableCreationOrder = [
   'autoshare_rules_max_age_hours',
   'autoshare_rules_include_exercises',
   'autoshare_rules_tags',
+  'autoshare_rules_delay_minutes',
   'autoshare_suppressions',
   'feed_posts_indexes',
   'feed_posts_keyset_index',
@@ -279,6 +318,20 @@ export const tableCreationOrder = [
   'deduction_rule_runs_indexes',
   'webauthn_credentials',
   'webauthn_credentials_indexes',
+  'notifications',
+  'notifications_actions',
+  'notifications_indexes',
+  'notifications_live_events',
+  'notification_delivery_state',
+  'notification_browser_deliveries',
+  'notification_preferences',
+  'custom_reminder_state',
+  'treatment_type_checkin_plan',
+  'treatment_checkin_plans',
+  'treatment_checkins',
+  'treatment_checkins_indexes',
+  'custom_reminders',
+  'custom_reminders_indexes',
 ]
 
 // Health Connect mappings are in schema-health-connect.ts — re-export for convenience

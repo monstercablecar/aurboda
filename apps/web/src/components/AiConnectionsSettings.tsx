@@ -11,7 +11,7 @@ import { SettingsSection } from './SettingsSection'
 const permissionLabel = (scope: string | null): string => {
   if (scope === 'read') return 'Read-only analysis'
   if (scope === 'read write') return 'Read and write'
-  if (scope === null) return 'Legacy full access — reconnect for read-only'
+  if (scope === null) return 'Access blocked — reconnect to authorize permissions'
   return 'Unrecognized permissions — reconnect to review access'
 }
 
@@ -19,10 +19,8 @@ const combineConnections = (connections: OAuthConnectionsResponse['connections']
   const clients = new Map<string, OAuthConnectionsResponse['connections'][number]>()
   for (const connection of connections) {
     const existing = clients.get(connection.client_id)
-    if (
-      !existing ||
-      (existing.scope !== null && (connection.scope === null || connection.scope === 'read write'))
-    ) {
+    const rank = (scope: string | null) => (scope === 'read write' ? 2 : scope === 'read' ? 1 : 0)
+    if (!existing || rank(connection.scope) > rank(existing.scope)) {
       clients.set(connection.client_id, connection)
     }
   }

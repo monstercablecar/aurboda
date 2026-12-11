@@ -9,6 +9,7 @@ import request from 'supertest'
 import { beforeEach, expect, test, vi } from 'vitest'
 
 import type { CentralDb, OAuthToken } from '../services/central-db.ts'
+import type * as OAuth from '../services/oauth.ts'
 
 import { createAuth } from '../auth.ts'
 import { httpError } from '../http-error.ts'
@@ -19,12 +20,12 @@ const stamp = '2026-11-13T12:00:00.000Z'
 const userIds = {
   alice: '00000000-0000-4000-8000-000000000001',
   bob: '00000000-0000-4000-8000-000000000002',
-  admin: '00000000-0000-4000-8000-000000000003',
+  account_admin: '00000000-0000-4000-8000-000000000003',
 }
 const fileIds = {
   alice: '00000000-0000-4000-8000-000000000011',
   bob: '00000000-0000-4000-8000-000000000012',
-  admin: '00000000-0000-4000-8000-000000000013',
+  account_admin: '00000000-0000-4000-8000-000000000013',
 }
 type User = keyof typeof userIds
 const entries = new Map<string, JournalEntry>()
@@ -70,12 +71,19 @@ vi.mock('../services/journal.ts', async (original) => ({
   listJournalTemplates: vi.fn(async () => []),
 }))
 const auth = createAuth('very very secretvery very secret')
-const centralDb = {
-  getOAuthToken: async (token: string) => {
+vi.mock('../services/oauth.ts', async (original) => ({
+  ...(await original<typeof OAuth>()),
+  validateAccessIdentity: vi.fn(async (_deps, token: string) => {
     const grant = grants.get(token)
-    return grant?.revoked ? null : (grant ?? null)
-  },
-} as unknown as CentralDb
+    return grant &&
+      !grant.revoked &&
+      grant.expires_at.getTime() > Date.now() &&
+      ['read', 'read write'].includes(grant.scope ?? '')
+      ? { username: grant.username, scope: grant.scope }
+      : null
+  }),
+}))
+const centralDb = { getPasswordResetId: async () => null } as unknown as CentralDb
 const app = express().use('/mcp', createMcpRouter(auth, { centralDb }))
 const post = (token: string, method: string, params: unknown = {}) =>
   request(app)
@@ -219,7 +227,7 @@ test('read-only discovery advertises actual Journal readers without granting wri
   expect(described.unknown).toContain('update_journal_entry')
 })
 
-test.each(['alice', 'bob', 'admin'] as User[])(
+test.each(['alice', 'bob', 'account_admin'] as User[])(
   'Journal list/search/read/media bind %s to authenticated identity',
   async (user) => {
     const token = `aur_at_${user}`
@@ -268,7 +276,7 @@ test('filters and bounded pagination pass through to the same service', async ()
   expect(invalid.error ?? invalid.result?.isError).toBeTruthy()
 })
 
-test.each(['alice', 'admin'] as User[])(
+test.each(['alice', 'account_admin'] as User[])(
   '%s cannot cross-read, search, update, delete or fetch media for bob',
   async (user) => {
     const token = auth.createToken(user)

@@ -1,13 +1,13 @@
+import './integration-theme.css'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import axios from 'axios'
 import { render } from 'preact'
 import { LocationProvider, Route, Router, useLocation } from 'preact-iso'
 
-import { appContentClass, useBrandTitle } from './branding.js'
-import './branding.css'
 import { Footer } from './components/Footer.jsx'
 import { GuestBar } from './components/GuestBar.jsx'
 import { Header } from './components/Header.jsx'
+import { PasswordChangeBoundary } from './components/PasswordChangeBoundary'
 import { PlanBanner } from './components/PlanBanner.jsx'
 import { SessionBoundary } from './components/SessionBoundary'
 import { Sidebar } from './components/Sidebar.jsx'
@@ -21,6 +21,7 @@ import './style.css'
 
 const ActivityTypeItem = lazyPage(() => import('./pages/ActivityTypeItem/index.jsx'), 'ActivityTypeItem')
 const ActivityTypeMeta = lazyPage(() => import('./pages/ActivityTypeMeta/index.jsx'), 'ActivityTypeMeta')
+const MuscleGroup = lazyPage(() => import('./pages/MuscleGroup/index.jsx'), 'MuscleGroup')
 const ActivityTypes = lazyPage(() => import('./pages/ActivityTypes/index.jsx'), 'ActivityTypes')
 const AddData = lazyPage(() => import('./pages/AddData/index.jsx'), 'AddData')
 const AdminSettings = lazyPage(() => import('./pages/AdminSettings/index.jsx'), 'AdminSettings')
@@ -33,6 +34,7 @@ const Chart = lazyPage(() => import('./pages/Chart/index.jsx'), 'Chart')
 const Correlations = lazyPage(() => import('./pages/Correlations/index.jsx'), 'Correlations')
 const Dashboards = lazyPage(() => import('./pages/Dashboards/index.jsx'), 'Dashboards')
 const Data = lazyPage(() => import('./pages/Data/index.jsx'), 'Data')
+const Usage = lazyPage(() => import('./pages/Usage/index.jsx'), 'Usage')
 const ActivityWatchAndroidSource = lazyPage(
   () => import('./pages/DataSources/ActivityWatchAndroidSource.jsx'),
   'ActivityWatchAndroidSource',
@@ -49,6 +51,14 @@ const AurbodaSource = lazyPage(() => import('./pages/DataSources/AurbodaSource.j
 const CalendarsSource = lazyPage(() => import('./pages/DataSources/CalendarsSource.jsx'), 'CalendarsSource')
 const GarminSource = lazyPage(() => import('./pages/DataSources/GarminSource.jsx'), 'GarminSource')
 const GravlSource = lazyPage(() => import('./pages/DataSources/GravlSource.jsx'), 'GravlSource')
+const HomeAssistantSource = lazyPage(
+  () => import('./pages/DataSources/HomeAssistantSource.jsx'),
+  'HomeAssistantSource',
+)
+const ADHD = lazyPage(() => import('./pages/ADHD/index.jsx'), 'ADHD')
+const CheckIns = lazyPage(() => import('./pages/CheckIns/index.jsx'), 'CheckIns')
+const CheckInEditor = lazyPage(() => import('./pages/CheckIns/Editor.jsx'), 'CheckInEditor')
+const CheckInFill = lazyPage(() => import('./pages/CheckIns/FillIn.jsx'), 'CheckInFill')
 const DataSources = lazyPage(() => import('./pages/DataSources/index.jsx'), 'DataSources')
 const LastFmSource = lazyPage(() => import('./pages/DataSources/LastFmSource.jsx'), 'LastFmSource')
 const OuraSource = lazyPage(() => import('./pages/DataSources/OuraSource.jsx'), 'OuraSource')
@@ -71,22 +81,40 @@ const Goals = lazyPage(() => import('./pages/Goals/index.jsx'), 'Goals')
 const Help = lazyPage(() => import('./pages/Help/index.jsx'), 'Help')
 const Home = lazyPage(() => import('./pages/Home/index.jsx'), 'Home')
 const Login = lazyPage(() => import('./pages/Login/index.jsx'), 'Login')
+const LoginOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'LoginOidc')
+const SignupOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'SignupOidc')
+const LinkOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'LinkOidc')
+const PasswordResetRequest = lazyPage(
+  () => import('./pages/PasswordResetRequest.jsx'),
+  'PasswordResetRequest',
+)
+const PasswordResetRequests = lazyPage(
+  () => import('./pages/AdminUsers/PasswordResetRequests.jsx'),
+  'PasswordResetRequests',
+)
+const Recover = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'Recover')
+const RecoverRequest = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'RecoverRequest')
+const VerifyEmail = lazyPage(() => import('./pages/AccountRecovery/index.jsx'), 'VerifyEmail')
 const Meals = lazyPage(() => import('./pages/Meals/index.jsx'), 'Meals')
 const MealDetail = lazyPage(() => import('./pages/Meals/MealDetail.jsx'), 'MealDetail')
 const MealTypeMeta = lazyPage(() => import('./pages/MealTypeMeta/index.jsx'), 'MealTypeMeta')
 const MetricMeta = lazyPage(() => import('./pages/MetricMeta/index.jsx'), 'MetricMeta')
+const Notifications = lazyPage(() => import('./pages/Notifications/index.jsx'), 'Notifications')
 const OfficialFeed = lazyPage(() => import('./pages/OfficialFeed/index.jsx'), 'OfficialFeed')
 const PublicTag = lazyPage(() => import('./pages/PublicTag/index.jsx'), 'PublicTag')
 const Places = lazyPage(() => import('./pages/Places/index.jsx'), 'Places')
 const RoutesPage = lazyPage(() => import('./pages/Routes/index.jsx'), 'Routes')
 const RouteDetailPage = lazyPage(() => import('./pages/Routes/RouteDetail.jsx'), 'RouteDetail')
 const FoghousePrivacy = lazyPage(() => import('./pages/FoghousePrivacy/index.jsx'), 'FoghousePrivacy')
+const SegmentsPage = lazyPage(() => import('./pages/Segments/index.jsx'), 'Segments')
+const SegmentDetailPage = lazyPage(() => import('./pages/Segments/SegmentDetail.jsx'), 'SegmentDetail')
 const Privacy = lazyPage(() => import('./pages/Privacy/index.jsx'), 'Privacy')
 const PublicResource = lazyPage(() => import('./pages/PublicDashboard/index.jsx'), 'PublicResource')
 const PublicArticles = lazyPage(() => import('./pages/PublicArticles/index.jsx'), 'PublicArticles')
 const PublicProfile = lazyPage(() => import('./pages/PublicProfile/index.jsx'), 'PublicProfile')
 const PublicPost = lazyPage(() => import('./pages/PublicPost/index.jsx'), 'PublicPost')
 const AddReport = lazyPage(() => import('./pages/Reports/AddReport.jsx'), 'AddReport')
+const ImportReports = lazyPage(() => import('./pages/Reports/ImportReports.jsx'), 'ImportReports')
 const Reports = lazyPage(() => import('./pages/Reports/index.jsx'), 'Reports')
 const ReportDetail = lazyPage(() => import('./pages/Reports/ReportDetail.jsx'), 'ReportDetail')
 const CategoryDetail = lazyPage(
@@ -100,6 +128,9 @@ const ScreentimeCategories = lazyPage(
 const Settings = lazyPage(() => import('./pages/Settings/index.jsx'), 'Settings')
 const Signup = lazyPage(() => import('./pages/Signup/index.jsx'), 'Signup')
 const Sleep = lazyPage(() => import('./pages/Sleep/index.jsx'), 'Sleep')
+const Strength = lazyPage(() => import('./pages/Strength/index.jsx'), 'Strength')
+const StrengthLog = lazyPage(() => import('./pages/Strength/Session.jsx'), 'StrengthLog')
+const StrengthSession = lazyPage(() => import('./pages/Strength/Session.jsx'), 'StrengthSession')
 const Terms = lazyPage(() => import('./pages/Terms/index.jsx'), 'Terms')
 const Timeline = lazyPage(() => import('./pages/Timeline/index.jsx'), 'Timeline')
 const Assessments = lazyPage(() => import('./pages/Assessments/index'), 'Assessments')
@@ -110,6 +141,7 @@ const Journal = lazyPage(() => import('./pages/Journal/index'), 'Journal')
 const People = lazyPage(() => import('./pages/People/index'), 'People')
 const WorkMetrics = lazyPage(() => import('./pages/WorkMetrics/index'), 'WorkMetrics')
 const SimpleFood = lazyPage(() => import('./pages/SimpleFood/index'), 'SimpleFood')
+const TrainingLoad = lazyPage(() => import('./pages/TrainingLoad/index.jsx'), 'TrainingLoad')
 
 function AppShell() {
   const { path } = useLocation()
@@ -117,7 +149,6 @@ function AppShell() {
   // all web chrome (header, sidebar, footer) and just render page content.
   const embedded = isEmbedded()
   const isLoggedIn = Boolean(auth.value.token)
-  useBrandTitle(path, isLoggedIn)
   const showNav = !embedded && shouldShowNav(path, isLoggedIn)
   const showGuestBar = !embedded && shouldShowGuestBar(path, isLoggedIn)
   // Shown in the native app's WebView too: Android users would otherwise only see the 402s.
@@ -127,7 +158,7 @@ function AppShell() {
     <>
       {showNav && <Header />}
       {showNav && <Sidebar />}
-      <div class={appContentClass(path)}>
+      <div class="app-content">
         {showGuestBar && <GuestBar />}
         {showPlanBanner && <PlanBanner />}
         <main>
@@ -145,6 +176,14 @@ function AppShell() {
             <Route path="/tags/:tag" component={PublicTag} />
             <Route path="/login" component={Login} />
             <Route path="/signup" component={Signup} />
+            <Route path="/login/oidc" component={LoginOidc} />
+            <Route path="/signup/oidc" component={SignupOidc} />
+            <Route path="/settings/oidc-link" component={LinkOidc} />
+            <Route path="/forgot-password" component={PasswordResetRequest} />
+            <Route path="/admin/password-reset-requests" component={PasswordResetRequests} />
+            <Route path="/recover-request" component={RecoverRequest} />
+            <Route path="/recover" component={Recover} />
+            <Route path="/verify-email" component={VerifyEmail} />
             <Route path="/privacy" component={Privacy} />
             <Route path="/foghouse-privacy" component={FoghousePrivacy} />
             <Route path="/terms" component={Terms} />
@@ -156,6 +195,11 @@ function AppShell() {
             <Route path="/journal/prompted" component={Journal} />
             <Route path="/resources" component={Resources} />
             <Route path="/assessments" component={Assessments} />
+            <Route path="/check-ins/new" component={CheckInEditor} />
+            <Route path="/check-ins/:id/edit" component={CheckInEditor} />
+            <Route path="/check-ins/:id" component={CheckInFill} />
+            <Route path="/adhd" component={ADHD} />
+            <Route path="/check-ins" component={CheckIns} />
             <Route path="/treatments" component={Treatments} />
             <Route path="/simple-food" component={SimpleFood} />
             <Route path="/timeline" component={Timeline} />
@@ -167,19 +211,28 @@ function AppShell() {
             <Route path="/meals" component={Meals} />
             <Route path="/meal-type/:name" component={MealTypeMeta} />
             <Route path="/reports/add" component={AddReport} />
+            <Route path="/reports/import" component={ImportReports} />
             <Route path="/reports/:id" component={ReportDetail} />
             <Route path="/reports" component={Reports} />
             <Route path="/detail/:type/:id" component={EntityDetail} />
             <Route path="/feed" component={Feed} />
             <Route path="/activity-type/:name/item/:field/:value" component={ActivityTypeItem} />
+            <Route path="/activity-type/:name/muscle/:field/:group" component={MuscleGroup} />
             <Route path="/activity-type/:name" component={ActivityTypeMeta} />
             <Route path="/metric/:metricName" component={MetricMeta} />
+            <Route path="/strength/session/:id" component={StrengthSession} />
+            <Route path="/strength/live" component={StrengthSession} />
+            <Route path="/strength/log" component={StrengthLog} />
+            <Route path="/strength" component={Strength} />
             <Route path="/sleep" component={Sleep} />
+            <Route path="/training-load" component={TrainingLoad} />
             <Route path="/correlations" component={Correlations} />
             <Route path="/chart" component={Chart} />
             <Route path="/places" component={Places} />
             <Route path="/routes/:id" component={RouteDetailPage} />
             <Route path="/routes" component={RoutesPage} />
+            <Route path="/segments/:id" component={SegmentDetailPage} />
+            <Route path="/segments" component={SegmentsPage} />
             <Route path="/data-sources" component={DataSources} />
             <Route path="/data-sources/aurboda" component={AurbodaSource} />
             <Route path="/data-sources/android-app" component={AndroidAppSource} />
@@ -188,10 +241,12 @@ function AppShell() {
             <Route path="/data-sources/strava" component={StravaSource} />
             <Route path="/data-sources/gravl" component={GravlSource} />
             <Route path="/data-sources/activitywatch-desktop" component={ActivityWatchDesktopSource} />
+            <Route path="/usage" component={Usage} />
             <Route path="/data-sources/activitywatch-android" component={ActivityWatchAndroidSource} />
             <Route path="/data-sources/rescue-time" component={RescueTimeSource} />
             <Route path="/data-sources/lastfm" component={LastFmSource} />
             <Route path="/data-sources/owntracks" component={OwnTracksSource} />
+            <Route path="/data-sources/home-assistant" component={HomeAssistantSource} />
             <Route path="/data-sources/calendars" component={CalendarsSource} />
             <Route path="/activity-types" component={ActivityTypes} />
             <Route path="/deduction-rules/:id" component={DeductionRuleDetail} />
@@ -199,6 +254,7 @@ function AppShell() {
             <Route path="/screentime-categories/:id" component={CategoryDetail} />
             <Route path="/screentime-categories" component={ScreentimeCategories} />
             <Route path="/settings" component={Settings} />
+            <Route path="/notifications" component={Notifications} />
             <Route path="/audit-log" component={AuditLog} />
             <Route path="/admin" component={AdminSettings} />
             <Route path="/admin/users" component={AdminUsers} />
@@ -217,7 +273,9 @@ export function App() {
   return (
     <SessionBoundary>
       <LocationProvider>
-        <AppShell />
+        <PasswordChangeBoundary>
+          <AppShell />
+        </PasswordChangeBoundary>
         <ReactQueryDevtools initialIsOpen={false} />
       </LocationProvider>
     </SessionBoundary>

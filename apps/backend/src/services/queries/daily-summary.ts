@@ -37,13 +37,16 @@ import { getPlaceVisits, type PlaceVisit } from '../locations.ts'
 import { toMetricEntityId } from '../metric-entity-id.ts'
 import { toNoteReplyData } from '../notes.ts'
 import { maxOf, minOf } from '../numeric-extremes.ts'
+import { allocateProductivity } from '../productivity-union.ts'
 import {
   categoryPathToString,
   getScreentimeCategoryPath,
   isCategoryExcluded,
 } from '../screentime-activities.ts'
 import { computeHrZoneSecs, getEffectiveHrZones } from '../settings.ts'
+import { getSleepDebtForDate } from '../sleep-debt.ts'
 import { computeSleepMinutes } from '../sleep-duration.ts'
+import { sampleMean } from '../time-weighted-mean.ts'
 import { buildCategoryMap, getCommentsMap } from './types.ts'
 
 /**
@@ -218,6 +221,7 @@ export const buildMetricsToday = async (
   for (const [metric, list] of grouped) {
     const sorted = [...list].sort((a, b) => a.time.getTime() - b.time.getTime())
     const values = sorted.map((e) => e.value)
+    const series = sorted.map((e): [Date, number] => [e.time, e.value])
     const summaryEntries: DailySummaryMetricEntry[] = sorted.map((e) => {
       const note = noteFor(e)
       const entry: DailySummaryMetricEntry = {
@@ -230,7 +234,7 @@ export const buildMetricsToday = async (
     })
     const last = sorted[sorted.length - 1]
     result[metric] = {
-      avg: values.reduce((a, b) => a + b, 0) / values.length,
+      avg: sampleMean(metric, series) ?? 0,
       count: values.length,
       entries: summaryEntries,
       latest: last.value,
@@ -342,6 +346,7 @@ export async function getDailySummary(
     stressData,
     metricsToday,
     metricsLatest,
+    sleepDebt,
   ] = await Promise.all([
     getTimeSeries(user, 'heart_rate', start, end),
     getTimeSeries(user, 'steps', start, end),
@@ -363,13 +368,14 @@ export async function getDailySummary(
     getTimeSeries(user, 'stress_level', start, end),
     buildMetricsToday(user, dailySummaryMetrics, start, end),
     buildMetricsLatest(user, dailySummaryMetrics),
+    getSleepDebtForDate(user, date.toISOString().slice(0, 10), tz),
   ])
 
   const heartRates = heartRateData.map(([, value]) => value)
   const heartRateStats: HeartRateStats | null =
     heartRates.length > 0
       ? {
-          avg: Math.round(heartRates.reduce((a, b) => a + b, 0) / heartRates.length),
+          avg: Math.round(sampleMean('heart_rate', heartRateData) ?? 0),
           count: heartRates.length,
           max: maxOf(heartRates) ?? 0,
           min: minOf(heartRates) ?? 0,
@@ -403,7 +409,7 @@ export async function getDailySummary(
             very_productive_sec: 0,
           }
 
-          for (const record of productivity) {
+          for (const record of allocateProductivity(productivity, start, end)) {
             totals.total_duration_sec += record.duration_sec
             const score =
               record.productivity ?? categoryScoreMap.get(JSON.stringify(record.resolved_category ?? []))
@@ -412,12 +418,13 @@ export async function getDailySummary(
               if (score >= 2) totals.very_productive_sec += record.duration_sec
               if (score <= -1) totals.distracting_sec += record.duration_sec
             }
-            const cat = record.resolved_category
-            const isExcl = cat !== undefined && isCategoryExcluded(cat, excludedCategoryPaths)
-            if (!isExcl) {
-              const key = JSON.stringify(cat ?? [])
-              productivityCategoryMap.set(key, (productivityCategoryMap.get(key) ?? 0) + record.duration_sec)
-            }
+          }
+          const included = productivity.filter(
+            (r) => !isCategoryExcluded(r.resolved_category ?? [], excludedCategoryPaths),
+          )
+          for (const record of allocateProductivity(included, start, end)) {
+            const key = JSON.stringify(record.resolved_category ?? [])
+            productivityCategoryMap.set(key, (productivityCategoryMap.get(key) ?? 0) + record.duration_sec)
           }
 
           const categories = [...productivityCategoryMap.entries()]
@@ -620,6 +627,7 @@ export async function getDailySummary(
         start_time: p.start_time.toISOString(),
       })),
     productivity: productivitySummary,
+    sleep_debt: sleepDebt,
     sleep_sessions: sleepSessionSummaries,
     steps: { total: totalSteps },
     stress_zones: stressZones,

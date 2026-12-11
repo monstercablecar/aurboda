@@ -1,0 +1,124 @@
+name: Fork Android release
+
+# Changing the request in a reviewed PR is the explicit release action.
+# No APK is published for ordinary source changes or pull_request events.
+on:
+  push:
+    branches: [feat/foghouse-customizations]
+    paths: [.github/fork-android-release.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: fork-android-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.repository == 'monstercablecar/aurboda' && github.ref == 'refs/heads/feat/foghouse-customizations'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Wait for exact-head CI and validate release request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/fork_android_release.py preflight --wait
+
+  build:
+    needs: preflight
+    runs-on: ubuntu-latest
+    environment: fork-android-signing
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: pnpm
+      - name: Install locked dependencies and generate models
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @aurboda/api-spec build
+          pnpm --filter @aurboda/api-spec generate
+      - name: Run Android and release-control tests before signing
+        run: |
+          python3 -m unittest discover -s scripts -p 'fork_android_release_test.py'
+          apps/android/gradlew -p apps/android testGithubDebugUnitTest
+      - name: Configure private fork signing
+        env:
+          FORK_ANDROID_KEYSTORE_BASE64: ${{ secrets.FORK_ANDROID_KEYSTORE_BASE64 }}
+          FORK_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.FORK_ANDROID_KEYSTORE_PASSWORD }}
+          FORK_ANDROID_KEY_PASSWORD: ${{ secrets.FORK_ANDROID_KEY_PASSWORD }}
+        run: python3 scripts/fork_android_release.py configure-signing
+      - name: Build signed fork APK
+        env:
+          FORK_ANDROID_RELEASE: '1'
+          AURBODA_SOURCE_COMMIT: ${{ github.sha }}
+          VERSION_JSON_URL: https://github.com/monstercablecar/aurboda/releases/latest/download/version.json
+        run: |
+          export VERSION_CODE="$(python3 -c 'import json; print(json.load(open(".github/fork-android-release.json"))["version_code"])')"
+          apps/android/gradlew -p apps/android assembleGithubRelease
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/fork-release.jks" apps/android/local.properties
+      - name: Verify signature, package, channel and release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/fork-apk-assets"
+          cp apps/android/app/build/outputs/apk/github/release/app-github-release.apk "$RUNNER_TEMP/fork-apk-assets/aurboda.apk"
+          python3 scripts/fork_android_release.py prepare --directory "$RUNNER_TEMP/fork-apk-assets"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fork-apk-release
+          path: ${{ runner.temp }}/fork-apk-assets/
+          retention-days: 30
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: fork-android-publish
+    permissions:
+      contents: write
+      checks: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools build-tools;36.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: fork-apk-release
+          path: ${{ runner.temp }}/fork-apk-assets
+      - name: Publish verified draft atomically and check public downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/fork_android_release.py publish --directory "$RUNNER_TEMP/fork-apk-assets"

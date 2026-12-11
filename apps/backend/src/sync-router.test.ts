@@ -2,6 +2,17 @@ import express from 'express'
 import request from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { importAndroidUsage } from './services/android-usage.ts'
+
+vi.mock('./services/android-usage.ts', () => ({
+  importAndroidUsage: vi.fn(async (_user, body) => ({
+    success: true,
+    batch_id: body.batch_id,
+    records_stored: body.sessions.length,
+  })),
+  getAndroidUsageStatus: vi.fn(async () => ({ success: true, devices: [] })),
+}))
+
 import { createSyncRouter, type SyncRouterDeps } from './sync-router.ts'
 
 describe('sync router', () => {
@@ -62,6 +73,52 @@ describe('sync router', () => {
   })
 
   describe('route ordering - specific routes before generic', () => {
+    test('native usage reaches its own handler before the Health Connect catch-all', async () => {
+      const body = {
+        device_id: '11111111-1111-4111-8111-111111111111',
+        batch_id: '22222222-2222-4222-8222-222222222222',
+        sessions: [
+          {
+            package_name: 'test.app',
+            start: '2026-01-01T12:00:00Z',
+            end: '2026-01-01T12:01:00Z',
+            end_reason: 2,
+            parser_version: 1,
+          },
+        ],
+      }
+      const response = await request(createTestApp()).post('/sync/android-usage').send(body)
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ success: true, batch_id: body.batch_id, records_stored: 1 })
+      expect(importAndroidUsage).toHaveBeenCalledWith('testuser', body)
+      expect(mockDeps.processHealthConnectBatch).not.toHaveBeenCalled()
+      expect((await request(createTestApp()).get('/sync/android-usage/status')).body).toEqual({
+        success: true,
+        devices: [],
+      })
+    })
+
+    test('native usage and manual import retain authentication and body validation', async () => {
+      const app = express()
+      app.use(express.json())
+      app.use(
+        '/sync',
+        createSyncRouter(mockDeps, (req, res, next) => {
+          if (req.headers.authorization !== 'Bearer synthetic') return void res.status(401).end()
+          req.user = 'testuser'
+          next()
+        }),
+      )
+      for (const path of ['/sync/android-usage', '/sync/activitywatch/import']) {
+        expect((await request(app).post(path).send({})).status).toBe(401)
+        expect((await request(app).post(path).set('Authorization', 'Bearer synthetic').send({})).status).toBe(
+          400,
+        )
+      }
+      expect(importAndroidUsage).not.toHaveBeenCalled()
+      expect(mockDeps.processHealthConnectBatch).not.toHaveBeenCalled()
+    })
+
     test('POST /sync/daily-aggregates calls processDailyAggregate, not processHealthConnectBatch', async () => {
       const app = createTestApp()
       const response = await request(app)
@@ -207,6 +264,73 @@ describe('sync router', () => {
 
       expect(response.status).toBe(200)
       expect(response.body).toEqual({ states: mockStates, success: true })
+    })
+  })
+
+  describe('home assistant endpoints', () => {
+    const result = {
+      locations_fetched: 3,
+      locations_inserted: 2,
+      locations_superseded: 0,
+      status: 'success' as const,
+    }
+
+    test('returns 400 when the integration is not wired', async () => {
+      const response = await request(createTestApp()).post('/sync/home-assistant').send({})
+      expect(response.status).toBe(400)
+      expect(response.body.error).toContain('Home Assistant integration is not available')
+    })
+
+    test('POST /sync/home-assistant passes the options through and returns the result', async () => {
+      const syncHomeAssistant = vi.fn().mockResolvedValue(result)
+      const app = express()
+      app.use(express.json())
+      app.use('/sync', createSyncRouter({ ...mockDeps, syncHomeAssistant }, testAuthMiddleware))
+
+      const response = await request(app)
+        .post('/sync/home-assistant')
+        .send({ full_resync: true, start_date: '2026-11-01' })
+
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ result, success: true })
+      expect(syncHomeAssistant).toHaveBeenCalledWith('testuser', {
+        fullResync: true,
+        startDate: new Date('2026-11-01'),
+      })
+    })
+
+    test('GET /sync/home-assistant/status and DELETE /sync/home-assistant/state', async () => {
+      const states = [
+        {
+          error_message: null,
+          last_sync_time: '2026-11-13T10:00:00Z',
+          provider: 'home_assistant',
+          retry_after: null,
+          status: 'idle' as const,
+        },
+      ]
+      const resetHomeAssistantSyncState = vi.fn().mockResolvedValue(undefined)
+      const app = express()
+      app.use(express.json())
+      app.use(
+        '/sync',
+        createSyncRouter(
+          {
+            ...mockDeps,
+            getHomeAssistantSyncStates: vi.fn().mockResolvedValue(states),
+            resetHomeAssistantSyncState,
+          },
+          testAuthMiddleware,
+        ),
+      )
+
+      const status = await request(app).get('/sync/home-assistant/status')
+      expect(status.body).toEqual({ states, success: true })
+
+      const reset = await request(app).delete('/sync/home-assistant/state')
+      expect(reset.status).toBe(200)
+      expect(resetHomeAssistantSyncState).toHaveBeenCalledWith('testuser')
+      expect(mockDeps.processHealthConnectData).not.toHaveBeenCalled()
     })
   })
 
@@ -360,6 +484,24 @@ describe('sync router', () => {
   })
 
   describe('activitywatch endpoint', () => {
+    test('POST /sync/activitywatch rejects a logical ingestion failure', async () => {
+      const app = createTestApp()
+      vi.mocked(mockDeps.processActivityWatchEvents).mockResolvedValueOnce({
+        status: 'error',
+        records_stored: 0,
+        device_name: 'test',
+        error: 'synthetic failure',
+      })
+      const response = await request(app)
+        .post('/sync/activitywatch')
+        .send({
+          device_name: 'test',
+          events: [{ app: 'test', timestamp: '2026-01-01T00:00:00Z', duration: 1 }],
+        })
+      expect(response.status).toBe(500)
+      expect(response.body.success).toBe(false)
+    })
+
     test('POST /sync/activitywatch passes events and device_name', async () => {
       const app = createTestApp()
       const events = [{ app: 'firefox', duration: 120, timestamp: '2024-01-15T10:00:00Z' }]

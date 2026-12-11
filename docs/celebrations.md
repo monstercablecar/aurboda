@@ -35,7 +35,7 @@ No staging, commit, push, deployment, or production data access was performed.
 
 ## Deployed — November 12, 2026
 
-User approved the preview and deployment. Release `foghouse-celebrations-20261112-01` is live at https://stats.foghouse.org. The deployment source matched the last release manifest before the 11 reviewed implementation/test/documentation files were copied; preview files were not copied. Existing deployment target files matched their pre-change baseline.
+User approved the preview and deployment. Release `foghouse-celebrations-20261112-01` is live at https://your-server.example. The deployment source matched the last release manifest before the 11 reviewed implementation/test/documentation files were copied; preview files were not copied. Existing deployment target files matched their pre-change baseline.
 
 Production-copy shared API types were rebuilt to resolve stale local generated types from the preceding People release. Web typecheck then passed, all 15 focused celebration tests passed, and the full web suite passed: 171 files / 1,640 tests. The prior DST process-permission failure passed with appropriate process access. Existing unrelated Work lint issue remains as documented above.
 
@@ -68,7 +68,6 @@ The food-library panel tracks the exact ID returned by its own start request and
 ### Expansion verification
 
 All edits were made in the current `source` checkout, preserving its existing People relationship-history and other pending work. Cached Node 26.13.0 and pnpm 10.33.4 were used with no dependency installation. Scoped `oxfmt`, web typecheck, focused component/regression tests, and production build were run. The focused tests cover existing families and copy rotation, daily creation/edit/repeat/failure, assessment draft/completion/failure, Work new/edit/failure/current-date behavior, People completion/failure/already-completed correction, FIT navigation/session remount/full/partial/empty/failure, library job matching/dedup/partial/failure, actual session-boundary cleanup, and the Android viewport-unit guard. Web typecheck passed; all 11 focused/regression files passed (83 tests); production build passed in 4.02 seconds with the existing large-chunk advisory. Logs: `/tmp/celebrations-expansion-tests.log` and `/tmp/celebrations-expansion-build.log`. This document does not claim deployment. The parent review handles the full web suite and authorized release.
-
 
 ### Expansion deployed — November 12, 2026
 

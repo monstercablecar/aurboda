@@ -8,6 +8,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import io.ktor.client.HttpClient
+import io.ktor.client.request.post
+import io.ktor.client.request.bearerAuth
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AppScreen {
     Login,
@@ -19,7 +27,8 @@ enum class MainTab {
     Add,
     Feed,
     Sync,
-    More
+    More,
+    Usage
 }
 
 /**
@@ -58,7 +67,9 @@ class AppState(
     private val context: Context,
     initialScreen: AppScreen,
     initialTab: MainTab = MainTab.Home,
-    initialMoreDestination: MoreDestination? = null
+    initialMoreDestination: MoreDestination? = null,
+    private val logoutScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val logoutClient: () -> HttpClient = ::syncHttpClient
 ) {
     var currentScreen by mutableStateOf(initialScreen)
         private set
@@ -74,6 +85,13 @@ class AppState(
     var tabReselections by mutableIntStateOf(0)
         private set
 
+    /**
+     * Bumped by every deep link that names a More page; the embedded page keys on it,
+     * so a link reloads a page already showing.
+     */
+    var morePageLinks by mutableIntStateOf(0)
+        private set
+
     var pendingServerUrl by mutableStateOf<String?>(null)
         private set
 
@@ -81,17 +99,38 @@ class AppState(
     var loginNotice by mutableStateOf<String?>(null)
         private set
 
+    /** Unread in-app notifications, shown as a badge on More and on its Notifications row. */
+    var unreadNotifications by mutableIntStateOf(0)
+        private set
+
     val credentials: CredentialsManager.Credentials?
         get() = CredentialsManager.getCredentials(context)
 
     fun onLoginSuccess() {
+        logoutGeneration++
         pendingServerUrl = null
         loginNotice = null
         currentScreen = AppScreen.Main
     }
 
+    private var logoutGeneration = 0
+
     fun logout(notice: String? = null) {
+        val previous = credentials
+        val generation = ++logoutGeneration
         CredentialsManager.clearCredentials(context)
+        if (previous != null) logoutScope.launch {
+            val client = logoutClient()
+            val revoked = try {
+                val response = client.post("${previous.apiUrl}/auth/logout") { bearerAuth(previous.authToken) }
+                response.status.value in 200..299
+            } catch (_: Exception) { false } finally { client.close() }
+            if (!revoked) withContext(Dispatchers.Main) {
+                if (generation == logoutGeneration && credentials == null && pendingServerUrl == null) {
+                    loginNotice = "Signed out on this device. Server revocation failed; sign in and reset your password to end retained access."
+                }
+            }
+        }
         loginNotice = notice
         currentTab = MainTab.Home
         moreDestination = null
@@ -123,11 +162,24 @@ class AppState(
         // reselection, which would reload it and drop e.g. an unsaved article draft.
         if (link.tab == MainTab.More) moreDestination = null
         currentTab = link.tab
-        link.morePath?.let { moreDestination = MoreDestination.Web(it) }
+        link.morePath?.let {
+            moreDestination = MoreDestination.Web(it)
+            morePageLinks++
+        }
     }
 
     fun closeMoreDestination() {
         moreDestination = null
+    }
+
+    /** A null [count] (the server could not say) leaves the badge as it is. */
+    fun setUnreadNotificationCount(count: Int?) {
+        if (count != null) unreadNotifications = count
+    }
+
+    suspend fun refreshUnreadNotifications(httpClient: HttpClient) {
+        val creds = credentials ?: return
+        setUnreadNotificationCount(fetchUnreadNotificationCount(httpClient, creds.apiUrl, creds.authToken))
     }
 }
 

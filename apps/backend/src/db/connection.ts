@@ -4,9 +4,11 @@ import format from 'pg-format'
 
 import { createTableStatements, schemaFingerprint, tableCreationOrder } from '../schema.ts'
 import { normalizeStructuredActivity } from '../services/activitypub/quant-wire.ts'
+import { seedTaskOnboarding } from '../services/task-onboarding.ts'
 import { createRolePool, type Queryable, type UserDb, withTransaction } from './pool.ts'
 import { repairGarminSleepStages } from './repair-garmin-sleep-stages.ts'
 import { repairGarminSleepTimes } from './repair-garmin-sleep-times.ts'
+import { scramSha256Verifier } from './scram.ts'
 
 const dbByUser = new Map<string, Promise<UserDb>>()
 
@@ -203,10 +205,15 @@ export const loginToUserDb = async (user: string, password: string) => {
   }
 }
 
+/** Creates the login role with a SCRAM verifier, so the clear password is never in the statement. */
+export const createUserRole = async (adminClient: Queryable, user: string, password: string) => {
+  await query(adminClient, format('CREATE USER %I WITH PASSWORD %L', user, scramSha256Verifier(password)))
+}
+
 export const makeNewUserDb = async (adminClient: Client, user: string, password: string) => {
   const database = userDbName(user)
   console.info(`New user ${user}`)
-  await query(adminClient, format('CREATE USER %I WITH ENCRYPTED PASSWORD %L', user, password))
+  await createUserRole(adminClient, user, password)
   await query(adminClient, format('GRANT %I TO %I', user, process.env.PGUSER))
   await query(adminClient, format('CREATE DATABASE %I OWNER %I', database, user))
 
@@ -224,6 +231,15 @@ export const makeNewUserDb = async (adminClient: Client, user: string, password:
   await newDbClient.end()
 
   await initializeSchema(user)
+}
+
+/**
+ * Sets a user's password: the Postgres role's, which `loginToUserDb` checks. The caller validates
+ * the username (`isValidUsername`) and refuses an empty password, which `pg` would treat as none.
+ */
+export const setUserPassword = async (adminClient: Queryable, user: string, password: string) => {
+  if (!password) throw new Error('A password must not be empty')
+  await query(adminClient, format('ALTER USER %I WITH PASSWORD %L', user, scramSha256Verifier(password)))
 }
 
 /**
@@ -333,7 +349,10 @@ export const initializeSchema = async (user: string) => {
     await query(db, createTableStatements[key])
   }
 
-  if (existing.rowCount === 0) await recordSchemaFingerprint(db, schemaFingerprint())
+  if (existing.rowCount === 0) {
+    await seedTaskOnboarding(db)
+    await recordSchemaFingerprint(db, schemaFingerprint())
+  }
 }
 
 /**
@@ -1220,6 +1239,10 @@ export const migrateSchema = async (user: string, opts?: { force?: boolean }): P
       db,
       `ALTER TABLE custom_metrics ADD COLUMN IF NOT EXISTS aggregation VARCHAR(10) NOT NULL DEFAULT 'avg'`,
     )
+    await query(
+      db,
+      `ALTER TABLE custom_metrics ADD COLUMN IF NOT EXISTS better VARCHAR(10) NOT NULL DEFAULT 'neutral'`,
+    )
   }
   if (existingTableNames.has('productivity')) {
     await query(db, `ALTER TABLE productivity ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`)
@@ -1774,6 +1797,8 @@ export const migrateSchema = async (user: string, opts?: { force?: boolean }): P
       )
     })
   }
+
+  await seedTaskOnboarding(db)
 
   // Last, and only on success: a sweep that threw must run again next time. A failed legacy tags step
   // withholds the fingerprint without failing the sweep, so the next boot retries the tags.

@@ -44,7 +44,7 @@ export { getPeriodSummary } from './period-summary.ts'
 
 export { queryTags } from './tags.ts'
 
-export { isExerciseLike, parseDataFilter, queryActivities } from './activities.ts'
+export { activityResultId, isExerciseLike, parseDataFilter, queryActivities } from './activities.ts'
 
 export {
   type ActivitySessionsOptions,
@@ -54,8 +54,15 @@ export {
 
 export { queryActivityFieldValues } from './activity-field-values.ts'
 export { type ActivityTypeSummaryDeps, getActivityTypeSummary } from './activity-type-summary.ts'
+export {
+  getRecentActivities,
+  type RecentActivitiesDeps,
+  type RecentActivitiesFilter,
+  type RecentActivitiesOptions,
+} from './recent-activities.ts'
 export { getActivityNeighbors } from './activity-neighbors.ts'
 export { queryActivityItemHistory } from './activity-item-history.ts'
+export { queryMuscleGroupHistory, queryMuscleGroupOverview } from './muscle-group-history.ts'
 
 export {
   type ActivityFullDetailOptions,
@@ -85,3 +92,5 @@ export {
 export { getPlacesSummary, type PlacesSummaryDeps } from './places-summary.ts'
 export { getTopApps, type TopAppsDeps } from './top-apps.ts'
 export { getTopMedia, type TopMediaDeps } from './top-media.ts'
+
+export { getProductivityCoverage } from './productivity-coverage.ts'

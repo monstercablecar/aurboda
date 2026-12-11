@@ -1,16 +1,21 @@
 import {
   activityMeasureLabels,
   type DashboardWidget,
+  dayOverviewDefaultMetrics,
   recordMeasures,
   type SectionType,
 } from '@aurboda/api-spec'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
+import { fetchCorrelationSelectors } from '../../state/api'
 import { getMetricDisplayName } from '../../utils/metricLabels'
 import { ActivityTypePicker } from '../ActivityTypePicker'
 import { MetricPicker } from '../MetricPicker'
 import { offeredWidgetTypes } from './periodWidgets'
+import { RecentActivitiesConfigForm } from './RecentActivitiesConfigForm'
 import { blankRequiredFields } from './requiredConfig'
+import { DAY_OVERVIEW_VISITOR_WARNING, VisibleToVisitorsField } from './VisibleToVisitorsField'
 import './style.css'
 
 interface DashboardEditorProps {
@@ -20,6 +25,8 @@ interface DashboardEditorProps {
   onClose: () => void
   /** A period dashboard: hide the widgets that have no meaning for a past period. */
   periodMode?: boolean
+  /** A dashboard other than the home one, which visitors may see once it is published. */
+  sharedBoard?: boolean
 }
 
 const metricCardUnits: Record<string, string> = {
@@ -71,6 +78,13 @@ const widgetTemplates: WidgetTemplate[] = [
     description: 'Latest sleep: score, stages, vitals',
     label: 'Last night',
     type: 'last_sleep',
+  },
+  {
+    allowedSections: ['metrics'],
+    defaultConfig: () => ({}),
+    description: 'Sleep owed against your sleep need, with its severity and the last two weeks',
+    label: 'Sleep debt',
+    type: 'sleep_debt',
   },
   {
     allowedSections: ['metrics'],
@@ -140,6 +154,20 @@ const widgetTemplates: WidgetTemplate[] = [
     description: 'Bucketed bar chart for activity types, metrics, or categories',
     label: 'Bar Chart',
     type: 'bar_chart',
+  },
+  {
+    allowedSections: ['charts'],
+    defaultConfig: () => ({ metrics: [...dayOverviewDefaultMetrics], window: 'rolling_24h' }),
+    description: 'Stress, Body Battery, sleep and activities of one day on one time axis',
+    label: 'Day overview',
+    type: 'day_overview',
+  },
+  {
+    allowedSections: ['metrics', 'charts'],
+    defaultConfig: () => ({ limit: 5, window: 'today' }),
+    description: "Your latest activities: today's, or the most recent ones",
+    label: 'Latest activities',
+    type: 'recent_activities',
   },
   {
     allowedSections: ['charts'],
@@ -217,6 +245,27 @@ const topListSourceOptions = [
 
 const isMediaTopListSource = (source: string) => source.startsWith('media_')
 
+const SensitivityFlagField = ({ value, onChange }: { value: string; onChange: (flag: string) => void }) => {
+  const { data: selectors } = useQuery({
+    queryFn: fetchCorrelationSelectors,
+    queryKey: ['correlationSelectors'],
+    staleTime: 5 * 60_000,
+  })
+  return (
+    <div class="form-group">
+      <label>Sensitivity flag</label>
+      <select value={value} onChange={(e) => onChange((e.target as HTMLSelectElement).value)}>
+        {value === '' && <option value="">Pick a flag</option>}
+        {selectors?.sensitivities.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
 /** A text field whose key is dropped from the config while blank, so an optional `min(1)` field stays valid. */
 const OptionalTextField = ({
   configKey,
@@ -252,6 +301,7 @@ export function DashboardEditor({
   onAddWidget,
   onClose,
   periodMode = false,
+  sharedBoard = false,
 }: DashboardEditorProps) {
   const [selectedTemplate, setSelectedTemplate] = useState<WidgetTemplate | null>(null)
   const [configValues, setConfigValues] = useState<Record<string, unknown>>({})
@@ -590,30 +640,46 @@ export function DashboardEditor({
           </div>
         )
 
-      case 'correlation':
+      case 'correlation': {
+        const activityType = (configValues.activity_type as string) ?? 'activity_type'
         return (
           <div class="config-form">
             <div class="form-group">
               <label>Activity Type</label>
               <select
-                value={(configValues.activity_type as string) ?? 'activity_type'}
-                onChange={(e) => updateConfig('activity_type', (e.target as HTMLSelectElement).value)}
+                value={activityType}
+                onChange={(e) => {
+                  const value = (e.target as HTMLSelectElement).value
+                  if ((value === 'meal_sensitivity') !== (activityType === 'meal_sensitivity')) {
+                    updateConfig('activity', '')
+                  }
+                  updateConfig('activity_type', value)
+                }}
               >
                 <option value="activity_type">Activity Type</option>
                 <option value="location">Location</option>
+                <option value="meal_sensitivity">Meal sensitivity</option>
               </select>
             </div>
-            <div class="form-group">
-              <label>Activity/Tag Name</label>
-              <input
-                type="text"
+            {activityType === 'meal_sensitivity' ? (
+              <SensitivityFlagField
                 value={(configValues.activity as string) ?? ''}
-                onChange={(e) => updateConfig('activity', (e.target as HTMLInputElement).value)}
-                placeholder="e.g., coffee, exercise, gym"
+                onChange={(flag) => updateConfig('activity', flag)}
               />
-            </div>
+            ) : (
+              <div class="form-group">
+                <label>Activity/Tag Name</label>
+                <input
+                  type="text"
+                  value={(configValues.activity as string) ?? ''}
+                  onChange={(e) => updateConfig('activity', (e.target as HTMLInputElement).value)}
+                  placeholder="e.g., coffee, exercise, gym"
+                />
+              </div>
+            )}
           </div>
         )
+      }
 
       case 'hr_zones':
         return (
@@ -672,6 +738,76 @@ export function DashboardEditor({
               />
             </div>
           </div>
+        )
+
+      case 'sleep_debt':
+        return (
+          <div class="config-form">
+            <OptionalTextField
+              configKey="title"
+              configValues={configValues}
+              label="Title"
+              placeholder="Sleep debt"
+              setConfigValues={setConfigValues}
+            />
+          </div>
+        )
+
+      case 'day_overview': {
+        const metrics = (configValues.metrics as string[] | undefined) ?? [...dayOverviewDefaultMetrics]
+        return (
+          <div class="config-form">
+            <div class="form-group">
+              <label>Window</label>
+              <select
+                value={(configValues.window as string) ?? 'rolling_24h'}
+                onChange={(e) => updateConfig('window', (e.target as HTMLSelectElement).value)}
+              >
+                <option value="rolling_24h">Last 24 hours</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="today">Today</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Bars</label>
+              <MetricPicker
+                value={metrics[0] ?? ''}
+                onChange={(metric) => updateConfig('metrics', [metric, ...metrics.slice(1)])}
+              />
+            </div>
+            <div class="form-group">
+              <label>Line</label>
+              <MetricPicker
+                value={metrics[1] ?? ''}
+                onChange={(metric) => updateConfig('metrics', [metrics[0] ?? metric, metric])}
+              />
+            </div>
+            <OptionalTextField
+              configKey="title"
+              configValues={configValues}
+              label="Title"
+              placeholder="Last 24 hours, Yesterday or Today"
+              setConfigValues={setConfigValues}
+            />
+            {sharedBoard && (
+              <VisibleToVisitorsField
+                checked={configValues.visible_to_visitors === true}
+                onChange={(checked) => updateConfig('visible_to_visitors', checked)}
+                warning={DAY_OVERVIEW_VISITOR_WARNING}
+              />
+            )}
+          </div>
+        )
+      }
+
+      case 'recent_activities':
+        return (
+          <RecentActivitiesConfigForm
+            configValues={configValues}
+            periodMode={periodMode}
+            setConfigValues={setConfigValues}
+            sharedBoard={sharedBoard}
+          />
         )
 
       case 'quick_link':

@@ -17,6 +17,7 @@ vi.mock('../db/index.ts', async () => ({
   getRouteForActivity: vi.fn().mockResolvedValue(null),
   pickOverrideWinner: (await vi.importActual<typeof MergeModule>('../db/activities/merge.ts'))
     .pickOverrideWinner,
+  blendGroupData: (await vi.importActual<typeof MergeModule>('../db/activities/merge.ts')).blendGroupData,
 }))
 
 vi.mock('../services/queries/index.ts', () => ({
@@ -26,6 +27,7 @@ vi.mock('../services/queries/index.ts', () => ({
   getActivityNeighbors: vi.fn(),
   queryActivityItemHistory: vi.fn(),
   getCommentsMap: vi.fn(),
+  getRecentActivities: vi.fn(),
   parseActivityId: vi.fn(),
   parseDataFilter: vi.fn(),
   parseMetricsParam: vi.fn(),
@@ -45,9 +47,15 @@ vi.mock('../services/fit-parser.ts', () => ({ parseFitBuffer: vi.fn() }))
 
 vi.mock('../services/activity-features.ts', () => ({ firstActivityFeatures: vi.fn() }))
 
+vi.mock('../services/segments.ts', () => ({ activitySegmentEfforts: vi.fn() }))
+
+vi.mock('../services/settings.ts', () => ({ getUserTimezone: vi.fn().mockResolvedValue('Europe/Stockholm') }))
+
 const db = await import('../db/index.ts')
 const queries = await import('../services/queries/index.ts')
 const activityFeatures = await import('../services/activity-features.ts')
+const segments = await import('../services/segments.ts')
+const settings = await import('../services/settings.ts')
 
 const ACTIVITY_ID = '9d0124e7-d161-4855-a54f-fa8bdb45c4f2'
 
@@ -80,6 +88,61 @@ const activityRow = (overrides: Record<string, unknown> = {}) =>
     start_time: new Date('2026-06-08T10:00:00Z'),
     ...overrides,
   }) as unknown as Awaited<ReturnType<typeof db.getActivityById>>
+
+describe('GET /activities/recent', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(queries.getRecentActivities).mockResolvedValue({ activities: [], tz: 'Europe/Stockholm' })
+  })
+
+  test('answers the latest activities with the defaults and the user timezone', async () => {
+    const res = await supertest(buildApp()).get('/activities/recent')
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ data: { activities: [], tz: 'Europe/Stockholm' }, success: true })
+    expect(vi.mocked(queries.getRecentActivities)).toHaveBeenCalledWith(
+      'tester',
+      {
+        exclude_types: undefined,
+        limit: 5,
+        lookback_days: undefined,
+        manual_only: undefined,
+        types: undefined,
+        window: 'today',
+      },
+      { tz: 'Europe/Stockholm' },
+    )
+    expect(vi.mocked(db.getActivityById)).not.toHaveBeenCalled()
+  })
+
+  test('parses the query: comma lists, numbers, the boolean and tz', async () => {
+    const res = await supertest(buildApp()).get(
+      '/activities/recent?types=exercise,meditation&exclude_types=walking&limit=3&window=latest&lookback_days=7&manual_only=true&tz=America/New_York',
+    )
+
+    expect(res.status).toBe(200)
+    expect(vi.mocked(queries.getRecentActivities)).toHaveBeenCalledWith(
+      'tester',
+      {
+        exclude_types: ['walking'],
+        limit: 3,
+        lookback_days: 7,
+        manual_only: true,
+        types: ['exercise', 'meditation'],
+        window: 'latest',
+      },
+      { tz: 'America/New_York' },
+    )
+    expect(vi.mocked(settings.getUserTimezone)).not.toHaveBeenCalled()
+  })
+
+  test('rejects a limit over 20', async () => {
+    const res = await supertest(buildApp()).get('/activities/recent?limit=21')
+
+    expect(res.status).toBe(400)
+    expect(vi.mocked(queries.getRecentActivities)).not.toHaveBeenCalled()
+  })
+})
 
 describe('GET /activities/:id', () => {
   beforeEach(() => {
@@ -143,6 +206,31 @@ describe('GET /activities/:id', () => {
 
     expect(res.body.data.features).toEqual(features)
     expect(activityFeatures.firstActivityFeatures).toHaveBeenCalledWith('tester', [ACTIVITY_ID])
+  })
+
+  test('includes the segment efforts of the activity', async () => {
+    vi.mocked(queries.getCommentsMap).mockResolvedValue(
+      new Map() as Awaited<ReturnType<typeof queries.getCommentsMap>>,
+    )
+    const efforts = [
+      {
+        approximate: false,
+        avg_hr: 151,
+        elapsed_s: 182.4,
+        is_best: true,
+        pace_s_per_km: 228,
+        rank: 1,
+        segment_id: 'segment-1',
+        segment_name: 'Hammarbybacken · 0.8 km',
+        start_offset_s: 640,
+      },
+    ]
+    vi.mocked(segments.activitySegmentEfforts).mockResolvedValueOnce(efforts)
+
+    const res = await supertest(buildApp()).get(`/activities/${ACTIVITY_ID}`)
+
+    expect(res.body.data.segment_efforts).toEqual(efforts)
+    expect(segments.activitySegmentEfforts).toHaveBeenCalledWith('tester', [ACTIVITY_ID])
   })
 
   test('returns an empty comments array when the activity has no notes', async () => {
@@ -307,6 +395,42 @@ describe('GET /activities/merged:id with an aurboda override', () => {
     expect(res.body.data.title).toBe('Health Connect yoga')
     expect(res.body.data.merged_start_time).toBe('2026-06-08T09:55:00.000Z')
     expect(res.body.data.merged_end_time).toBe('2026-06-08T10:35:00.000Z')
+  })
+
+  test('shows the sets logged in Aurboda over the watch sets of a session started later (#1777)', async () => {
+    const loggedSets = [
+      { exercise: 'Bench Press', reps: 8, weight: 60 },
+      { exercise: 'Squat', reps: 5, weight: 100 },
+    ]
+    const logged = row({
+      activity_type: 'strength_training',
+      data: { in_progress: false, sets: loggedSets },
+      end_time: new Date('2026-06-08T10:22:00Z'),
+      id: OVERRIDE_ID,
+      source: 'aurboda',
+      start_time: new Date('2026-06-08T10:00:00Z'),
+    })
+    const watch = row({
+      activity_type: 'strength_training',
+      data: {
+        average_hr: 100,
+        garmin_activity_id: 1,
+        sets: [{ exercise: 'Unknown exercise', reps: 24 }],
+        sets_source: 'garmin',
+      },
+      end_time: new Date('2026-06-08T10:22:04Z'),
+      id: GARMIN_ID,
+      source: 'garmin',
+      start_time: new Date('2026-06-08T10:00:04Z'),
+    })
+    vi.mocked(db.getActivityById).mockResolvedValue(logged)
+    vi.mocked(db.getOverlappingActivities).mockResolvedValue([logged, watch])
+
+    const res = await supertest(buildApp()).get(`/activities/merged:${OVERRIDE_ID}`)
+
+    expect(res.status).toBe(200)
+    expect(res.body.data.data.sets).toEqual(loggedSets)
+    expect(res.body.data.data).not.toHaveProperty('sets_source')
   })
 })
 

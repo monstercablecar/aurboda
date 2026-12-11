@@ -1,7 +1,7 @@
 export type Game = 'memory' | 'reaction'
 export type InputMode = 'keyboard' | 'pointer'
 export const reactionDuration = 180_000
-export const protocolVersion = { memory: 'foghouse-memory-forward-v1', reaction: 'foghouse-reaction-3min-v1' }
+export const protocolVersion = { memory: 'foghouse-memory-forward-v1', reaction: 'foghouse-reaction-3min-v2' }
 export const blocks = [
   { x: 45, y: 80 },
   { x: 80, y: 92 },

@@ -33,13 +33,17 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
+import type { LoginMethodCounter } from '../services/login-methods.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware, TypedRouter } from '../typed-router.ts'
 
 import { RESERVED_USERNAMES } from '../api/auth-routes.ts'
+import { authGeneration, issueSession } from '../auth.ts'
 import { dropUserDb, makeNewUserDb, query } from '../db/index.ts'
 import { insertWebAuthnCredential } from '../db/webauthn.ts'
 import { recordNewAccount } from '../services/account-plan.ts'
+import { LAST_LOGIN_METHOD_ERROR } from '../services/login-methods.ts'
+import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { defaultSignupProfileDeps, saveSignupProfile } from '../services/signup-profile.ts'
 import { typedRouter } from '../typed-router.ts'
 import { validateBody } from '../validation.ts'
@@ -53,6 +57,10 @@ interface WebAuthnRouterDeps {
   centralDb: CentralDb
   invitationAuth: InvitationAuth
   userDb: Client
+  /** Refuses deleting the last passkey of an account that has no other way to log in. */
+  loginMethods?: LoginMethodCounter
+  /** Sends the verification link to a just-signed-up account's email, in the background. */
+  startEmailVerification?: (username: string) => void
 }
 
 export const createWebAuthnRouter = ({
@@ -62,6 +70,8 @@ export const createWebAuthnRouter = ({
   centralDb,
   invitationAuth,
   userDb,
+  loginMethods,
+  startEmailVerification,
 }: WebAuthnRouterDeps): TypedRouter => {
   const router = typedRouter()
 
@@ -209,13 +219,11 @@ export const createWebAuthnRouter = ({
         res.status(500).json({ error: 'Signup failed', success: false, verified: true })
         return
       }
-      await recordNewAccount(centralDb, username).catch((e) =>
-        console.error(`⚠️ Failed to record account row for ${username}:`, e),
-      )
 
       // Step 3: persist the credential in the user's DB. If this fails we
       // would orphan an account that has no way to log in — roll back.
       try {
+        await recordNewAccount(centralDb, username, new Date(), email)
         await insertWebAuthnCredential(username, {
           backedUp: credential.backedUp,
           counter: credential.counter,
@@ -236,7 +244,14 @@ export const createWebAuthnRouter = ({
         return
       }
 
-      await saveSignupProfile(defaultSignupProfileDeps(centralDb), username, { display_name, email })
+      await centralDb
+        .setPasswordLogin(username, false)
+        .catch((e) => console.error(`⚠️ Failed to mark the password of ${username} unused:`, e))
+
+      await saveSignupProfile(defaultSignupProfileDeps(centralDb, startEmailVerification), username, {
+        display_name,
+        email,
+      })
 
       // Step 4: first-user-becomes-admin (mirrors auth-routes.ts /signup).
       const adminCount = await centralDb.getAdminCount()
@@ -246,8 +261,12 @@ export const createWebAuthnRouter = ({
         isAdmin = true
         console.info(`First user ${username} automatically made admin`)
       }
+      void notifyAdminsOfSignup({
+        getAdmins: centralDb.getAdmins,
+        raiseBestEffort: notifier.raiseBestEffort,
+      })(username)
 
-      const token = auth.createToken(username)
+      const token = await issueSession(auth, username, await authGeneration(auth, username))
       res.json({
         is_admin: isAdmin,
         success: true,
@@ -323,7 +342,7 @@ export const createWebAuthnRouter = ({
           res.status(401).json({ error: 'Verification failed', success: false, verified: false })
           return
         }
-        const token = auth.createToken(result.user)
+        const token = await issueSession(auth, result.user, result.generation ?? -1)
         const isAdmin = await centralDb.isAdmin(result.user)
         res.json({
           is_admin: isAdmin,
@@ -367,6 +386,13 @@ export const createWebAuthnRouter = ({
     '/credentials/:id',
     authMiddleware,
     async (req, res) => {
+      if (loginMethods && (await loginMethods(req.user!)) <= 1) {
+        const credentials = await webAuthn.listCredentials(req.user!)
+        if (credentials.some((credential) => credential.credential_id === req.params.id)) {
+          res.status(409).json({ error: LAST_LOGIN_METHOD_ERROR, success: false })
+          return
+        }
+      }
       const ok = await webAuthn.deleteCredential(req.user!, req.params.id)
       if (!ok) {
         res.status(404).json({ error: 'Credential not found', success: false })

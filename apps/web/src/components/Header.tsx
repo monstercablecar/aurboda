@@ -1,33 +1,18 @@
 import { useLocation } from 'preact-iso'
 import { useCallback, useEffect, useState } from 'preact/hooks'
 
-import { brandForRoute } from '../branding'
 import { auth, ensureStatusLoaded, logout, signupMode } from '../state/auth'
-import {
-  DATA_SOURCE_LINKS,
-  HELP_LINK,
-  isSharingActive,
-  NAV_LINKS_PRIMARY,
-  NAV_LINKS_SECONDARY,
-  pageTitleForPath,
-  SHARING_LINKS,
-} from './nav-links'
+import { HELP_LINK, pageTitleForPath } from './nav-links'
+import { NotificationBellLink } from './NotificationBell'
+import { SidebarNavigation } from './SidebarNavigation'
 
 // eslint-disable-next-line complexity -- navigation component with many branches
 export function Header() {
   const { url } = useLocation()
   const isLoggedIn = auth.value.token
-  const brand = brandForRoute(url, Boolean(isLoggedIn))
-  const isAdmin = auth.value.is_admin
   const canSignup = signupMode.value === 'open'
 
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [dsExpandedInDrawer, setDsExpandedInDrawer] = useState(false)
-  const [sharingExpandedInDrawer, setSharingExpandedInDrawer] = useState(true)
-
-  const isDataSourcesActive = url.startsWith('/data-sources')
-  const sharingActive = isSharingActive(url)
-
   const handleLogout = (e: Event) => {
     e.preventDefault()
     logout()
@@ -65,11 +50,12 @@ export function Header() {
         >
           ☰
         </button>
-        <a href="/" class="nav-mobile-brand" aria-label={`${brand.name} home`}>
-          <img src={brand.mark} alt="" width={28} height={28} />
+        <a href="/" class="nav-mobile-brand" aria-label="Aurboda home">
+          <img src="/logo.svg" alt="" width={28} height={28} />
         </a>
         <span class="nav-mobile-title">{pageTitleForPath(url)}</span>
         <span class="spacer" />
+        {isLoggedIn && <NotificationBellLink />}
         {!isLoggedIn && canSignup && (
           <a href="/signup" class={`nav-mobile-home${url === '/signup' ? ' active' : ''}`}>
             Sign up
@@ -88,85 +74,16 @@ export function Header() {
         </div>
         {isLoggedIn ? (
           <>
-            <a href="/" class={url === '/' ? 'active' : undefined} onClick={closeDrawer}>
-              Home
-            </a>
-            {NAV_LINKS_PRIMARY.filter((l) => l.href !== '/').map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                class={url === link.href ? 'active' : undefined}
-                onClick={closeDrawer}
-              >
-                {link.label}
-              </a>
-            ))}
-            <button
-              class={`drawer-section-toggle${sharingActive ? ' active' : ''}`}
-              onClick={() => setSharingExpandedInDrawer((v) => !v)}
-              type="button"
-            >
-              Sharing <span class="dropdown-arrow">{sharingExpandedInDrawer ? '▴' : '▾'}</span>
-            </button>
-            {sharingExpandedInDrawer &&
-              SHARING_LINKS.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  class={`drawer-sub-link${url === link.href ? ' active' : ''}`}
-                  onClick={closeDrawer}
-                >
-                  {link.label}
+            <SidebarNavigation
+              url={url}
+              drawer
+              onNavigate={closeDrawer}
+              beforeReorganize={
+                <a href="/settings" class="user-link" onClick={closeDrawer}>
+                  {auth.value.user}
                 </a>
-              ))}
-            {NAV_LINKS_SECONDARY.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                class={url === link.href ? 'active' : undefined}
-                onClick={closeDrawer}
-              >
-                {link.label}
-              </a>
-            ))}
-            <button
-              class={`drawer-section-toggle${isDataSourcesActive ? ' active' : ''}`}
-              onClick={() => setDsExpandedInDrawer((v) => !v)}
-              type="button"
-            >
-              Data Sources <span class="dropdown-arrow">{dsExpandedInDrawer ? '\u25B4' : '\u25BE'}</span>
-            </button>
-            {dsExpandedInDrawer &&
-              DATA_SOURCE_LINKS.map((link) => (
-                <a
-                  key={link.path}
-                  href={link.path}
-                  class={`drawer-sub-link${url === link.path ? ' active' : ''}`}
-                  onClick={closeDrawer}
-                >
-                  {link.label}
-                </a>
-              ))}
-            {isAdmin && (
-              <a href="/admin" class={url === '/admin' ? 'active' : undefined} onClick={closeDrawer}>
-                Admin
-              </a>
-            )}
-            <div class="drawer-spacer" />
-            <a
-              href={HELP_LINK.href}
-              class={url === HELP_LINK.href ? 'active' : undefined}
-              onClick={closeDrawer}
-            >
-              {HELP_LINK.label}
-            </a>
-            <a
-              href="/settings"
-              class={url === '/settings' ? 'active user-link' : 'user-link'}
-              onClick={closeDrawer}
-            >
-              {auth.value.user}
-            </a>
+              }
+            />
             <a href="#" onClick={handleLogout} class="logout-link">
               Logout
             </a>

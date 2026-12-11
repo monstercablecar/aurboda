@@ -1,14 +1,23 @@
-## Foghouse fork context
+## Fork context
 
-This is Brighton Marcroft's Foghouse fork of Aurboda. Read [fork scope and changes](docs/foghouse-fork.md) and [publication validation](docs/fork-validation.md) before making changes. The upstream instructions below remain the engineering baseline.
+This is a customized Aurboda fork. Read [fork scope and changes](docs/foghouse-fork.md) and [publication validation](docs/fork-validation.md) before making changes. The upstream instructions below remain the engineering baseline, subject to the personal-fork overrides in this file.
 
-- Preserve Fredrik Liljegren's existing authorship and license. New Foghouse commits use the actual contributor's identity, never Fredrik's identity from the upstream cloud-session example.
+- Preserve Fredrik Liljegren's existing authorship and license. New fork commits use the actual contributor's identity, never Fredrik's identity from the upstream cloud-session example.
+- Keep the Aurboda product name and original icons on public and signed-in pages. Do not reintroduce host-specific product branding. Existing hosting identifiers, data keys and contributor provenance remain distinct from the application presentation; see [branding](docs/branding.md).
 - `upstream` is `fiddur/aurboda`; `origin` is this user's fork. Confirm the remote before any write. No upstream PR, message, release or deployment is implied by a fork commit.
 - The customization branch is `feat/foghouse-customizations`. The original publication used the November 9 release; the released-main integration and validation are recorded in `docs/upstream-main-sync.md`. Keep updates isolated until reviewed and tested. This does not imply current upstream `develop` is included.
-- Future contributions use focused branches and draft PRs into `develop`, merge upstream updates without rebasing, and retain the original review/test gates. Do not claim the upstream review automation is installed on this fork.
-- This fork does not distribute an Android APK. Preserve the upstream-only guards on Android and Docker publication workflows until a separate release setup is explicitly requested.
+- Personal-fork changes use focused branches and PRs into `feat/foghouse-customizations`, with the fork review policy below. Contributions to upstream `fiddur/aurboda` target `develop` and retain its original review/test gates. Merge upstream updates without rebasing.
+- This fork distributes signed Android APKs through the separately authorized `fork-android.yml` workflow. Follow [fork APK releases](docs/fork-android-releases.md). Keep the original upstream Android and Docker publication guards unchanged; fork APK authorization does not authorize container publication.
 - Never publish runtime configuration, account data, private dashboard links, database backups, agent state or raw verification logs. Existing local deployment guides contain historical paths and labels; adapt them rather than running them blindly.
 - Use GitHub PRs and passing CI for ongoing Foghouse work, and record the exact deployed commit. Run the secret scan and review personal-data exposure before publishing. Follow [GitHub privacy and release boundaries](docs/github-privacy-and-releases.md); a merged PR is not a deployment.
+
+## Personal-fork review and merge policy
+
+On December 10, 2026, the fork owner confirmed that completed Astra review is sufficient for `monstercablecar/aurboda`. For substantive changes, a completed bounded Astra review of the final changes satisfies the fork review gate once its findings are resolved. A review of a private composite may cover the public feature delta only when the exact changed bytes are verified equivalent; record the public head and reviewed source identity separately. Do not fabricate a submitted GitHub review. Straightforward documentation and cosmetic edits retain the existing exemption from automatic specialist review.
+
+Do not add `needs-review`, request a second GitHub-posted approval, or wait for the upstream automated reviewer on this fork. Use that service only when the owner explicitly requests it and its configuration is verified. The inherited review-label protocol later in this file applies to upstream `fiddur/aurboda`, not this personal fork.
+
+Before merging, require applicable checks and secret scans to pass on the current head, resolve actual review findings and inline threads, confirm a clean merge state and explicit or standing merge authorization, and merge with a merge commit and expected head SHA. Intentional path-filter skips are allowed. Preserve all existing consultation/concurrency limits, GitHub-enforced protections, authentication, privacy, publication and deployment controls. Never bypass branch protections. A merge does not deploy the application; keep exact deployed identity separate.
 
 ## Local checkout: start here
 
@@ -21,6 +30,10 @@ This is a customized Aurboda checkout. Read [the AI onboarding guide](docs/ai/RE
 - [Documentation directory](docs/README.md)
 
 Check `git status` and identify the checkout/deployment target before changing anything. Work has both a routed implementation and unregistered experimental files; People has its own private storage. Do not infer a feature is active merely because a schema or plan exists. Never copy runtime secrets, database dumps, or private user records into documentation.
+
+## Page visibility
+
+When adding a menu page, add its entry to the shared navigation lists in `apps/web/src/components/nav-links.ts`. The sidebar Reorganize editor and onboarding Feature Control discover these entries automatically. A concise `description` is encouraged for hover/focus help, but is optional: an undescribed page must still be hideable. Preserve Settings recovery and do not use visibility preferences as authorization or to stop tracking. See [Feature Control](docs/feature-control.md).
 
 ## Repository structure
 
@@ -46,6 +59,8 @@ The REST API and MCP tools should have the same capabilities:
   twin; REST's equivalent is the OpenAPI document
 
 When adding new features, implement both the MCP tool and REST API endpoint.
+
+Credential-management exception: password login, recovery, administrator reset and current-password changes are REST-only. Do not add MCP tools that collect account passwords. These flows use the same authoritative password service and shared API schemas.
 
 ## Native (Android) and Web Parity
 
@@ -200,7 +215,9 @@ Row mappers in `db/row-mappers.ts` use type guards with api-spec constants (e.g.
 - Branch naming: `feat/<issue>-<slug>`, `fix/<issue>-<slug>`, `docs/<slug>`.
 - Commit and PR titles use conventional-commit style: `feat(feed): ...`.
 
-## Working an issue: merge on approval
+## Working an issue: merge on approval (upstream only)
+
+This inherited workflow applies to `fiddur/aurboda`. For `monstercablecar/aurboda`, use the personal-fork review and merge policy above, including its Astra review gate and fork target branch.
 
 This project works **merge on approval**: once an issue is ironed out and assigned,
 take it end to end, up to the merge. A claude.ai routine reviews every PR that carries
@@ -220,11 +237,11 @@ here in full because a cloud session has no `~/.claude` to find it in: this file
 the whole rulebook wherever the session runs.
 
 1. Sync: `git checkout develop && git fetch origin develop && git reset --hard
-origin/develop`. Reset rather than pull, so local `develop` is exactly
+   origin/develop`. Reset rather than pull, so local `develop` is exactly
    `origin/develop` whatever was left on it. Where `develop` cannot be checked out
    (another worktree holds it) or
    is not there at all (a fresh cloud clone), skip the local branch: `git fetch
-origin develop` and branch from `origin/develop`.
+   origin develop` and branch from `origin/develop`.
 2. Branch off `develop`.
 3. Plan, then implement, tests first where reasonable — see
    [Plan first, then an Opus implementer](#plan-first-then-an-opus-implementer).
@@ -278,9 +295,9 @@ origin develop` and branch from `origin/develop`.
       `merge_method: merge` and the head sha as `expectedHeadSha`. Never `--admin`.
       Avoid `--auto` — a push clears it and the PR sits `BLOCKED`.
 11. If `BEHIND`: `git fetch origin develop && git merge origin/develop
---no-edit`, re-run `pnpm check`, push, and re-confirm the gate from step 7.
+    --no-edit`, re-run `pnpm check`, push, and re-confirm the gate from step 7.
 12. After merge: `git checkout develop && git fetch origin develop && git reset
---hard origin/develop`, delete the merged branch, and pick up the next
+    --hard origin/develop`, delete the merged branch, and pick up the next
     assigned issue.
 
 The gate is not optional. "Merge on approval" removes the human confirmation
@@ -328,7 +345,7 @@ tweak — skip the round trip.
    prompt: read the plan in full first; follow its decisions and, where it is silent,
    this file; stay inside its scope; where the plan is wrong, do what is unaffected
    and say exactly what blocked the rest rather than redesigning it; run `pnpm fix &&
-pnpm check` and the affected package's tests; do not stage, commit, push or open a
+   pnpm check` and the affected package's tests; do not stage, commit, push or open a
    PR; report the steps done and not done, every file changed, the exact commands run
    with failing output verbatim, and anything decided that the plan did not specify.
    Never a fork: it inherits the session model, which defeats the point. Beyond those
@@ -368,9 +385,9 @@ this section is the difference.
   Fredrik's machine as well. When a command still prompts, add its `Bash(<cmd>:*)` rule
   there in the next PR rather than answering the prompt by hand each time.
 - **Commits are authored as `Fredrik Liljegren <fredrik@liljegren.org>`.** The clone has no
-  git identity, so set it once per session (`git config user.name "Fredrik Liljegren" && git
-  config user.email fredrik@liljegren.org`) before the first commit; never the account's
-  gmail address.
+  git identity, so set it once per session before the first commit, never to the account's
+  gmail address:
+  `git config user.name "Fredrik Liljegren" && git config user.email fredrik@liljegren.org`.
 - **The hook is checked in, so there is nothing to paste** into the environment's
   settings, whose setup script stays empty. It reads the major from `.nvmrc` and the
   pnpm version from `packageManager`, so moving either moves the hook with it. It runs
@@ -477,8 +494,8 @@ this section is the difference.
 
 For typescript:
 
-- `pnpm fix` to make code prettier and handle linting rules
-- `pnpm check` to check typescript etc
+- `pnpm fix` to apply lint fixes (`oxlint --fix`) and then format (`oxfmt`); on a clean tree it changes nothing
+- `pnpm check` to check formatting (`oxfmt --check`, also its own always-run CI job), typescript and lint
 - Nothing is merged to `develop` without passing CI checks. If you see errors after merging from `origin/develop`, dependencies need to be reinstalled and packages rebuilt — do NOT assume they are pre-existing.
 
 ## Documentation

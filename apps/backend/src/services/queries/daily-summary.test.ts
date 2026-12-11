@@ -42,6 +42,11 @@ vi.mock('../locations', () => ({
   getPlaceVisits: vi.fn(),
 }))
 
+import * as sleepDebt from '../sleep-debt.ts'
+vi.mock('../sleep-debt', () => ({
+  getSleepDebtForDate: vi.fn().mockResolvedValue(null),
+}))
+
 describe('getDailySummary', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -174,6 +179,23 @@ describe('getDailySummary', () => {
     expect(result.places[0].source).toBe('named')
 
     expect(result.stress_zones).toBeNull()
+    expect(result.sleep_debt).toBeNull()
+  })
+
+  test("carries the sleep debt after the date's night", async () => {
+    vi.mocked(db.getTimeSeries).mockResolvedValue([])
+    vi.mocked(db.getSleepSessions).mockResolvedValue([])
+    vi.mocked(db.getProductivity).mockResolvedValue([])
+    vi.mocked(locationsService.getPlaceVisits).mockResolvedValue([])
+    vi.mocked(db.getDailyAggregateValue).mockResolvedValue(null)
+    vi.mocked(db.getTimeSeriesMultiMetric).mockResolvedValue({} as Record<MetricType, [Date, number][]>)
+    const debt = { date: '2024-01-15', debt_minutes: 95, severity: 'mild' as const, slept_minutes: 420 }
+    vi.mocked(sleepDebt.getSleepDebtForDate).mockResolvedValueOnce(debt)
+
+    const result = await getDailySummary('testuser', new Date('2024-01-15'), undefined, 'Europe/Stockholm')
+
+    expect(sleepDebt.getSleepDebtForDate).toHaveBeenCalledWith('testuser', '2024-01-15', 'Europe/Stockholm')
+    expect(result.sleep_debt).toEqual(debt)
   })
 
   test('returns null for heartRate when no data', async () => {
@@ -943,6 +965,59 @@ describe('getDailySummary', () => {
 
     // System and System > Updates should be excluded, totals still include all
     expect(result.productivity!.total_duration_sec).toBe(5100)
+    expect(result.productivity!.categories).toEqual([{ duration_sec: 3600, path: ['Work', 'Programming'] }])
+  })
+
+  test('excluded overlapping devices cannot hide the included daily category', async () => {
+    vi.mocked(db.getTimeSeries).mockResolvedValue([])
+    vi.mocked(db.getSleepSessions).mockResolvedValue([])
+    vi.mocked(db.getNonSleepActivitiesMerged).mockResolvedValue([])
+    vi.mocked(db.getProductivity).mockResolvedValue([
+      {
+        activity: 'VS Code',
+        duration_sec: 3600,
+        end_time: new Date('2024-01-15T11:00:00Z'),
+        productivity: 2,
+        resolved_category: ['Work', 'Programming'],
+        start_time: new Date('2024-01-15T10:00:00Z'),
+      },
+      {
+        activity: 'System Idle',
+        duration_sec: 1200,
+        end_time: new Date('2024-01-15T10:20:00Z'),
+        productivity: 0,
+        resolved_category: ['System'],
+        start_time: new Date('2024-01-15T10:00:00Z'),
+      },
+      {
+        activity: 'System Update',
+        duration_sec: 300,
+        end_time: new Date('2024-01-15T10:30:00Z'),
+        productivity: 0,
+        resolved_category: ['System', 'Updates'],
+        start_time: new Date('2024-01-15T10:25:00Z'),
+      },
+    ])
+    vi.mocked(screentimeCategoriesDb.getScreentimeCategories).mockResolvedValue([
+      {
+        created_at: new Date(),
+        exclude_from_screentime: true,
+        id: 'cat-1',
+        ignore_case: true,
+        name: ['System'],
+        rule_type: 'regex',
+        sort_order: 0,
+        updated_at: new Date(),
+      },
+    ])
+    vi.mocked(locationsService.getPlaceVisits).mockResolvedValue([])
+    vi.mocked(db.getDailyAggregateValue).mockResolvedValue(null)
+    vi.mocked(db.getTimeSeriesMultiMetric).mockResolvedValue({} as Record<MetricType, [Date, number][]>)
+
+    const result = await getDailySummary('testuser', new Date('2024-01-15'))
+
+    // Excluded categories must not win allocation over simultaneous Work.
+    expect(result.productivity!.total_duration_sec).toBe(3600)
     expect(result.productivity!.categories).toEqual([{ duration_sec: 3600, path: ['Work', 'Programming'] }])
   })
 

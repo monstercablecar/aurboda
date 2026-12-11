@@ -21,16 +21,31 @@ const primitiveValue = (wire, kind) => {
 /** Repair generator 7.19's Kotlin output without changing the OpenAPI contracts. */
 export const fixKotlinModel = (source) => {
   const packageName = source.match(/^package ([\w.]+)$/m)?.[1] ?? 'generated'
-  const modelName = source.match(/^data class (\w+)/m)?.[1]
+  const modelName = source.match(/^(?:data )?class (\w+)/m)?.[1]
+  const adhdJsonAliases = new Map([
+    ['AdhdCommand', 'JsonObject'],
+    ['AdhdObservationAnswersValue', 'JsonElement'],
+    ['AdhdItemsValueValue', 'JsonElement'],
+    ['AdhdItemsOutputValueValue', 'JsonElement'],
+  ])
+  if (adhdJsonAliases.has(modelName)) {
+    return `package ${packageName}\n\ntypealias ${modelName} = kotlinx.serialization.json.${adhdJsonAliases.get(modelName)}\n`
+  }
+  if (modelName === 'AdhdRecord' || modelName === 'AdhdStateLegacyInner') {
+    source = source.replaceAll(
+      'kotlin.collections.Map<kotlin.String, kotlin.String>',
+      'kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonElement>',
+    )
+  }
   const enums = new Map()
-  let fixed = source.replace(primitiveEnums, (_match, indent, name, kind, body) => {
+  let fixed = source.replaceAll(primitiveEnums, (_match, indent, name, kind, body) => {
     const entries = [...body.matchAll(enumEntries)].map((entry) => ({
       name: entry[2],
       wire: primitiveValue(entry[1], kind),
     }))
     if (entries.length === 0 || !modelName) throw new Error(`Unrecognized primitive enum: ${name}`)
     enums.set(`${modelName}.${name}`, { entries, kind, name })
-    const correctedBody = body.replace(enumEntries, (entry, wire, entryName, value) =>
+    const correctedBody = body.replaceAll(enumEntries, (entry, wire, entryName, value) =>
       entry.replace(`${entryName}(${value})`, `${entryName}(${primitiveValue(wire, kind)})`),
     )
     const inner = `${indent}    `

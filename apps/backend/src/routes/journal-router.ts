@@ -17,6 +17,21 @@ export const createJournalRouter = (auth: AnyMiddleware, readAuth: AnyMiddleware
       res.json({ success: true, data: service.getJournalCapabilities() })
     },
   )
+  router.post<Record<string, never>, spec.MergeJournalTagsResponse, spec.MergeJournalTagsBody>(
+    '/tags/merge',
+    auth,
+    validateBody(spec.mergeJournalTagsBodySchema),
+    async (req, res) => {
+      res.json({ success: true, data: await service.mergeJournalTags(req.user!, req.body) })
+    },
+  )
+  router.get<{ id: string }, spec.JournalNeighborsResponse>(
+    '/entries/:id/neighbors',
+    readAuth,
+    async (req, res) => {
+      res.json({ success: true, data: await service.getJournalNeighbors(req.user!, req.params.id) })
+    },
+  )
   const validId: AnyMiddleware = (req, _res, next) => {
     if (!z.uuid().safeParse(req.params.id).success) return next(httpError(400, 'Invalid journal identifier'))
     next()
@@ -162,7 +177,16 @@ export const createJournalRouter = (auth: AnyMiddleware, readAuth: AnyMiddleware
   )
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 1, fieldSize: 200 },
+    limits: {
+      fileSize: 20 * 1024 * 1024,
+      files: 1,
+      fields: 1,
+      parts: 2,
+      fieldSize: 200,
+      fieldNameSize: 64,
+      fieldNestingDepth: 0,
+      fieldArrayIndexLimit: 0,
+    },
   }).single('file')
   const receiveUpload: AnyMiddleware = (req, res, next) => {
     upload(req, res, (error) =>

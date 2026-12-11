@@ -119,7 +119,7 @@ test('loads own connections, labels permissions and treats client names as text'
   expect(container.querySelector('script')).toBeNull()
   expect(container.textContent).toContain('Read-only analysis')
   expect(container.textContent).toContain('Read and write')
-  expect(container.textContent).toContain('Legacy full access')
+  expect(container.textContent).toContain('Access blocked')
   expect(container.querySelectorAll('li')).toHaveLength(3)
   expect(requests[0].url).toBe('/api/oauth/connections')
   expect(requests[0].headers.Authorization).toBe('Bearer alice-browser-token')
@@ -213,3 +213,15 @@ test('an account switch clears connection state and fences a late revocation res
   expect(requests.filter((item) => item.headers.Authorization === 'Bearer bob-browser-token')).toHaveLength(1)
   expect(queryClient.getQueryData(['oauthConnections'])).toEqual(list(connection('bob-client')))
 })
+
+test.each([false, true])(
+  'shows the strongest effective permission across active and blocked rows (reverse=%s)',
+  async (reverse) => {
+    const rows = [connection('mixed', null), connection('mixed', 'read'), connection('mixed', 'read write')]
+    handle = async () => list(...(reverse ? rows.reverse() : rows))
+    await mount()
+    expect(container.querySelectorAll('li')).toHaveLength(1)
+    expect(container.textContent).toContain('Read and write')
+    expect(container.textContent).not.toContain('Access blocked')
+  },
+)

@@ -44,10 +44,10 @@ export const reactionInstrument: Instrument = {
   ...common,
   key: 'mental_foghouse_reaction_test_v1',
   title: 'Foghouse reaction test',
-  version: 'foghouse-reaction-3min-v1',
+  version: 'foghouse-reaction-3min-v2',
   source: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC3197786/',
   description:
-    'Play on Home. Fixed three-minute, PVT-inspired protocol with random 1–4 second waits and a custom two-second response timeout. Not a validated PVT.',
+    'Play on Home. Three-minute, PVT-inspired protocol with random 1–4 second waits and a custom two-second response timeout. Early responses and clicks outside GO fail and restart the test. Not a validated PVT.',
   fields: [
     field('reaction', 'median', 'Median valid response', 'ms', 2000, true),
     field('reaction', 'variability', 'Valid response SD', 'ms', 2000, true),

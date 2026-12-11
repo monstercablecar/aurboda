@@ -40,29 +40,24 @@ MCP has 19 Journal tools, including read/write/search, workbook attempts, revisi
 
 Journal-specific JSON/Markdown downloads respect selected filters across all pages; the media JSON archive includes original attachment bytes as data URLs. These portable downloads are not a new database restore UI. Print uses the browser's Save as PDF. On-this-day is opt-in and scans prior-year entries, respecting each entry's resurfacing setting.
 
-Android source adds an embedded Journal menu entry. Existing Android WebView microphone permission bridging is absent; browser microphone support does not establish Android recording parity. Physical-device microphone, upload, blob download and print checks remain open. An attempt to file the required parity issue failed because Issues are disabled on this fork; track the gap in PR #3 until Issues are enabled. No APK is built or distributed.
+Android source adds an embedded Journal menu entry. Existing Android WebView microphone permission bridging is absent; browser microphone support does not establish Android recording parity. Physical-device microphone, upload, blob download and print checks remain open. An attempt to file the required parity issue failed because Issues are disabled on this fork; track the gap in PR #3 until Issues are enabled. CI may build a debug APK for validation; this change does not distribute an APK.
 
 The page links existing People profiles and saved mental-assessment results into new unsaved reflections. Other event/entry references can be added as metadata in the editor. Links do not copy source notes or grant access to another account's data.
 
 Use synthetic data only for future verification. No live deployment or production-user inspection is part of this implementation.
 
-## Privacy/export integration follow-up
+## Browser compatibility investigation — November 14, 2026
 
-The separate privacy/integration branch now reuses these exact Journal services and database tables.
-Its read-only OAuth allowlist includes Journal discovery, filtered/paginated search, complete entry
-and workbook-snapshot reads, areas/templates/revisions and attachment metadata/original bytes.
-`get_journal_capabilities` / `GET /journal/capabilities` reports supported filters and transfer limits;
-`workbook_id` narrows attempts without a separate workbook storage model.
+A report described inert prompted-reflection and arcade launch buttons in Safari and Chrome on a Mac, while other computers worked. Browser and OS versions are unknown. The site address was reported as `your-server.example`; the exact scheme and console error were not captured. No production account or private journal records were inspected.
 
-Valid OAuth read tokens can also use the existing Journal REST GET/HEAD paths, including original
-media over the 1 MiB MCP response limit. Journal REST writes retain account-token authentication;
-write-authorized MCP clients retain the existing mutating tools. Read grants do not gain edits,
-deletions, credential-bearing exports or connection administration. Revocation is available in
-Settings → AI and MCP connections. See [data access](data-access.md), [MCP permissions](mcp-server.md)
-and [Journal export/verification](ai/journal-data-integration.md).
+Both actions called `crypto.randomUUID()` directly. Disabling that method reproduced both failures in tests; the game tabs continued to work. Journal entry/copy IDs and arcade run tokens now use the existing `utils/uuid.ts` helper, which retains secure randomness through `crypto.getRandomValues()` when the convenience method is absent. New journal draft snapshots use JSON cloning, matching the request schema and preserving nested snapshots without requiring `structuredClone`. Session guards and retry IDs are unchanged.
 
-The combined-image nginx configuration allows 21 MiB for Journal multipart requests (20 MiB file
-limit) and disables proxy disk buffering and Journal access logging. Outer proxy/provider behavior
-and device recording remain separate operational checks. The expanded real SQL roundtrip fixture
-is still unexecuted here because no container runtime is available. Focused synthetic HTTP tests
-can bind in this integration environment; that does not establish production or device behavior.
+This is a reproduced compatibility defect, not proof of the cause on the affected Mac. `randomUUID` can be unavailable on older browsers or insecure origins ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Crypto/randomUUID)). On the affected device, record the browser/OS versions, exact address, and first console error after clicking. The read-only console expression `typeof crypto.randomUUID` distinguishes this hypothesis: `undefined` exposes this failure path; `function` means further investigation of the actual console/API error is needed. Compare a private window and system light/dark appearance to isolate extension and theme effects.
+
+Local candidate is based on live release `d5a27570`. All 39 focused tests passed. The full web run passed 1,969 tests, with only the DST subprocess test blocked by process permissions; its five-test file passed when rerun with subprocess access. Typecheck and production build passed; lint retained existing warnings, with zero errors. Focused Astra review (configured `gpt-6-astra`, medium; execution metadata unavailable) found no actionable issues.
+
+Isolated Chromium browser checks used synthetic API responses in light and dark mode, both with normal APIs and with `randomUUID`/`structuredClone` disabled. Prompted creation/answer saving, fresh draft saving, memory practice and reaction start passed with no page errors. Journal link contrast measured 5.78:1 in light mode and 8.63:1 in dark mode. Evidence is in the parent workspace's `verification/browser-compatibility-20261114/`. These checks do not establish Safari/macOS compatibility, real-device timing, or live persistence. The candidate has not been deployed.
+
+### Scoped connector reads
+
+Journal REST GET routes accept an authorized OAuth read token for its owning account. Mutations require a normal account session. `/journal/capabilities` describes available filters, revisions, workbook context and media limits. MCP media responses are bounded; larger original media can be downloaded through the authorized REST route. No public media link is issued.

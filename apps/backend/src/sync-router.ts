@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express'
 import type { ParamsDictionary } from 'express-serve-static-core'
 
 import {
+  type ActivityWatchDevice,
   type GarminDataType,
   dailyAggregatesBodySchema,
   healthConnectDeletionsBodySchema,
@@ -18,6 +19,7 @@ import {
   syncMediaBodySchema,
   syncGarminBodySchema,
   syncGravlBodySchema,
+  syncHomeAssistantBodySchema,
   syncLastFmBodySchema,
   syncOuraBodySchema,
   syncRescueTimeBodySchema,
@@ -37,6 +39,9 @@ import {
   type GravlSyncResponse,
   type GravlSyncResult,
   type GravlSyncStatusResponse,
+  type HomeAssistantSyncResponse,
+  type HomeAssistantSyncResult,
+  type HomeAssistantSyncStatusResponse,
   type HealthConnectDeletionsBody,
   type HealthConnectRecord,
   type HealthConnectSyncBody,
@@ -63,6 +68,7 @@ import {
   type SyncCalendarsBody,
   type SyncGarminBody,
   type SyncGravlBody,
+  type SyncHomeAssistantBody,
   type SyncLastFmBody,
   type SyncMediaBody,
   type SyncOuraBody,
@@ -73,6 +79,7 @@ import {
 
 import type { SourceArrival } from './services/source-identity.ts'
 
+import { createAndroidUsageRouter, createManualActivityWatchRouter } from './routes/android-usage-router.ts'
 import { maxOf, minOf } from './services/numeric-extremes.ts'
 import { type TypedRouter, typedRouter } from './typed-router.ts'
 import { validateBody } from './validation.ts'
@@ -180,6 +187,14 @@ export interface SyncRouterDeps {
   syncGravl?: (user: string, options: { fullResync?: boolean; startDate?: Date }) => Promise<GravlSyncResult>
   getGravlSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
   resetGravlSyncState?: (user: string) => Promise<void>
+  /** Absent when the Home Assistant integration is not wired (tests). */
+  syncHomeAssistant?: (
+    user: string,
+    options: { fullResync?: boolean; startDate?: Date },
+  ) => Promise<HomeAssistantSyncResult>
+  getHomeAssistantSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
+  resetHomeAssistantSyncState?: (user: string) => Promise<void>
+  getActivityWatchDevices?: (user: string) => Promise<ActivityWatchDevice[]>
   getActivityWatchSyncStates: (user: string) => Promise<ProviderSyncStatus[]>
   getPendingOutboundSync: (user: string, limit?: number) => Promise<PendingOutboundSyncResult>
   ackOutboundSync: (user: string, id: string, hcRecordId?: string) => Promise<boolean>
@@ -204,6 +219,10 @@ export interface SyncRouterDeps {
  */
 export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHandler): TypedRouter => {
   const router = typedRouter()
+
+  // Register device-specific routers before the generic Health Connect route.
+  router.use('/android-usage', createAndroidUsageRouter(authMiddleware))
+  router.use('/activitywatch/import', createManualActivityWatchRouter(authMiddleware))
 
   // Specific sync routes - MUST be defined BEFORE /sync/:recordType
 
@@ -559,7 +578,15 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
 
       try {
         const result = await deps.processActivityWatchEvents(user, events, deviceName, is_mobile)
-        deps.onActivitySynced?.(user, '*', new Date(Date.now() - 86400000), new Date())
+        if (result.status !== 'success') {
+          res
+            .status(500)
+            .json({ result, success: false, error: 'ActivityWatch import failed; retry this batch.' })
+          return
+        }
+        const starts = events.map((event) => new Date(event.timestamp).getTime())
+        const ends = events.map((event) => new Date(event.timestamp).getTime() + event.duration * 1000)
+        deps.onActivitySynced?.(user, '*', new Date(Math.min(...starts)), new Date(Math.max(...ends)))
         res.json({ result, success: true })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'
@@ -576,7 +603,8 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
 
       try {
         const states = await deps.getActivityWatchSyncStates(user)
-        res.json({ states, success: true })
+        const devices = await deps.getActivityWatchDevices?.(user)
+        res.json({ states, devices, success: true })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'
         res.status(500).json({ error: message, success: false })
@@ -706,6 +734,60 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
       res.status(500).json({ error: message, success: false })
     }
   })
+
+  router.post<Record<string, never>, HomeAssistantSyncResponse, SyncHomeAssistantBody>(
+    '/home-assistant',
+    authMiddleware,
+    validateBody(syncHomeAssistantBodySchema),
+    async (req, res) => {
+      const user = req.user!
+      const { full_resync, start_date } = req.body
+      if (!deps.syncHomeAssistant) {
+        return res.status(400).json({ error: 'Home Assistant integration is not available', success: false })
+      }
+
+      try {
+        const result = await deps.syncHomeAssistant(user, {
+          fullResync: full_resync,
+          startDate: start_date ? new Date(start_date) : undefined,
+        })
+        res.json({ result, success: true })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown error'
+        res.status(500).json({ error: message, success: false })
+      }
+    },
+  )
+
+  router.get<Record<string, never>, HomeAssistantSyncStatusResponse>(
+    '/home-assistant/status',
+    authMiddleware,
+    async (req, res) => {
+      const user = req.user!
+      try {
+        const states = deps.getHomeAssistantSyncStates ? await deps.getHomeAssistantSyncStates(user) : []
+        res.json({ states, success: true })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown error'
+        res.status(500).json({ error: message, success: false })
+      }
+    },
+  )
+
+  router.delete<Record<string, never>, SyncResponse>(
+    '/home-assistant/state',
+    authMiddleware,
+    async (req, res) => {
+      const user = req.user!
+      try {
+        await deps.resetHomeAssistantSyncState?.(user)
+        res.json({ success: true })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown error'
+        res.status(500).json({ error: message, success: false })
+      }
+    },
+  )
 
   // Get pending outbound sync entries for the Android app to write to Health Connect
   router.get<ParamsDictionary, OutboundSyncResponse>('/outbound', authMiddleware, async (req, res) => {

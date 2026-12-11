@@ -11,10 +11,11 @@ import {
  */
 import express, { type Request, type Response } from 'express'
 
-import type { Auth } from '../auth.ts'
-import type { CentralDb } from '../services/central-db.ts'
+import type { FailedLogins } from '../api/rate-limit-middleware.ts'
 
+import { type Auth, authenticate } from '../auth.ts'
 import { isInvalidPasswordError } from '../db/index.ts'
+import { type CentralDb, createCentralDb } from '../services/central-db.ts'
 import {
   createAuthorizationCode,
   exchangeAuthorizationCode,
@@ -23,17 +24,21 @@ import {
   revokeConnection,
   revokeConnectionByToken,
 } from '../services/oauth.ts'
+import { PASSWORD_CHANGE_REQUIRED } from '../services/password-change-gate.ts'
+import { tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
 import { typedRouter } from '../typed-router.ts'
 import { validateBody } from '../validation.ts'
 
 export interface OAuthRouterDeps {
   auth?: Auth
   centralDb: CentralDb
+  failedLogins: FailedLogins
   loginToUserDb: (username: string, password: string) => Promise<unknown>
   webHost: string
 }
 
 const loginFormHtml = (params: {
+  client_name: string
   client_id: string
   redirect_uri: string
   state: string
@@ -41,7 +46,6 @@ const loginFormHtml = (params: {
   code_challenge_method: string
   error?: string
   write_access?: boolean
-  client_name?: string
 }) => `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -65,8 +69,8 @@ const loginFormHtml = (params: {
 <body>
   <div class="card">
     <h1>Aurboda</h1>
-    <p class="sub">Connecting ${escapeHtml(params.client_name ?? params.client_id)}</p>
-    <p class="sub">Authorize this connection to read your private health and personal data, including journals when available. External AI providers handle retrieved information under their own policies; revoking access cannot recall copies already retrieved.</p>
+    <p class="sub">Connect <strong>${escapeHtml(params.client_name)}</strong> (name supplied by the client).<br>Client ID: ${escapeHtml(params.client_id)}<br>Return address: ${escapeHtml(params.redirect_uri)}</p>
+    <p>Authorize this connection to read private health and personal data, including private Journal text. Read-only access excludes mutations. If you allow changes, the client can read, create, change and delete data through the full tool set, including exports and permitted account actions. External providers handle retrieved information under their own policies; revocation cannot recall copies already retrieved.</p>
     ${params.error ? `<div class="error">${params.error}</div>` : ''}
     <form method="POST" action="/authorize">
       <input type="hidden" name="client_id" value="${escapeHtml(params.client_id)}">
@@ -80,7 +84,8 @@ const loginFormHtml = (params: {
       <input type="text" id="username" name="username" required autocomplete="username">
       <label for="password">Password</label>
       <input type="password" id="password" name="password" required autocomplete="current-password">
-      <button type="submit">Sign In</button>
+      <label><input type="checkbox" name="consent" value="authorize" required> I authorize this access.</label>
+      <button type="submit">Authorize connection</button>
     </form>
   </div>
 </body>
@@ -90,9 +95,19 @@ const escapeHtml = (str: string): string =>
   str.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 
 export const createOAuthRouter = (deps: OAuthRouterDeps) => {
-  const { centralDb, loginToUserDb, webHost } = deps
+  const { centralDb, failedLogins, loginToUserDb, webHost } = deps
   const router = typedRouter()
   const oauthDeps = { centralDb }
+
+  const protectedResourceMetadata = (_req: Request, res: Response) => {
+    res.json({
+      resource: `${webHost}/mcp`,
+      authorization_servers: [webHost],
+      bearer_methods_supported: ['header'],
+    })
+  }
+  router.get('/.well-known/oauth-protected-resource', protectedResourceMetadata)
+  router.get('/.well-known/oauth-protected-resource/mcp', protectedResourceMetadata)
 
   router.get('/.well-known/oauth-authorization-server', (_req: Request, res: Response) => {
     const issuer = webHost
@@ -123,56 +138,105 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
 
     const client = await centralDb.getOAuthClient(client_id)
     if (!client || !client.redirect_uris.includes(redirect_uri) || code_challenge_method !== 'S256') {
-      res.status(400).send('Invalid OAuth client or redirect parameters')
+      res.status(400).send('Invalid OAuth request')
       return
     }
-    res.setHeader('Cache-Control', 'no-store')
-    res.type('html').send(
-      loginFormHtml({
-        client_name: client.client_name,
-        client_id,
-        redirect_uri,
-        state: state ?? '',
-        code_challenge,
-        code_challenge_method,
-      }),
-    )
-  })
-
-  router.post('/authorize', express.urlencoded({ extended: false }), async (req: Request, res: Response) => {
-    const {
-      client_id,
-      redirect_uri,
-      state,
-      code_challenge,
-      code_challenge_method,
-      username,
-      password,
-      write_access,
-    } = req.body
-
-    if (!client_id || !redirect_uri || !code_challenge || !code_challenge_method || !username || !password) {
-      res.status(400).send('Missing required parameters')
-      return
-    }
-
-    // A database we cannot reach is not a bad password: report it as one and
-    // the user goes off changing a credential that was fine.
-    try {
-      await loginToUserDb(username, password)
-    } catch (err) {
-      const badCredentials = isInvalidPasswordError(err)
-      if (!badCredentials) {
-        console.error(`OAuth login for ${username} failed to reach the database:`, err)
-      }
-      res.type('html').send(
+    res
+      .set('Cache-Control', 'no-store')
+      .type('html')
+      .send(
         loginFormHtml({
+          client_name: client.client_name,
           client_id,
           redirect_uri,
           state: state ?? '',
           code_challenge,
           code_challenge_method,
-          write_access: write_access === 'yes',
+        }),
+      )
+  })
+
+  // eslint-disable-next-line complexity -- validates consent and client binding before the existing throttled credential flow
+  router.post('/authorize', express.urlencoded({ extended: false }), async (req: Request, res: Response) => {
+    const { client_id, redirect_uri, state, code_challenge, code_challenge_method, username, password } =
+      req.body
+
+    if (
+      ![client_id, redirect_uri, code_challenge, code_challenge_method, username, password].every(
+        (value) => typeof value === 'string' && value.length > 0,
+      )
+    ) {
+      res.status(400).send('Missing required parameters')
+      return
+    }
+
+    if (
+      [client_id, redirect_uri, code_challenge, code_challenge_method, username, password].some(
+        (value) => typeof value !== 'string',
+      ) ||
+      req.body.consent !== 'authorize'
+    ) {
+      res.status(400).send('Explicit authorization is required')
+      return
+    }
+    const client = await centralDb.getOAuthClient(client_id)
+    if (!client || !client.redirect_uris.includes(redirect_uri) || code_challenge_method !== 'S256') {
+      res.status(400).send('Invalid OAuth request')
+      return
+    }
+    const form = {
+      client_name: client.client_name,
+      client_id,
+      redirect_uri,
+      state: typeof state === 'string' ? state : '',
+      code_challenge,
+      code_challenge_method,
+    }
+    const attempt = failedLogins.begin(req, username)
+    if (!attempt.allowed) {
+      const wait = attempt.retry_after_seconds
+      res
+        .status(429)
+        .set('Retry-After', String(wait))
+        .type('html')
+        .send(loginFormHtml({ ...form, error: tooManyFailedLoginsMessage(wait) }))
+      return
+    }
+
+    // A database we cannot reach is not a bad password: report it as one and
+    // the user goes off changing a credential that was fine.
+    const generation = await centralDb.getAuthGeneration(username)
+    let code: string | null
+    try {
+      code = await centralDb.withPasswordLogin(username, async (resetId, tx) => {
+        await loginToUserDb(username, password)
+        if (resetId) return null
+        const scopedDb = createCentralDb({
+          getClient: async () => tx,
+          withTransaction: async (run) => run(tx),
+        })
+        return createAuthorizationCode(
+          { centralDb: scopedDb },
+          {
+            generation,
+            scope: req.body.write_access === 'yes' ? 'read write' : 'read',
+            client_id,
+            username,
+            redirect_uri,
+            code_challenge,
+            code_challenge_method,
+          },
+        )
+      })
+    } catch (err) {
+      const badCredentials = isInvalidPasswordError(err)
+      if (!badCredentials) {
+        attempt.inconclusive()
+        console.error(`OAuth login for ${username} failed to reach the database:`, err)
+      }
+      res.type('html').send(
+        loginFormHtml({
+          ...form,
           error: badCredentials
             ? 'Invalid username or password'
             : 'Could not reach the database — this is a server problem, not your password. Try again shortly.',
@@ -180,17 +244,16 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
       )
       return
     }
+    attempt.succeeded()
+    if (code === null) {
+      res
+        .status(403)
+        .type('html')
+        .send(loginFormHtml({ ...form, error: PASSWORD_CHANGE_REQUIRED.error }))
+      return
+    }
 
     try {
-      const code = await createAuthorizationCode(oauthDeps, {
-        scope: write_access === 'yes' ? 'read write' : 'read',
-        client_id,
-        username,
-        redirect_uri,
-        code_challenge,
-        code_challenge_method,
-      })
-
       const redirectUrl = new URL(redirect_uri)
       redirectUrl.searchParams.set('code', code)
       if (state) {
@@ -205,8 +268,6 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
   })
 
   router.post('/token', express.urlencoded({ extended: false }), async (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store')
-    res.setHeader('Pragma', 'no-cache')
     const { grant_type } = req.body
 
     try {
@@ -224,7 +285,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
           code_verifier,
         })
 
-        res.json(result)
+        res.set('Cache-Control', 'no-store').json(result)
       } else if (grant_type === 'refresh_token') {
         const { refresh_token, client_id } = req.body
         if (!refresh_token || !client_id) {
@@ -233,7 +294,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
         }
 
         const result = await refreshAccessToken(oauthDeps, { refresh_token, client_id })
-        res.json(result)
+        res.set('Cache-Control', 'no-store').json(result)
       } else {
         res.status(400).json({ error: 'unsupported_grant_type' })
       }
@@ -258,7 +319,8 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
     const header = req.headers.authorization
     if (!deps.auth || typeof header !== 'string' || !header.startsWith('Bearer ')) return null
     try {
-      const user = deps.auth.getUsernameFromToken(header.slice(7))
+      const user = await authenticate(deps.auth, header.slice(7))
+      if (!user || (await centralDb.getPasswordResetId(user))) return null
       return (await centralDb.isUsernameDeleted(user)) ? null : user
     } catch {
       return null
@@ -290,7 +352,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
 
   // Dynamic client registration (RFC 7591)
   router.post('/register', express.json(), async (req: Request, res: Response) => {
-    const { client_name, redirect_uris, token_endpoint_auth_method } = req.body
+    const { client_name, redirect_uris } = req.body
 
     if (!client_name || !redirect_uris || !Array.isArray(redirect_uris) || redirect_uris.length === 0) {
       res.status(400).json({
@@ -304,7 +366,6 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
       const result = await registerClient(oauthDeps, {
         client_name,
         redirect_uris,
-        token_endpoint_auth_method,
       })
 
       res.status(201).json(result)

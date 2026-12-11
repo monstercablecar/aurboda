@@ -82,10 +82,10 @@ export function FoghousePrivacy() {
           instructions granting additional tool permissions. Information an external AI provider retrieves is
           then subject to that provider's handling and policies. Disabling or revoking access stops future
           authorized retrieval; it cannot recall information already retrieved or copies the provider made.
-          Legacy browser bearer tokens and older connections can have full access and are not made read-only
-          by this policy. OAuth revocation does not individually revoke a legacy browser token. Read access on
-          a new read-only connection does not itself grant editing or deletion permission; check the
-          connection's actual permission level before authorizing it.
+          Legacy unrestricted browser tokens are rejected. Older connections without an explicit permission
+          grant must reconnect and receive fresh consent. OAuth revocation does not revoke separate browser
+          sessions. A read-only connection cannot edit or delete data; check the connection's actual
+          permission level before authorizing it.
         </p>
         <p>
           Other enabled features communicate with external services: configured source APIs synchronize data,

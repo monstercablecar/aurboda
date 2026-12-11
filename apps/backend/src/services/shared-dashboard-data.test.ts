@@ -1,11 +1,18 @@
-import type { DashboardConfig, DashboardWidget } from '@aurboda/api-spec'
+import type {
+  ActivityTypeDefinition,
+  DashboardConfig,
+  DashboardWidget,
+  DayOverviewConfig,
+  RecentActivitiesConfig,
+} from '@aurboda/api-spec'
 
 import { barChartConfigSchema, percentChange, trendChartConfigSchema } from '@aurboda/api-spec'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type * as ActivityRecords from './activity-records.ts'
 
-vi.mock('../db/index.ts', () => ({}))
+vi.mock('../db/index.ts', () => ({ getAllActivityTypeNames: vi.fn() }))
+vi.mock('./activity-type-definitions.ts', () => ({ listActivityTypeDefinitions: vi.fn() }))
 vi.mock('./chart-data.ts', () => ({ getChartData: vi.fn() }))
 vi.mock('./trends.ts', () => ({ getTrend: vi.fn() }))
 vi.mock('./custom-metrics.ts', () => ({ getCustomMetrics: vi.fn().mockResolvedValue([]) }))
@@ -21,23 +28,39 @@ vi.mock('./correlations/activity-impact.ts', () => ({ getActivityImpact: vi.fn()
 vi.mock('./correlations/baseline.ts', () => ({ getBaseline: vi.fn() }))
 vi.mock('./goals.ts', () => ({ getGoalsProgress: vi.fn() }))
 vi.mock('./latest-sleep.ts', () => ({ getLatestSleep: vi.fn() }))
+vi.mock('./sleep-debt.ts', () => ({ getCurrentSleepDebt: vi.fn() }))
 vi.mock('./queries/index.ts', () => ({
   getActivityTypeSummary: vi.fn(),
   getPeriodSummary: vi.fn(),
   getPlacesSummary: vi.fn(),
+  getRecentActivities: vi.fn(),
   getTopApps: vi.fn(),
   getTopMedia: vi.fn(),
+  queryActivities: vi.fn(),
   queryMetrics: vi.fn(),
+  queryMetricsBucketed: vi.fn(),
 }))
 
 const { getChartData } = await import('./chart-data.ts')
 const { getTrend } = await import('./trends.ts')
 const { getActivityRecords } = await import('./activity-records.ts')
-const { getActivityTypeSummary, getPeriodSummary, getPlacesSummary, getTopApps, getTopMedia } =
-  await import('./queries/index.ts')
+const {
+  getActivityTypeSummary,
+  getPeriodSummary,
+  getPlacesSummary,
+  getRecentActivities,
+  getTopApps,
+  getTopMedia,
+  queryActivities,
+  queryMetricsBucketed,
+} = await import('./queries/index.ts')
+const { getAllActivityTypeNames } = await import('../db/index.ts')
+const { listActivityTypeDefinitions } = await import('./activity-type-definitions.ts')
+const { getActivityImpact } = await import('./correlations/activity-impact.ts')
 const { getBaseline } = await import('./correlations/baseline.ts')
 const { getLatestSleep } = await import('./latest-sleep.ts')
-const { resolveDashboardData, resolvePeriodDashboard, sinceLookbackDays, sinceRange } =
+const { getCurrentSleepDebt } = await import('./sleep-debt.ts')
+const { dayOverviewSpan, resolveDashboardData, resolvePeriodDashboard, sinceLookbackDays, sinceRange } =
   await import('./shared-dashboard-data.ts')
 
 const board = (widget: DashboardWidget): DashboardConfig => ({
@@ -369,6 +392,7 @@ describe('resolveDashboardData in a window', () => {
     vi.mocked(getActivityTypeSummary).mockReset()
     vi.mocked(getBaseline).mockReset()
     vi.mocked(getLatestSleep).mockReset()
+    vi.mocked(getCurrentSleepDebt).mockReset()
   })
 
   test('a metric card reports the window and its change from the previous window', async () => {
@@ -589,6 +613,7 @@ describe('resolveDashboardData in a window', () => {
           widgets: [
             { config: {}, id: 'sleep', type: 'last_sleep' },
             { config: {}, id: 'goals', type: 'goal_progress' },
+            { config: {}, id: 'debt', type: 'sleep_debt' },
           ],
         },
       ],
@@ -598,10 +623,21 @@ describe('resolveDashboardData in a window', () => {
     const data = await resolveDashboardData('alice', config, { window: october })
 
     expect(data).toEqual({
+      debt: { data: null, type: 'sleep_debt' },
       goals: { data: null, type: 'goal_progress' },
       sleep: { data: null, type: 'last_sleep' },
     })
     expect(getLatestSleep).not.toHaveBeenCalled()
+    expect(getCurrentSleepDebt).not.toHaveBeenCalled()
+  })
+
+  test('a sleep debt card on a live board carries the current debt', async () => {
+    const debt = { days: [], debt_minutes: 75, severity: 'mild' as const, sleep_need_minutes: 480 }
+    vi.mocked(getCurrentSleepDebt).mockResolvedValue(debt)
+
+    const data = await resolveDashboardData('alice', board({ config: {}, id: 'debt', type: 'sleep_debt' }))
+
+    expect(data['debt']).toEqual({ data: debt, type: 'sleep_debt' })
   })
 })
 
@@ -830,6 +866,356 @@ describe('resolveDashboardData: top_list_card and places_card', () => {
     expect(vi.mocked(getPlacesSummary).mock.calls[0]).toEqual([
       'alice',
       { end: lastMs(october.end), homeName: 'Flat', start: october.start, tz: 'Europe/Stockholm' },
+    ])
+  })
+})
+
+describe('resolveDashboardData: day_overview', () => {
+  const dayWidget = (config: Partial<DayOverviewConfig>): DashboardWidget => ({
+    config: { metrics: ['stress_level', 'body_battery'], window: 'rolling_24h', ...config },
+    id: 'day',
+    type: 'day_overview',
+  })
+  const definition = (name: string, extra: Partial<ActivityTypeDefinition>): ActivityTypeDefinition => ({
+    color: '#123456',
+    display_category: 'exercise',
+    display_name: name,
+    is_builtin: true,
+    name,
+    show_on_timeline: true,
+    ...extra,
+  })
+  const now = new Date('2026-03-15T10:00:00.000Z')
+
+  beforeEach(() => {
+    vi.mocked(queryMetricsBucketed).mockReset()
+    vi.mocked(queryActivities).mockReset()
+    vi.mocked(getAllActivityTypeNames).mockResolvedValue(['sleep', 'running', 'hidden', 'work'])
+    vi.mocked(listActivityTypeDefinitions).mockResolvedValue([
+      definition('sleep', { display_category: 'sleep_rest', display_name: 'Sleep' }),
+      definition('running', { display_name: 'Running', icon: '🏃' }),
+      definition('hidden', { show_on_timeline: false }),
+      definition('work', { display_category: 'productivity' }),
+    ])
+  })
+
+  test('is skipped without visible_to_visitors: no entry, no query and no error', async () => {
+    vi.mocked(getChartData).mockReset()
+    vi.mocked(getPeriodSummary).mockReset()
+    vi.mocked(getCurrentSleepDebt).mockResolvedValue(null)
+    const config: DashboardConfig = {
+      sections: [
+        {
+          id: 's',
+          title: 'x',
+          type: 'charts',
+          widgets: [
+            dayWidget({}),
+            { ...dayWidget({ visible_to_visitors: false }), id: 'off' },
+            { config: {}, id: 'debt', type: 'sleep_debt' },
+          ],
+        },
+      ],
+      version: 1,
+    }
+
+    const data = await resolveDashboardData('alice', config)
+
+    expect(Object.keys(data)).toEqual(['debt'])
+    expect(getChartData).not.toHaveBeenCalled()
+    expect(getPeriodSummary).not.toHaveBeenCalled()
+    expect(queryMetricsBucketed).not.toHaveBeenCalled()
+    expect(queryActivities).not.toHaveBeenCalled()
+  })
+
+  test('resolves an opted-in card: bars, line, lane filters, sleep clipped, earlier activities left out', async () => {
+    vi.mocked(queryMetricsBucketed).mockResolvedValue({
+      bucket: '5m',
+      buckets: [
+        {
+          end: '2026-03-15T08:05:00.000Z',
+          metrics: {
+            body_battery: { avg: 60, count: 1, first_time: '', last_time: '', max: 60, min: 60 },
+            stress_level: { avg: 30, count: 1, first_time: '', last_time: '', max: 30, min: 30 },
+          },
+          start: '2026-03-15T08:00:00.000Z',
+        },
+        {
+          end: '2026-03-15T08:10:00.000Z',
+          metrics: { body_battery: { avg: 58, count: 1, first_time: '', last_time: '', max: 58, min: 58 } },
+          start: '2026-03-15T08:05:00.000Z',
+        },
+      ],
+      end: now.toISOString(),
+      start: '2026-03-14T10:00:00.000Z',
+    } as Awaited<ReturnType<typeof queryMetricsBucketed>>)
+    vi.mocked(queryActivities).mockResolvedValue([
+      {
+        activity_type: 'sleep',
+        end_time: '2026-03-14T14:00:00.000Z',
+        start_time: '2026-03-14T03:00:00.000Z',
+      },
+      {
+        activity_type: 'sleep',
+        end_time: '2026-03-15T05:00:00.000Z',
+        start_time: '2026-03-14T21:00:00.000Z',
+      },
+      { activity_type: 'running', start_time: '2026-03-14T08:00:00.000Z' },
+      { activity_type: 'running', start_time: '2026-03-15T07:00:00.000Z', title: 'Morning run' },
+      { activity_type: 'running', start_time: '2026-03-15T08:00:00.000Z' },
+      { activity_type: 'hidden', start_time: '2026-03-15T08:00:00.000Z' },
+      { activity_type: 'work', start_time: '2026-03-15T08:00:00.000Z' },
+    ] as Awaited<ReturnType<typeof queryActivities>>)
+
+    const data = await resolveDashboardData('alice', board(dayWidget({ visible_to_visitors: true })), {
+      now,
+    })
+
+    expect(data['day']).toEqual({
+      data: {
+        activities: [
+          {
+            activity_type: 'running',
+            color: '#123456',
+            icon: '🏃',
+            label: 'Morning run',
+            time: '2026-03-15T07:00:00.000Z',
+          },
+          {
+            activity_type: 'running',
+            color: '#123456',
+            icon: '🏃',
+            label: 'Running',
+            time: '2026-03-15T08:00:00.000Z',
+          },
+        ],
+        bars: [{ end: '2026-03-15T08:05:00.000Z', start: '2026-03-15T08:00:00.000Z', value: 30 }],
+        end: now.toISOString(),
+        line: [
+          { end: '2026-03-15T08:05:00.000Z', start: '2026-03-15T08:00:00.000Z', value: 60 },
+          { end: '2026-03-15T08:10:00.000Z', start: '2026-03-15T08:05:00.000Z', value: 58 },
+        ],
+        sleep: [
+          { end: '2026-03-14T14:00:00.000Z', label: 'Sleep', start: '2026-03-14T10:00:00.000Z' },
+          { end: '2026-03-15T05:00:00.000Z', label: 'Sleep', start: '2026-03-14T21:00:00.000Z' },
+        ],
+        start: '2026-03-14T10:00:00.000Z',
+        tz: 'Europe/Stockholm',
+      },
+      type: 'day_overview',
+    })
+    expect(vi.mocked(queryMetricsBucketed).mock.calls[0]).toEqual([
+      'alice',
+      ['stress_level', 'body_battery'],
+      new Date('2026-03-14T10:00:00.000Z'),
+      now,
+      '5m',
+      { customMetrics: [], tz: 'Europe/Stockholm' },
+    ])
+    expect(vi.mocked(queryActivities).mock.calls[0]).toEqual([
+      'alice',
+      ['sleep', 'running', 'hidden', 'work'],
+      new Date('2026-03-13T22:00:00.000Z'),
+      now,
+    ])
+  })
+
+  test('one metric leaves the line empty; today reads up to now only', async () => {
+    vi.mocked(queryMetricsBucketed).mockResolvedValue({
+      bucket: '5m',
+      buckets: [],
+      end: now.toISOString(),
+      start: now.toISOString(),
+    } as Awaited<ReturnType<typeof queryMetricsBucketed>>)
+    vi.mocked(queryActivities).mockResolvedValue([])
+
+    const data = await resolveDashboardData(
+      'alice',
+      board(dayWidget({ metrics: ['heart_rate'], visible_to_visitors: true, window: 'today' })),
+      { now },
+    )
+
+    expect(data['day']).toMatchObject({
+      data: { end: '2026-03-15T23:00:00.000Z', line: [], start: '2026-03-14T23:00:00.000Z' },
+    })
+    expect(vi.mocked(queryMetricsBucketed).mock.calls[0]?.slice(1, 4)).toEqual([
+      ['heart_rate'],
+      new Date('2026-03-14T23:00:00.000Z'),
+      now,
+    ])
+  })
+
+  test('is null in a period', async () => {
+    const data = await resolveDashboardData('alice', board(dayWidget({ visible_to_visitors: true })), {
+      window: { end: new Date('2026-03-01T00:00:00Z'), start: new Date('2026-02-01T00:00:00Z') },
+    })
+    expect(data['day']).toEqual({ data: null, type: 'day_overview' })
+    expect(queryMetricsBucketed).not.toHaveBeenCalled()
+  })
+})
+
+describe('resolveDashboardData: recent_activities', () => {
+  const recentWidget = (config: Partial<RecentActivitiesConfig> = {}): DashboardWidget => ({
+    config: { limit: 5, window: 'today', ...config },
+    id: 'recent',
+    type: 'recent_activities',
+  })
+  const now = new Date('2026-03-15T10:00:00.000Z')
+  const rows = {
+    activities: [
+      {
+        activity_type: 'running',
+        distance_m: 5000,
+        id: 'merged:a1',
+        start_time: '2026-03-15T07:00:00.000Z',
+        title: 'Morning run',
+        type_name: 'Running',
+      },
+    ],
+    tz: 'Europe/Stockholm',
+  }
+
+  beforeEach(() => {
+    vi.mocked(getRecentActivities).mockReset()
+    vi.mocked(getRecentActivities).mockResolvedValue(rows)
+  })
+
+  test('a visitor gets no entry and no query without visible_to_visitors', async () => {
+    const data = await resolveDashboardData('alice', board(recentWidget()), { now })
+
+    expect(data).toEqual({})
+    expect(getRecentActivities).not.toHaveBeenCalled()
+  })
+
+  test('a visitor of an opted-in card gets the rows without ids', async () => {
+    const data = await resolveDashboardData('alice', board(recentWidget({ visible_to_visitors: true })), {
+      now,
+    })
+
+    expect(data['recent']).toEqual({
+      data: {
+        activities: [
+          {
+            activity_type: 'running',
+            distance_m: 5000,
+            start_time: '2026-03-15T07:00:00.000Z',
+            title: 'Morning run',
+            type_name: 'Running',
+          },
+        ],
+        tz: 'Europe/Stockholm',
+      },
+      type: 'recent_activities',
+    })
+    expect(JSON.stringify(data)).not.toContain('a1')
+  })
+
+  test('the owner gets the rows with ids whatever the flag', async () => {
+    const data = await resolveDashboardData('alice', board(recentWidget({ limit: 3, types: ['exercise'] })), {
+      now,
+      viewer: 'owner',
+    })
+
+    expect(data['recent']).toEqual({ data: rows, type: 'recent_activities' })
+    expect(vi.mocked(getRecentActivities).mock.calls[0]).toEqual([
+      'alice',
+      { limit: 3, types: ['exercise'], window: 'today' },
+      { now, range: undefined, tz: 'Europe/Stockholm' },
+    ])
+  })
+
+  test('a period lists inside its inclusive range', async () => {
+    const window = { end: new Date('2026-03-01T00:00:00Z'), start: new Date('2026-02-01T00:00:00Z') }
+
+    await resolveDashboardData('alice', board(recentWidget({ lookback_days: 7, window: 'latest' })), {
+      viewer: 'owner',
+      window,
+    })
+
+    expect(vi.mocked(getRecentActivities).mock.calls[0]?.[2]).toEqual({
+      now: undefined,
+      range: { end: new Date('2026-02-28T23:59:59.999Z'), start: window.start },
+      tz: 'Europe/Stockholm',
+    })
+  })
+
+  test('the owner still gets no day overview without its flag', async () => {
+    const config: DashboardConfig = {
+      sections: [
+        {
+          id: 's',
+          title: 'x',
+          type: 'charts',
+          widgets: [
+            recentWidget(),
+            { config: { metrics: ['stress_level'], window: 'today' }, id: 'day', type: 'day_overview' },
+          ],
+        },
+      ],
+      version: 1,
+    }
+
+    const data = await resolveDashboardData('alice', config, { now, viewer: 'owner' })
+
+    expect(Object.keys(data)).toEqual(['recent'])
+  })
+
+  test('resolvePeriodDashboard passes the viewer on', async () => {
+    const monthly: DashboardConfig = { ...board(recentWidget()), period: { granularity: 'month' } }
+
+    const result = await resolvePeriodDashboard('alice', monthly, '2026-02', now, 'owner')
+
+    expect(result.widget_data['recent']).toEqual({ data: rows, type: 'recent_activities' })
+  })
+})
+
+describe('dayOverviewSpan', () => {
+  const now = new Date('2026-03-15T10:00:00.000Z')
+
+  test('rolling_24h is the 24 hours up to now', () => {
+    expect(dayOverviewSpan('rolling_24h', now, 'America/New_York')).toEqual({
+      end: now,
+      start: new Date('2026-03-14T10:00:00.000Z'),
+    })
+  })
+
+  test('today and yesterday are local days in the owner timezone', () => {
+    expect(dayOverviewSpan('today', now, 'America/New_York')).toEqual({
+      end: new Date('2026-03-16T04:00:00.000Z'),
+      start: new Date('2026-03-15T04:00:00.000Z'),
+    })
+    expect(dayOverviewSpan('yesterday', now, 'America/New_York')).toEqual({
+      end: new Date('2026-03-15T04:00:00.000Z'),
+      start: new Date('2026-03-14T04:00:00.000Z'),
+    })
+  })
+})
+
+describe('resolveDashboardData: correlation', () => {
+  test('meal_sensitivity carries the flag name as activity_label', async () => {
+    vi.mocked(getActivityImpact).mockResolvedValue({
+      activity: 'Gluten',
+      hrv_timeline: { after30min: { mean: 40 }, before30min: { mean: 45 }, during: { mean: 42 } },
+      occurrences: 7,
+    } as Awaited<ReturnType<typeof getActivityImpact>>)
+
+    const data = await resolveDashboardData(
+      'alice',
+      board({
+        config: { activity: 'flag-1', activity_type: 'meal_sensitivity' },
+        id: 'impact',
+        type: 'correlation',
+      }),
+    )
+
+    expect(data['impact']).toEqual({
+      data: { activity_label: 'Gluten', hrv_after30: 40, hrv_before30: 45, hrv_during: 42, occurrences: 7 },
+      type: 'correlation',
+    })
+    expect(vi.mocked(getActivityImpact).mock.calls[0]?.slice(0, 3)).toEqual([
+      'alice',
+      'flag-1',
+      'meal_sensitivity',
     ])
   })
 })

@@ -1,6 +1,7 @@
 import type { OnboardingStepId } from '@aurboda/api-spec'
 import type { ComponentChildren } from 'preact'
 
+import { isPageVisible } from './feature-control'
 import {
   chapters,
   FOGHOUSE_URL,
@@ -18,6 +19,8 @@ export interface OnboardingFlowProps {
   error?: string
   copied?: boolean
   computerSetup?: ComponentChildren
+  featureControl?: ComponentChildren
+  hiddenPages?: readonly string[]
   onChapter: (chapter: number) => void
   onSelect: (id: OnboardingStepId) => void
   onStatus: (id: OnboardingStepId, status: StepStatus) => void
@@ -33,7 +36,7 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
     <section class="onboarding-flow" aria-labelledby="onboarding-title">
       <header class="onboarding-heading">
         <div>
-          <span class="onboarding-eyebrow">THE FOGHOUSE · YOUR OWN PACE</span>
+          <span class="onboarding-eyebrow">AURBODA · YOUR OWN PACE</span>
           <h2 id="onboarding-title">A little setup. A clearer picture.</h2>
           <p>Start with what helps you. Everything else can wait.</p>
         </div>
@@ -73,6 +76,7 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
         <div class="onboarding-summary">
           <h3>Your workspace, your way.</h3>
           <p>You have reviewed every step. Skipped ideas stay here whenever you want to revisit them.</p>
+          <OptionalTasksHandoff hiddenPages={props.hiddenPages} onNavigate={props.onNavigate} />
           <button type="button" disabled={busy} onClick={props.onHide}>
             Done — close guide
           </button>
@@ -115,6 +119,7 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
                       {step.signal}
                     </p>
                   )}
+                  {step.id === 'feature_control' && props.featureControl}
                   {step.id === 'computer_time' && step.status === 'pending' && props.computerSetup}
                   <StepActions step={step} busy={busy} onStatus={onStatus} onNavigate={props.onNavigate} />
                   {step.manualLabel === "I've explored this" && (
@@ -125,6 +130,9 @@ export function OnboardingFlow(props: OnboardingFlowProps) {
             </li>
           ))}
       </ol>
+      {counts.remaining > 0 && chapter === chapters.length - 1 && (
+        <OptionalTasksHandoff hiddenPages={props.hiddenPages} onNavigate={props.onNavigate} />
+      )}
       <footer class="onboarding-footer">
         <button type="button" disabled={busy || chapter === 0} onClick={() => onChapter(chapter - 1)}>
           ← Back
@@ -176,7 +184,7 @@ function StepDescription({
               Set <strong>Server URL</strong> to <strong>{FOGHOUSE_URL}</strong>. The public APK may still
               default to the upstream server; enter this address yourself.
             </li>
-            <li>Sign in with your existing Foghouse account.</li>
+            <li>Sign in with your existing Aurboda account.</li>
             <li>
               Open <strong>Sync</strong> and grant Health Connect read permissions.
             </li>
@@ -251,4 +259,35 @@ function stepLabel(step: OnboardingStep) {
   if (step.status === 'completed') return 'Complete'
   if (step.status === 'skipped') return 'Skipped'
   return step.id === 'browser_basics' ? 'Start here' : 'Optional'
+}
+
+function OptionalTasksHandoff({
+  hiddenPages,
+  onNavigate,
+}: Pick<OnboardingFlowProps, 'hiddenPages' | 'onNavigate'>) {
+  const tasksVisible = isPageVisible('/goals', hiddenPages)
+  const href = '/goals?view=board'
+  return (
+    <aside class="onboarding-handoff" aria-label="Optional next steps">
+      <h3>Want to explore more?</h3>
+      <p>
+        Tasks includes optional onboarding cards to help you discover features and set up useful baseline
+        data. Move one into your workflow when you’re ready, and delete anything you don’t need.
+      </p>
+      {!tasksVisible && <p>Turn on Reorganize in the menu and enable Tasks to show it there.</p>}
+      <a
+        href={href}
+        onClick={
+          onNavigate
+            ? (event) => {
+                event.preventDefault()
+                onNavigate(href)
+              }
+            : undefined
+        }
+      >
+        Explore optional cards in Tasks
+      </a>
+    </aside>
+  )
 }

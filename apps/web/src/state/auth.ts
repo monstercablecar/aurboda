@@ -8,6 +8,7 @@ import { API_URL } from '../config'
 import { readNativeAuth } from '../embed'
 import { apiErrorText } from '../utils/profile'
 import { clearCachedDashboards } from './dashboardCache'
+import { passwordChangeRequired } from './passwordChange'
 import { clearPeriodData } from './periodDataCache'
 import { resetQuerySession } from './queryClient'
 import { currentSessionGeneration, installSessionResponseFence } from './sessionBoundary'
@@ -26,11 +27,31 @@ if (nativeAuth && savedAuth && savedAuth !== JSON.stringify(nativeAuth)) {
 export const auth = signal<{ user?: string; token?: string; is_admin?: boolean }>(
   nativeAuth ?? (savedAuth ? JSON.parse(savedAuth) : {}),
 )
+export const acceptSessionResponse = (
+  data: { token?: string; username?: string; is_admin?: boolean },
+  generation: number,
+): boolean => {
+  if (generation !== currentSessionGeneration() || !data.token || !data.username) return false
+  auth.value = { is_admin: data.is_admin, token: data.token, user: data.username }
+  return true
+}
+
 installSessionResponseFence(axios)
+axios.interceptors.response.use(undefined, (error: unknown) => {
+  if (
+    axios.isAxiosError(error) &&
+    error.response?.status === 403 &&
+    error.response.data?.code === 'password_change_required'
+  ) {
+    passwordChangeRequired.value = true
+  }
+  return Promise.reject(error)
+})
 let sessionIdentity = JSON.stringify([auth.value.user, auth.value.token])
 auth.subscribe((value) => {
   const identity = JSON.stringify([value.user, value.token])
   if (identity !== sessionIdentity) {
+    passwordChangeRequired.value = false
     sessionIdentity = identity
     resetQuerySession()
     clearCachedDashboards(() => localStorage)
@@ -70,6 +91,10 @@ export const publicTagPages = signal<string[]>([])
 export const contactFediverse = signal<string | null>(null)
 /** The server admin's Reddit username, or null when not set. */
 export const contactReddit = signal<string | null>(null)
+/** What the server reports as its version: `1.0.<n>` for a release, else a commit sha or `dev`. */
+export const serverVersion = signal<string | null>(null)
+/** Whether the server sends email: the login page offers account recovery only then. */
+export const emailEnabled = signal(false)
 /** The last /status request failed: the signup mode is unknown, so say nothing about signing up. */
 export const statusFailed = signal(false)
 
@@ -86,12 +111,14 @@ export const fetchStatus = async () => {
         billing_enabled,
         contact_fediverse,
         contact_reddit,
+        email_enabled,
         official_feed,
         price_text,
         public_tag_pages,
         signup_allowed,
         signup_mode,
         trial_days,
+        version,
       } = response.data
       signupAllowed.value = signup_allowed
       signupMode.value = signup_mode
@@ -99,10 +126,12 @@ export const fetchStatus = async () => {
       publicTagPages.value = public_tag_pages ?? []
       contactFediverse.value = contact_fediverse || null
       contactReddit.value = contact_reddit || null
+      emailEnabled.value = email_enabled === true
       serverBilling.value = { billing_enabled, price_text, trial_days }
+      serverVersion.value = version || null
       statusFailed.value = false
-    } catch (error) {
-      console.error('Status fetch error:', error)
+    } catch {
+      console.error('Status fetch error')
       signupAllowed.value = false
       statusFailed.value = true
       statusFetchPromise = null
@@ -133,7 +162,7 @@ export const login = async (user: string, pass: string): Promise<{ success: bool
   } catch (error) {
     const axiosError = error as AxiosError<{ error?: string }>
     const message = axiosError.response?.data?.error ?? 'Login failed'
-    console.error('Login error:', error)
+    console.error('Login error')
     return { error: message, success: false }
   }
 }
@@ -164,17 +193,32 @@ export const signup = async (
   } catch (error) {
     const axiosError = error as AxiosError<{ error?: unknown }>
     const message = apiErrorText(axiosError.response?.data?.error, 'Signup failed')
-    console.error('Signup error:', error)
+    console.error('Signup error')
     return { error: message, success: false }
   }
 }
 
 export const logout = () => {
+  const previous = auth.value
+  const server = API_URL
   // Clear the narrowly scoped resource-media cookie as well as browser credentials.
   void axios.delete(`${API_URL}/resources/session`, { withCredentials: true }).catch(() => undefined)
   clearCachedDashboards(() => localStorage)
   clearPeriodData(() => sessionStorage)
   auth.value = {}
+  const logoutGeneration = currentSessionGeneration()
+  if (previous.token) {
+    void axios
+      .create()
+      .post(`${server}/auth/logout`, {}, { headers: { Authorization: `Bearer ${previous.token}` } })
+      .catch(() => {
+        if (!auth.value.token && currentSessionGeneration() === logoutGeneration) {
+          window.alert(
+            'Signed out on this device. The server could not revoke this session. Sign in and reset your password to end retained access.',
+          )
+        }
+      })
+  }
 }
 
 /**
@@ -253,7 +297,7 @@ export const signupWithPasskey = async (
       axiosError.response?.data?.error,
       friendlyWebAuthnError(error, 'Passkey signup failed'),
     )
-    console.error('Passkey signup error:', error)
+    console.error('Passkey signup error')
     return { error: message, success: false }
   }
 }
@@ -300,7 +344,7 @@ export const loginWithPasskey = async (): Promise<{ success: boolean; error?: st
     const axiosError = error as AxiosError<{ error?: string }>
     const apiError = axiosError.response?.data?.error
     const message = apiError ?? friendlyWebAuthnError(error, 'Passkey login failed')
-    console.error('Passkey login error:', error)
+    console.error('Passkey login error')
     return { error: message, success: false }
   }
 }

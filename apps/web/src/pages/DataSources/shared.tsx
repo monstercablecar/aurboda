@@ -1,10 +1,13 @@
-import type { ProviderSyncStatus, SyncIntervals } from '@aurboda/api-spec'
+import type { DataSourceId, ProviderSyncStatus, SyncIntervals } from '@aurboda/api-spec'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'preact/hooks'
 
 import { type SaveStatus, SaveStatusIndicator } from '../../components/SaveStatusIndicator'
-import { fetchUserSettings, updateUserSettings } from '../../state/api'
+import { fetchDataSourcesOverview, fetchUserSettings, updateUserSettings } from '../../state/api'
+import { auth } from '../../state/auth'
+import { type OAuthProvider, oauthReturn } from './oauthReturn'
+import { otherSourcesCovering, overlapNoteText } from './overview'
 
 export { type SaveStatus, SaveStatusIndicator }
 
@@ -13,6 +16,27 @@ export function StatusBanner({ connected, label }: { connected: boolean; label: 
     <div class={`status-banner ${connected ? 'connected' : 'not-connected'}`}>
       <span class={`status-dot ${connected ? 'connected' : 'not-connected'}`} />
       {label}
+    </div>
+  )
+}
+
+/** On a source's own page: says when another active source already sends the same data. */
+export function OverlapNote({ sourceId }: { sourceId: DataSourceId }) {
+  const { data: overview } = useQuery({
+    enabled: !!auth.value.token,
+    queryFn: fetchDataSourcesOverview,
+    queryKey: ['dataSourcesOverview'],
+    staleTime: 60 * 1000,
+  })
+  const self = overview?.sources.find((source) => source.id === sourceId)
+  if (!overview || !self) return null
+  const covering = otherSourcesCovering(overview, sourceId)
+  if (covering.length === 0) return null
+  return (
+    <div class="overlap-note" role="note">
+      {covering.map((entry) => (
+        <p key={entry.kind.id}>{overlapNoteText(entry, self)}</p>
+      ))}
     </div>
   )
 }
@@ -48,6 +72,44 @@ export function LoginRequired() {
   return (
     <div class="data-sources-page">
       <p>Please log in to view data source settings.</p>
+    </div>
+  )
+}
+
+export function OAuthFinishLines({
+  error,
+  finishing,
+  providerName,
+}: {
+  error: string | null
+  finishing: boolean
+  providerName: string
+}) {
+  return (
+    <>
+      {finishing && <p class="field-description">Finishing the {providerName} connection…</p>}
+      {error && <p class="garmin-login-error">{error}</p>}
+    </>
+  )
+}
+
+/** For a browser without a login: a sign-in handed back to the page is finished after logging in, on this page. */
+export function LoginRequiredToFinish({
+  provider,
+  providerName,
+}: {
+  provider: OAuthProvider
+  providerName: string
+}) {
+  const { pathname, search } = window.location
+  if (!oauthReturn(search, provider)) return <LoginRequired />
+  return (
+    <div class="data-sources-page">
+      <p>
+        <a href={`/login?next=${encodeURIComponent(pathname + search)}`}>
+          Log in to finish connecting {providerName}
+        </a>
+      </p>
     </div>
   )
 }
@@ -163,25 +225,31 @@ export type SyncIntervalProvider =
   | 'default'
   | 'garmin'
   | 'gravl'
+  | 'home_assistant'
   | 'lastfm'
   | 'oura'
   | 'rescuetime'
 
 /**
  * Background poll interval for one pull-based provider (#1042). Empty means
- * "use the default": the user's `default` entry, else the server's 30 minutes.
+ * "use the default": the user's `default` entry, else the server's default for
+ * the provider (`defaultMinutes`, 30 unless the provider has its own).
  * Saves on blur; the same setting drives both the scheduler and the
  * before-query auto-sync.
  */
-export function SyncIntervalField({ provider }: { provider: SyncIntervalProvider }) {
+export function SyncIntervalField({
+  provider,
+  defaultMinutes = DEFAULT_SYNC_INTERVAL_MINUTES,
+}: {
+  provider: SyncIntervalProvider
+  defaultMinutes?: number
+}) {
   const queryClient = useQueryClient()
   const { data: userSettings } = useQuery({ queryFn: fetchUserSettings, queryKey: ['userSettings'] })
   const intervals: SyncIntervals = userSettings?.sync_intervals ?? {}
   const configured = intervals[provider]
   const fallback =
-    provider === 'default'
-      ? DEFAULT_SYNC_INTERVAL_MINUTES
-      : (intervals.default ?? DEFAULT_SYNC_INTERVAL_MINUTES)
+    provider === 'default' ? DEFAULT_SYNC_INTERVAL_MINUTES : (intervals.default ?? defaultMinutes)
 
   const [value, setValue] = useState(configured === undefined ? '' : String(configured))
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ status: 'idle' })

@@ -66,9 +66,9 @@ The verification session used installed binaries and temporary tooling because t
 
 ## This installation and deployment
 
-The deployment directory is the parent of this checkout, `foghouse-aurboda/`. Its `README.md`, `scripts/`, `quadlet/` and `systemd/` describe a rootless Podman installation. The installed runtime root is `/home/brighton/.local/share/foghouse-stats`; scripts use that absolute location. The regular build context is its `source/`, not this isolated `people-implementation/` checkout.
+The deployment directory is the parent of this checkout, `foghouse-aurboda/`. Its `README.md`, `scripts/`, `quadlet/` and `systemd/` describe a rootless Podman installation. The installed runtime root is `/home/your-user/.local/share/aurboda`; scripts use that absolute location. The regular build context is its `source/`, not this isolated `people-implementation/` checkout.
 
-The application Quadlet uses local image `localhost/foghouse-aurboda:career` with `Pull=never`, service/container `foghouse-aurboda`, PostgreSQL container `foghouse-postgres`, and a loopback mapping `127.0.0.1:8818:80`. Public access is through `https://stats.foghouse.org`, with the tunnel targeting that loopback origin. Do not substitute upstream `aurboda.net` in private host/passkey settings.
+The application Quadlet uses local image `localhost/foghouse-aurboda:career` with `Pull=never`, service/container `foghouse-aurboda`, PostgreSQL container `foghouse-postgres`, and a loopback mapping `127.0.0.1:8818:80`. Public access is through `https://your-server.example`, with the tunnel targeting that loopback origin. Do not substitute upstream `aurboda.net` in private host/passkey settings.
 
 The deployment operator recorded release `81e4a93` deployed and verified through both local and public `/api/status`; the previous application image was retained as `localhost/foghouse-aurboda:before-fixes-81e4a93`. This records the earlier deployment handoff. The subsequent child-guide release `eefee14` was verified locally and publicly on November 12; its backup and rollback reference are in [the release report](../people-verification/super-baby.md). The parent deployment README was updated during this documentation pass to reflect this handoff.
 
@@ -82,7 +82,7 @@ Read-only operational checks:
 systemctl --user status foghouse-aurboda.service foghouse-postgres.service
 journalctl --user -u foghouse-aurboda.service -n 100
 curl -fsS http://127.0.0.1:8818/api/status
-curl -fsS https://stats.foghouse.org/api/status
+curl -fsS https://your-server.example/api/status
 ```
 
 Review logs privately because they may contain operational data. The regular `scripts/update.sh` backs up, builds from installed `source/`, restarts the application and polls local health. Its checked-in `BUILD_SHA` argument is the fixed string `foghouse-career`; it does **not** automatically derive the Git commit. A successful ordinary update therefore does not by itself prove a precise release SHA. Keep source synchronization and release labeling explicit when planning the next deployment.

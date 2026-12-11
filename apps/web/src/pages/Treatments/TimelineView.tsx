@@ -1,20 +1,15 @@
-import type { AdministrationEvent } from '@aurboda/api-spec'
-
-import { useMutation } from '@tanstack/react-query'
 import { useMemo, useState } from 'preact/hooks'
 
 import {
   pharmacologyErrorMessage,
-  updateAdministration,
   voidAdministration,
   voidAssessment,
   voidContextEvent,
 } from '../../state/api'
+import { AdministrationCorrectionButton } from './AdministrationCorrection'
 import {
   actualVsScheduledLabel,
   groupTimelineByDay,
-  isoToLocalDateTime,
-  localDateTimeToIso,
   type PharmacologyTimelineEntry,
   treatmentStageLabel,
 } from './model'
@@ -37,7 +32,7 @@ const entryTitle = (entry: PharmacologyTimelineEntry, substanceNames: Map<string
 const entryDetail = (entry: PharmacologyTimelineEntry): string => {
   switch (entry.type) {
     case 'administration':
-      return `${entry.data.dose ?? '—'} ${entry.data.dose_unit ?? ''} · ${treatmentStageLabel(entry.data.status)}`
+      return `${entry.data.dose ?? '—'} ${entry.data.dose_unit ?? ''} · ${entry.data.status === 'entered_in_error' ? 'Logged by mistake' : treatmentStageLabel(entry.data.status)}`
     case 'treatment':
       return treatmentStageLabel(entry.data.status)
     case 'assessment':
@@ -45,82 +40,6 @@ const entryDetail = (entry: PharmacologyTimelineEntry): string => {
     case 'context':
       return entry.data.intensity == null ? 'Context event' : `Intensity ${entry.data.intensity}`
   }
-}
-
-function CorrectionForm({
-  administration,
-  onCancel,
-  onSaved,
-}: {
-  administration: AdministrationEvent
-  onCancel: () => void
-  onSaved: () => void
-}) {
-  const [actualLocal, setActualLocal] = useState(() => isoToLocalDateTime(administration.administered_at))
-  const [dose, setDose] = useState(String(administration.dose ?? ''))
-  const [unit, setUnit] = useState(administration.dose_unit ?? '')
-  const [route, setRoute] = useState(administration.route ?? '')
-  const [reason, setReason] = useState('')
-  const [error, setError] = useState('')
-  const mutation = useMutation({
-    mutationFn: () => {
-      if (!reason.trim()) throw new Error('Explain why this correction is needed.')
-      return updateAdministration(administration.id, {
-        administered_at: localDateTimeToIso(actualLocal),
-        correction_reason: reason,
-        dose: dose ? Number(dose) : null,
-        dose_unit: unit || null,
-        route: route || null,
-      })
-    },
-    onError: (mutationError) => setError(pharmacologyErrorMessage(mutationError)),
-    onSuccess: onSaved,
-  })
-  return (
-    <form
-      class="treatments-form correction-form"
-      onSubmit={(event) => {
-        event.preventDefault()
-        mutation.mutate()
-      }}
-    >
-      <div class="form-heading">
-        <h2>Correct administration</h2>
-        <button class="icon-button" type="button" onClick={onCancel} aria-label="Close correction form">
-          ×
-        </button>
-      </div>
-      <div class="form-grid compact-grid">
-        <label class="field full-field">
-          <span>Actually administered at</span>
-          <input required type="datetime-local" value={actualLocal} onInput={(event) => setActualLocal((event.target as HTMLInputElement).value)} />
-        </label>
-        <label class="field">
-          <span>Dose</span>
-          <input step="any" type="number" value={dose} onInput={(event) => setDose((event.target as HTMLInputElement).value)} />
-        </label>
-        <label class="field">
-          <span>Unit</span>
-          <input value={unit} onInput={(event) => setUnit((event.target as HTMLInputElement).value)} />
-        </label>
-        <label class="field full-field">
-          <span>Route</span>
-          <input value={route} onInput={(event) => setRoute((event.target as HTMLInputElement).value)} />
-        </label>
-        <label class="field full-field">
-          <span>Correction reason</span>
-          <textarea required value={reason} onInput={(event) => setReason((event.target as HTMLTextAreaElement).value)} />
-        </label>
-      </div>
-      {error && <p class="form-error">{error}</p>}
-      <div class="form-actions">
-        <button class="btn-secondary" type="button" onClick={onCancel}>Cancel</button>
-        <button class="btn-primary" type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? 'Saving…' : 'Save correction'}
-        </button>
-      </div>
-    </form>
-  )
 }
 
 export function TimelineView({
@@ -137,7 +56,6 @@ export function TimelineView({
   const [filters, setFilters] = useState<Set<TimelineType>>(
     () => new Set(['administration', 'assessment', 'context', 'treatment']),
   )
-  const [correcting, setCorrecting] = useState<AdministrationEvent | null>(null)
   const visible = useMemo(() => entries.filter((entry) => filters.has(entry.type)), [entries, filters])
 
   const toggleFilter = (type: TimelineType) =>
@@ -198,7 +116,10 @@ export function TimelineView({
               <h3>{day}</h3>
               <div class="timeline-list">
                 {dayEntries.map((entry) => (
-                  <article class={`timeline-entry timeline-${entry.type}`} key={`${entry.type}:${entry.data.id}`}>
+                  <article
+                    class={`timeline-entry timeline-${entry.type}`}
+                    key={`${entry.type}:${entry.data.id}`}
+                  >
                     <time dateTime={entry.at}>
                       {new Date(entry.at).toLocaleTimeString([], { timeStyle: 'short' })}
                     </time>
@@ -212,20 +133,35 @@ export function TimelineView({
                         <span>{entryDetail(entry)}</span>
                       </div>
                       {entry.type === 'administration' && (
-                        <p>{actualVsScheduledLabel(entry.data.administered_at, entry.data.scheduled_at)}</p>
+                        <p>
+                          {actualVsScheduledLabel(entry.data.administered_at, entry.data.scheduled_at)}
+                          {entry.data.status !== 'entered_in_error' &&
+                            entry.data.updated_at !== entry.data.created_at &&
+                            ' · Corrected'}
+                        </p>
                       )}
                       {entry.type === 'treatment' && entry.data.planned_at && (
                         <p>
                           Planned {new Date(entry.data.planned_at).toLocaleString()}
-                          {entry.data.actual_start && ` · started ${new Date(entry.data.actual_start).toLocaleString()}`}
+                          {entry.data.actual_start &&
+                            ` · started ${new Date(entry.data.actual_start).toLocaleString()}`}
                         </p>
                       )}
-                      {(entry.type === 'administration' || entry.type === 'assessment' || entry.type === 'context') && (
+                      {(entry.type === 'administration' ||
+                        entry.type === 'assessment' ||
+                        entry.type === 'context') && (
                         <div class="row-actions">
                           {entry.type === 'administration' && (
-                            <button type="button" onClick={() => setCorrecting(entry.data)}>Correct</button>
+                            <AdministrationCorrectionButton
+                              administration={entry.data}
+                              notify={notify}
+                              onRefresh={onRefresh}
+                              substanceNames={substanceNames}
+                            />
                           )}
-                          <button class="danger-link" type="button" onClick={() => void voidEntry(entry)}>Void</button>
+                          <button class="danger-link" type="button" onClick={() => void voidEntry(entry)}>
+                            Void
+                          </button>
                         </div>
                       )}
                     </div>
@@ -234,21 +170,6 @@ export function TimelineView({
               </div>
             </section>
           ))}
-        </div>
-      )}
-      {correcting && (
-        <div class="modal-backdrop" role="presentation">
-          <div class="modal-sheet" role="dialog" aria-modal="true">
-            <CorrectionForm
-              administration={correcting}
-              onCancel={() => setCorrecting(null)}
-              onSaved={() => {
-                setCorrecting(null)
-                notify('Administration corrected.')
-                void onRefresh()
-              }}
-            />
-          </div>
         </div>
       )}
     </section>

@@ -3,6 +3,9 @@ import {
   type ActivitiesQuery,
   type ActivitiesResponse,
   type ActivityFeatures,
+  type RecentActivitiesData,
+  type RecentActivitiesQuery,
+  type RecentActivitiesResponse,
   type AddActivityBody,
   type AddActivityResponse,
   type ActivityTrackResponse,
@@ -44,6 +47,17 @@ export const fetchActivities = async (
     end_time: activity.end_time ? new Date(activity.end_time) : undefined,
     start_time: new Date(activity.start_time),
   }))
+}
+
+export const fetchRecentActivities = async (
+  params: Partial<RecentActivitiesQuery>,
+): Promise<RecentActivitiesData | null> => {
+  const { token } = auth.value
+  const response = await axios.get<RecentActivitiesResponse>(`${API_URL}/activities/recent`, {
+    headers: { Authorization: `Bearer ${token}` },
+    params,
+  })
+  return response.data.data ?? null
 }
 
 /**
@@ -198,6 +212,8 @@ export interface TimedGpsPoint {
 
 export interface ActivityTrackPoints {
   full_resolution: boolean
+  /** Each point's `t`: seconds since the activity's start, as segment cuts take them. */
+  offsets_s: number[]
   points: TimedGpsPoint[]
 }
 
@@ -216,6 +232,7 @@ export const fetchActivityTrack = async (id: string, start: Date): Promise<Activ
     if (!track) return null
     return {
       full_resolution: track.full_resolution,
+      offsets_s: track.points.map((p) => p.t),
       points: track.points.map((p) => ({
         lat: p.lat,
         lon: p.lon,

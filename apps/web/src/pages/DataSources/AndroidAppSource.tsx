@@ -21,6 +21,7 @@ const DATA_TYPES = [
 ]
 
 export function AndroidAppSource() {
+  const serverOrigin = window.location.origin
   const isLoggedIn = auth.value.token
 
   const recordsQuery = useQuery({
@@ -62,9 +63,9 @@ export function AndroidAppSource() {
 
         <p>
           Android is your companion for device integrations, background syncing and quick checks. Use{' '}
-          <a href="https://stats.foghouse.org">stats.foghouse.org</a> in your browser for full dashboards,
-          detailed history, longer questionnaires, Work, People and bigger forms. These features also remain
-          available embedded in Android where supported.
+          <a href={serverOrigin}>{serverOrigin}</a> in your browser for full dashboards, detailed history,
+          longer questionnaires, Work, People and bigger forms. These features also remain available embedded
+          in Android where supported.
         </p>
 
         <div class="data-types-section">
@@ -117,9 +118,8 @@ export function AndroidAppSource() {
             <ol>
               <li>Download and install the Aurboda APK on your Android phone.</li>
               <li>
-                Set Server URL to <strong>https://stats.foghouse.org</strong>, then sign in with your existing
-                Foghouse account. The public APK may default to the upstream server, so enter this address
-                yourself.
+                Set Server URL to <strong>{serverOrigin}</strong>, then sign in with your existing Aurboda
+                account. The public APK may default to the upstream server, so enter this address yourself.
               </li>
               <li>
                 Open Sync and grant Health Connect read permissions. Allow background access and battery

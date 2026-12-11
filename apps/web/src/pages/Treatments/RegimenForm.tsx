@@ -32,7 +32,7 @@ const emptySchedule = (): ScheduleDraft => ({
   startDate: '',
   type: 'daily',
   weekday: '1',
-  weekdays: [1, 2, 3, 4, 5],
+  weekdays: [1, 2, 3, 4, 5, 6, 7],
 })
 
 const scheduleDraft = (rule?: ScheduleRule | null): ScheduleDraft => {
@@ -68,7 +68,7 @@ const buildSchedule = (draft: ScheduleDraft): ScheduleRule => {
     case 'none':
       return { type: draft.type, ...optionalDates(draft) }
     case 'weekdays':
-      if (draft.weekdays.length === 0) throw new Error('Choose at least one weekday.')
+      if (draft.weekdays.length === 0) throw new Error('Choose at least one day of the week.')
       return { type: 'weekdays', weekdays: draft.weekdays, ...optionalDates(draft) }
     case 'every_n_days':
       if (!draft.anchorDate) throw new Error('Choose an anchor date.')
@@ -96,13 +96,29 @@ const buildSchedule = (draft: ScheduleDraft): ScheduleRule => {
   }
 }
 
-function ScheduleEditor({ draft, onChange }: { draft: ScheduleDraft; onChange: (draft: ScheduleDraft) => void }) {
+function ScheduleEditor({
+  draft,
+  onChange,
+}: {
+  draft: ScheduleDraft
+  onChange: (draft: ScheduleDraft) => void
+}) {
   const patch = (updates: Partial<ScheduleDraft>) => onChange({ ...draft, ...updates })
   return (
     <div class="schedule-editor">
       <label class="field full-field">
         <span>Rule</span>
-        <select value={draft.type} onChange={(event) => patch({ type: (event.target as HTMLSelectElement).value as RuleType })}>
+        <select
+          value={draft.type}
+          onChange={(event) => {
+            const type = (event.target as HTMLSelectElement).value as RuleType
+            patch({
+              type,
+              ...(type === 'daily' && { weekdays: [1, 2, 3, 4, 5, 6, 7] }),
+              ...(type === 'weekdays' && draft.type === 'daily' && { weekdays: [1, 2, 3, 4, 5] }),
+            })
+          }}
+        >
           <option value="daily">Daily</option>
           <option value="weekdays">Selected weekdays</option>
           <option value="every_n_days">Every N days</option>
@@ -114,16 +130,158 @@ function ScheduleEditor({ draft, onChange }: { draft: ScheduleDraft; onChange: (
           <option value="none">No schedule</option>
         </select>
       </label>
-      {draft.type === 'weekdays' && (
-        <fieldset class="chip-fieldset full-field"><legend>Weekdays</legend><div class="choice-chips weekday-chips">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((label, index) => { const day = index + 1; const active = draft.weekdays.includes(day); return <button class={active ? 'choice-chip selected' : 'choice-chip'} key={label} type="button" aria-pressed={active} onClick={() => patch({ weekdays: active ? draft.weekdays.filter((value) => value !== day) : [...draft.weekdays, day].sort() })}>{label}</button> })}</div></fieldset>
+      {(draft.type === 'daily' || draft.type === 'weekdays') && (
+        <fieldset class="chip-fieldset full-field">
+          <legend>Days taken</legend>
+          <p class="form-hint">Select the days this schedule applies. Leave off days unselected.</p>
+          <div class="choice-chips" role="group" aria-label="Common day schedules">
+            {[
+              { label: 'Every day', days: [1, 2, 3, 4, 5, 6, 7] },
+              { label: 'Weekdays only', days: [1, 2, 3, 4, 5] },
+              { label: 'Weekends only', days: [6, 7] },
+            ].map(({ label, days }) => (
+              <button
+                key={label}
+                type="button"
+                class="btn-secondary compact-button"
+                onClick={() => patch({ type: days.length === 7 ? 'daily' : 'weekdays', weekdays: days })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div class="choice-chips weekday-chips">
+            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((label, index) => {
+              const day = index + 1
+              const active = draft.type === 'daily' || draft.weekdays.includes(day)
+              return (
+                <button
+                  class={active ? 'choice-chip selected' : 'choice-chip'}
+                  key={label}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    patch({
+                      type: 'weekdays',
+                      weekdays: active
+                        ? draft.weekdays.filter((value) => value !== day)
+                        : [...draft.weekdays, day].sort((a, b) => a - b),
+                    })
+                  }
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        </fieldset>
       )}
-      {draft.type === 'every_n_days' && <><label class="field"><span>Every (days)</span><input min="1" max="365" required type="number" value={draft.intervalDays} onInput={(event) => patch({ intervalDays: (event.target as HTMLInputElement).value })} /></label><label class="field"><span>Anchor date</span><input required type="date" value={draft.anchorDate} onInput={(event) => patch({ anchorDate: (event.target as HTMLInputElement).value })} /></label></>}
-      {draft.type === 'weekly' && <label class="field full-field"><span>Weekday</span><select value={draft.weekday} onChange={(event) => patch({ weekday: (event.target as HTMLSelectElement).value })}>{['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, index) => <option value={index + 1}>{day}</option>)}</select></label>}
-      {draft.type === 'monthly' && <label class="field full-field"><span>Day of month</span><input min="1" max="31" required type="number" value={draft.dayOfMonth} onInput={(event) => patch({ dayOfMonth: (event.target as HTMLInputElement).value })} /></label>}
-      {draft.type === 'specific_date' && <label class="field full-field"><span>Date</span><input required type="date" value={draft.date} onInput={(event) => patch({ date: (event.target as HTMLInputElement).value })} /></label>}
-      {draft.type === 'interval' && <><label class="field"><span>Every (hours)</span><input min="0.1" step="any" required type="number" value={draft.intervalHours} onInput={(event) => patch({ intervalHours: (event.target as HTMLInputElement).value })} /></label><label class="field"><span>Anchor time</span><input required type="datetime-local" value={draft.anchorAt} onInput={(event) => patch({ anchorAt: (event.target as HTMLInputElement).value })} /></label></>}
+      {draft.type === 'every_n_days' && (
+        <>
+          <label class="field">
+            <span>Every (days)</span>
+            <input
+              min="1"
+              max="365"
+              required
+              type="number"
+              value={draft.intervalDays}
+              onInput={(event) => patch({ intervalDays: (event.target as HTMLInputElement).value })}
+            />
+          </label>
+          <label class="field">
+            <span>Anchor date</span>
+            <input
+              required
+              type="date"
+              value={draft.anchorDate}
+              onInput={(event) => patch({ anchorDate: (event.target as HTMLInputElement).value })}
+            />
+          </label>
+        </>
+      )}
+      {draft.type === 'weekly' && (
+        <label class="field full-field">
+          <span>Weekday</span>
+          <select
+            value={draft.weekday}
+            onChange={(event) => patch({ weekday: (event.target as HTMLSelectElement).value })}
+          >
+            {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(
+              (day, index) => (
+                <option value={index + 1}>{day}</option>
+              ),
+            )}
+          </select>
+        </label>
+      )}
+      {draft.type === 'monthly' && (
+        <label class="field full-field">
+          <span>Day of month</span>
+          <input
+            min="1"
+            max="31"
+            required
+            type="number"
+            value={draft.dayOfMonth}
+            onInput={(event) => patch({ dayOfMonth: (event.target as HTMLInputElement).value })}
+          />
+        </label>
+      )}
+      {draft.type === 'specific_date' && (
+        <label class="field full-field">
+          <span>Date</span>
+          <input
+            required
+            type="date"
+            value={draft.date}
+            onInput={(event) => patch({ date: (event.target as HTMLInputElement).value })}
+          />
+        </label>
+      )}
+      {draft.type === 'interval' && (
+        <>
+          <label class="field">
+            <span>Every (hours)</span>
+            <input
+              min="0.1"
+              step="any"
+              required
+              type="number"
+              value={draft.intervalHours}
+              onInput={(event) => patch({ intervalHours: (event.target as HTMLInputElement).value })}
+            />
+          </label>
+          <label class="field">
+            <span>Anchor time</span>
+            <input
+              required
+              type="datetime-local"
+              value={draft.anchorAt}
+              onInput={(event) => patch({ anchorAt: (event.target as HTMLInputElement).value })}
+            />
+          </label>
+        </>
+      )}
       {draft.type !== 'specific_date' && (
-        <><label class="field"><span>Starts (optional)</span><input type="date" value={draft.startDate} onInput={(event) => patch({ startDate: (event.target as HTMLInputElement).value })} /></label><label class="field"><span>Ends (optional)</span><input type="date" value={draft.endDate} onInput={(event) => patch({ endDate: (event.target as HTMLInputElement).value })} /></label></>
+        <>
+          <label class="field">
+            <span>Starts (optional)</span>
+            <input
+              type="date"
+              value={draft.startDate}
+              onInput={(event) => patch({ startDate: (event.target as HTMLInputElement).value })}
+            />
+          </label>
+          <label class="field">
+            <span>Ends (optional)</span>
+            <input
+              type="date"
+              value={draft.endDate}
+              onInput={(event) => patch({ endDate: (event.target as HTMLInputElement).value })}
+            />
+          </label>
+        </>
       )}
     </div>
   )
@@ -154,6 +312,14 @@ const itemDraft = (item?: Regimen['items'][number]): ItemDraft => ({
   substanceId: item?.substance_id ?? '',
 })
 
+const reminderDraft = (regimen?: Regimen) => ({
+  enabled: regimen?.reminder.enabled ?? true,
+  before: regimen?.reminder.minutes_before.join(', ') ?? '10',
+  after: regimen?.reminder.minutes_after?.join(', ') ?? '10',
+  time: regimen?.reminder.scheduled_local_time ?? '',
+  timezone: regimen?.reminder.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+})
+
 export function RegimenForm({
   onCancel,
   onSaved,
@@ -165,21 +331,34 @@ export function RegimenForm({
   regimen?: Regimen
   substances: Substance[]
 }) {
-  const activeSubstances = substances.filter((substance) => substance.status === 'active' || regimen?.items.some((item) => item.substance_id === substance.id))
+  const activeSubstances = substances.filter(
+    (substance) =>
+      substance.status === 'active' || regimen?.items.some((item) => item.substance_id === substance.id),
+  )
   const [name, setName] = useState(regimen?.name ?? '')
   const [description, setDescription] = useState(regimen?.description ?? '')
   const [status, setStatus] = useState(regimen?.status ?? 'active')
   const [schedule, setSchedule] = useState(() => scheduleDraft(regimen?.schedule))
   const [items, setItems] = useState<ItemDraft[]>(() => regimen?.items.map(itemDraft) ?? [itemDraft()])
-  const [remindersEnabled, setRemindersEnabled] = useState(regimen?.reminder.enabled ?? false)
-  const [reminderMinutes, setReminderMinutes] = useState(regimen?.reminder.minutes_before.join(', ') ?? '')
+  const initialReminder = reminderDraft(regimen)
+  const [remindersEnabled, setRemindersEnabled] = useState(initialReminder.enabled)
+  const [reminderMinutes, setReminderMinutes] = useState(initialReminder.before)
+  const [reminderAfter, setReminderAfter] = useState(initialReminder.after)
+  const [approximateTime, setApproximateTime] = useState(initialReminder.time)
+  const [timezone, setTimezone] = useState(initialReminder.timezone)
   const [error, setError] = useState('')
-  const updateItem = (index: number, updates: Partial<ItemDraft>) => setItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...updates } : item))
+  const updateItem = (index: number, updates: Partial<ItemDraft>) =>
+    setItems((current) =>
+      current.map((item, itemIndex) => (itemIndex === index ? { ...item, ...updates } : item)),
+    )
   const mutation = useMutation({
     mutationFn: () => {
       const bodyItems: RegimenItemInput[] = items.map((item, index) => {
         if (!item.substanceId || !item.dose || !item.doseUnit) throw new Error(`Complete item ${index + 1}.`)
+        const previous = regimen?.items.find((entry) => entry.id === item.id)
         return {
+          start_date: previous?.start_date,
+          end_date: previous?.end_date,
           ...(item.id && { id: item.id }),
           dose: Number(item.dose),
           dose_unit: item.doseUnit,
@@ -191,13 +370,28 @@ export function RegimenForm({
           substance_id: item.substanceId,
         }
       })
+      const offsets = (text: string) => {
+        if (!text.trim()) return []
+        const values = text.split(',').map((value) => Number(value.trim()))
+        if (
+          values.length > 20 ||
+          values.some((value) => !Number.isInteger(value) || value < 0 || value > 10080)
+        ) {
+          throw new Error('Reminder minutes must be whole numbers from 0 to 10080, with at most 20 entries.')
+        }
+        return [...new Set(values)]
+      }
       const body = {
         description: description || undefined,
         items: bodyItems,
         name: name.trim(),
         reminder: {
+          ...regimen?.reminder,
           enabled: remindersEnabled,
-          minutes_before: reminderMinutes.split(',').map((value) => Number(value.trim())).filter((value) => Number.isFinite(value) && value >= 0),
+          minutes_before: offsets(reminderMinutes),
+          minutes_after: offsets(reminderAfter),
+          scheduled_local_time: approximateTime || null,
+          timezone,
         },
         schedule: buildSchedule(schedule),
         sort_order: regimen?.sort_order ?? 0,
@@ -211,31 +405,242 @@ export function RegimenForm({
   })
 
   return (
-    <form class="treatments-form wide-form" onSubmit={(event) => { event.preventDefault(); if (!mutation.isPending) mutation.mutate() }}>
-      <div class="form-heading"><div><p class="treatments-kicker">Stack builder</p><h2>{regimen ? 'Edit regimen' : 'New regimen'}</h2></div><button class="icon-button" type="button" onClick={onCancel} aria-label="Close regimen form">×</button></div>
-      <div class="form-grid">
-        <label class="field"><span>Name</span><input required value={name} onInput={(event) => setName((event.target as HTMLInputElement).value)} /></label>
-        <label class="field"><span>Status</span><select value={status} onChange={(event) => setStatus((event.target as HTMLSelectElement).value as Regimen['status'])}><option value="active">Active</option><option value="paused">Paused</option><option value="archived">Archived</option></select></label>
-        <label class="field full-field"><span>Description</span><textarea value={description} onInput={(event) => setDescription((event.target as HTMLTextAreaElement).value)} /></label>
-      </div>
-      <fieldset class="form-panel"><legend>Schedule</legend><ScheduleEditor draft={schedule} onChange={setSchedule} /></fieldset>
-      <fieldset class="form-panel"><legend>Items</legend><div class="builder-items">{items.map((item, index) => (
-        <div class="builder-item" key={item.id ?? index}>
-          <div class="builder-item-heading"><strong>Item {index + 1}</strong><button class="danger-link" disabled={items.length === 1} type="button" onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Remove</button></div>
-          <div class="form-grid">
-            <label class="field full-field"><span>Substance</span><select required value={item.substanceId} onChange={(event) => { const id = (event.target as HTMLSelectElement).value; const substance = activeSubstances.find((candidate) => candidate.id === id); updateItem(index, { dose: String(substance?.default_dose ?? item.dose), doseUnit: substance?.dose_unit ?? item.doseUnit, route: substance?.route ?? item.route, substanceId: id }) }}><option value="">Choose…</option>{activeSubstances.map((substance) => <option value={substance.id}>{substance.display_name}</option>)}</select></label>
-            <label class="field"><span>Dose</span><input min="0" required step="any" type="number" value={item.dose} onInput={(event) => updateItem(index, { dose: (event.target as HTMLInputElement).value })} /></label>
-            <label class="field"><span>Unit</span><input required value={item.doseUnit} onInput={(event) => updateItem(index, { doseUnit: (event.target as HTMLInputElement).value })} /></label>
-            <label class="field"><span>Route</span><input value={item.route} onInput={(event) => updateItem(index, { route: (event.target as HTMLInputElement).value })} /></label>
-            <label class="field"><span>Local time</span><input type="time" value={item.scheduledLocalTime} onInput={(event) => updateItem(index, { scheduledLocalTime: (event.target as HTMLInputElement).value })} /></label>
-          </div>
-          <div class="inline-toggles"><label class="check-label"><input type="checkbox" checked={item.paused} onChange={(event) => updateItem(index, { paused: (event.target as HTMLInputElement).checked })} />Paused</label><label class="check-label"><input type="checkbox" checked={item.overrideEnabled} onChange={(event) => updateItem(index, { overrideEnabled: (event.target as HTMLInputElement).checked })} />Override regimen schedule</label></div>
-          {item.overrideEnabled && <ScheduleEditor draft={item.override} onChange={(override) => updateItem(index, { override })} />}
+    <form
+      class="treatments-form wide-form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!mutation.isPending) mutation.mutate()
+      }}
+    >
+      <div class="form-heading">
+        <div>
+          <p class="treatments-kicker">Stack builder</p>
+          <h2>{regimen ? 'Edit regimen' : 'New regimen'}</h2>
         </div>
-      ))}</div><button class="btn-secondary" type="button" onClick={() => setItems((current) => [...current, itemDraft()])}>Add item</button></fieldset>
-      <fieldset class="form-panel"><legend>Reminder metadata</legend><p class="form-hint">Saved for a future notification delivery layer; no notification is scheduled yet.</p><label class="check-label"><input type="checkbox" checked={remindersEnabled} onChange={(event) => setRemindersEnabled((event.target as HTMLInputElement).checked)} />Reminders enabled</label><label class="field full-field"><span>Minutes before (comma-separated)</span><input disabled={!remindersEnabled} value={reminderMinutes} onInput={(event) => setReminderMinutes((event.target as HTMLInputElement).value)} /></label></fieldset>
-      {error && <p class="form-error" role="alert">{error}</p>}
-      <div class="form-actions"><button class="btn-secondary" type="button" onClick={onCancel}>Cancel</button><button class="btn-primary" type="submit" disabled={mutation.isPending}>{mutation.isPending ? 'Saving…' : 'Save regimen'}</button></div>
+        <button class="icon-button" type="button" onClick={onCancel} aria-label="Close regimen form">
+          ×
+        </button>
+      </div>
+      <div class="form-grid">
+        <label class="field">
+          <span>Name</span>
+          <input
+            required
+            value={name}
+            onInput={(event) => setName((event.target as HTMLInputElement).value)}
+          />
+        </label>
+        <label class="field">
+          <span>Status</span>
+          <select
+            value={status}
+            onChange={(event) => setStatus((event.target as HTMLSelectElement).value as Regimen['status'])}
+          >
+            <option value="active">Active</option>
+            <option value="paused">Paused</option>
+            <option value="archived">Archived</option>
+          </select>
+        </label>
+        <label class="field full-field">
+          <span>Description</span>
+          <textarea
+            value={description}
+            onInput={(event) => setDescription((event.target as HTMLTextAreaElement).value)}
+          />
+        </label>
+      </div>
+      <fieldset class="form-panel">
+        <legend>Schedule</legend>
+        <ScheduleEditor draft={schedule} onChange={setSchedule} />
+        <label class="field full-field">
+          <span>Approximate regimen time</span>
+          <input
+            type="time"
+            value={approximateTime}
+            onInput={(event) => setApproximateTime((event.target as HTMLInputElement).value)}
+          />
+        </label>
+        <label class="field full-field">
+          <span>Schedule timezone</span>
+          <input
+            required
+            value={timezone}
+            onInput={(event) => setTimezone((event.target as HTMLInputElement).value)}
+          />
+        </label>
+        <p class="form-hint">
+          Calendar schedules use this time unless you set an individual time below. Interval, as-needed and
+          unscheduled rules do not send reminders. Leave times blank for an untimed regimen.
+        </p>
+      </fieldset>
+      <fieldset class="form-panel">
+        <legend>Items</legend>
+        <p class="form-hint">
+          Items follow the regimen schedule unless you choose a different schedule below. Add separate items
+          for different doses or times on different days.
+        </p>
+        <div class="builder-items">
+          {items.map((item, index) => (
+            <div class="builder-item" key={item.id ?? index}>
+              <div class="builder-item-heading">
+                <strong>Item {index + 1}</strong>
+                <button
+                  class="danger-link"
+                  disabled={items.length === 1}
+                  type="button"
+                  onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                >
+                  Remove
+                </button>
+              </div>
+              <div class="form-grid">
+                <label class="field full-field">
+                  <span>Substance</span>
+                  <select
+                    required
+                    value={item.substanceId}
+                    onChange={(event) => {
+                      const id = (event.target as HTMLSelectElement).value
+                      const substance = activeSubstances.find((candidate) => candidate.id === id)
+                      updateItem(index, {
+                        dose: String(substance?.default_dose ?? item.dose),
+                        doseUnit: substance?.dose_unit ?? item.doseUnit,
+                        route: substance?.route ?? item.route,
+                        substanceId: id,
+                      })
+                    }}
+                  >
+                    <option value="">Choose…</option>
+                    {activeSubstances.map((substance) => (
+                      <option value={substance.id}>{substance.display_name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Dose</span>
+                  <input
+                    min="0"
+                    required
+                    step="any"
+                    type="number"
+                    value={item.dose}
+                    onInput={(event) => updateItem(index, { dose: (event.target as HTMLInputElement).value })}
+                  />
+                </label>
+                <label class="field">
+                  <span>Unit</span>
+                  <input
+                    required
+                    value={item.doseUnit}
+                    onInput={(event) =>
+                      updateItem(index, { doseUnit: (event.target as HTMLInputElement).value })
+                    }
+                  />
+                </label>
+                <label class="field">
+                  <span>Route</span>
+                  <input
+                    value={item.route}
+                    onInput={(event) =>
+                      updateItem(index, { route: (event.target as HTMLInputElement).value })
+                    }
+                  />
+                </label>
+                <label class="field">
+                  <span>Approximate item time (optional override)</span>
+                  <input
+                    type="time"
+                    value={item.scheduledLocalTime}
+                    onInput={(event) =>
+                      updateItem(index, { scheduledLocalTime: (event.target as HTMLInputElement).value })
+                    }
+                  />
+                </label>
+              </div>
+              <div class="inline-toggles">
+                <label class="check-label">
+                  <input
+                    type="checkbox"
+                    checked={item.paused}
+                    onChange={(event) =>
+                      updateItem(index, { paused: (event.target as HTMLInputElement).checked })
+                    }
+                  />
+                  Paused
+                </label>
+                <label class="check-label">
+                  <input
+                    type="checkbox"
+                    checked={item.overrideEnabled}
+                    onChange={(event) =>
+                      updateItem(index, { overrideEnabled: (event.target as HTMLInputElement).checked })
+                    }
+                  />
+                  Use different days or schedule for this item
+                </label>
+              </div>
+              {item.overrideEnabled && (
+                <ScheduleEditor
+                  draft={item.override}
+                  onChange={(override) => updateItem(index, { override })}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+        <button
+          class="btn-secondary"
+          type="button"
+          onClick={() => setItems((current) => [...current, itemDraft()])}
+        >
+          Add item
+        </button>
+      </fieldset>
+      <fieldset class="form-panel">
+        <legend>Regimen reminders</legend>
+        <p class="form-hint">
+          Default reminders arrive 10 minutes before and 10 minutes after each approximate time, until an
+          outcome is recorded. Manage in-app and push delivery in Settings → Notifications → Regimen
+          reminders.
+        </p>
+        <label class="check-label">
+          <input
+            type="checkbox"
+            checked={remindersEnabled}
+            onChange={(event) => setRemindersEnabled((event.target as HTMLInputElement).checked)}
+          />
+          Reminders enabled
+        </label>
+        <label class="field full-field">
+          <span>Minutes before (comma-separated)</span>
+          <input
+            disabled={!remindersEnabled}
+            value={reminderMinutes}
+            onInput={(event) => setReminderMinutes((event.target as HTMLInputElement).value)}
+          />
+        </label>
+        <label class="field full-field">
+          <span>Minutes after (comma-separated)</span>
+          <input
+            disabled={!remindersEnabled}
+            value={reminderAfter}
+            onInput={(event) => setReminderAfter((event.target as HTMLInputElement).value)}
+          />
+        </label>
+      </fieldset>
+      {error && (
+        <p class="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div class="form-actions">
+        <button class="btn-secondary" type="button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button class="btn-primary" type="submit" disabled={mutation.isPending}>
+          {mutation.isPending ? 'Saving…' : 'Save regimen'}
+        </button>
+      </div>
     </form>
   )
 }

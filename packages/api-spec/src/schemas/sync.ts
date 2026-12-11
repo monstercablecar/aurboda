@@ -41,7 +41,18 @@ export type SyncStatusResponse = z.infer<typeof syncStatusResponseSchema>
 export const syncStatusQuerySchema = z
   .object({
     provider: z
-      .enum(['oura', 'garmin', 'strava', 'rescuetime', 'calendar', 'lastfm', 'activitywatch', 'gravl', 'all'])
+      .enum([
+        'oura',
+        'garmin',
+        'strava',
+        'rescuetime',
+        'calendar',
+        'lastfm',
+        'activitywatch',
+        'gravl',
+        'home_assistant',
+        'all',
+      ])
       .optional()
       .meta({
         description: 'Provider to check (defaults to all)',
@@ -52,7 +63,18 @@ export const syncStatusQuerySchema = z
 export type SyncStatusQuery = z.infer<typeof syncStatusQuerySchema>
 
 export const syncProviderSchema = z
-  .enum(['oura', 'garmin', 'strava', 'rescuetime', 'calendar', 'lastfm', 'activitywatch', 'gravl', 'all'])
+  .enum([
+    'oura',
+    'garmin',
+    'strava',
+    'rescuetime',
+    'calendar',
+    'lastfm',
+    'activitywatch',
+    'gravl',
+    'home_assistant',
+    'all',
+  ])
   .meta({
     description: 'Which provider to check',
   })
@@ -77,6 +99,66 @@ export const syncGarminBodySchema = z
 
 export type SyncGarminBody = z.infer<typeof syncGarminBodySchema>
 
+export const connectGarminPersonalKeyBodySchema = z
+  .object({
+    api_key: z.string().trim().min(1).max(4096).meta({
+      description: 'Garmin Personal API key, created in Garmin Connect (Settings → Personal API token)',
+    }),
+    expires_at: dateOnlySchema.meta({
+      description: 'The date the key expires, as chosen when it was created in Garmin Connect',
+    }),
+  })
+  .meta({
+    description: "Connect Garmin with a Personal API key from Garmin's official Personal API",
+    id: 'ConnectGarminPersonalKeyBody',
+  })
+
+export type ConnectGarminPersonalKeyBody = z.infer<typeof connectGarminPersonalKeyBodySchema>
+
+export const authActionResponseSchema = z
+  .object({
+    error: z.string().optional().meta({ description: 'Why the action failed, when it did' }),
+    success: z.boolean(),
+  })
+  .meta({
+    description: "The answer to connecting or disconnecting a data source's credentials",
+    id: 'AuthActionResponse',
+  })
+
+export type AuthActionResponse = z.infer<typeof authActionResponseSchema>
+
+export const garminLoginResponseSchema = authActionResponseSchema
+  .extend({
+    mfa_required: z
+      .boolean()
+      .optional()
+      .meta({ description: 'Garmin asks for an MFA code, to be sent to /auth/garmin/mfa' }),
+  })
+  .meta({ description: 'The answer to a Garmin Connect login', id: 'GarminLoginResponse' })
+
+export type GarminLoginResponse = z.infer<typeof garminLoginResponseSchema>
+
+export const oauthConnectUrlResponseSchema = authActionResponseSchema
+  .extend({
+    url: z.string().optional().meta({ description: 'Where to send the browser to consent at the provider' }),
+  })
+  .meta({ description: 'The answer to starting an OAuth connection', id: 'OAuthConnectUrlResponse' })
+
+export type OAuthConnectUrlResponse = z.infer<typeof oauthConnectUrlResponseSchema>
+
+export const completeOAuthBodySchema = z
+  .object({
+    code: z.string().min(1).max(2048).meta({ description: 'The authorization code the provider returned' }),
+    state: z.string().min(1).max(4096).meta({ description: 'The state the provider returned with it' }),
+  })
+  .meta({
+    description:
+      'Finish a Garmin, Oura, Strava or Gravl sign-in as the signed-in user, who must be the user that started it',
+    id: 'CompleteOAuthBody',
+  })
+
+export type CompleteOAuthBody = z.infer<typeof completeOAuthBodySchema>
+
 export const syncRescueTimeBodySchema = z
   .object({
     full_resync: fullResyncSchema,
@@ -94,6 +176,15 @@ export const syncGravlBodySchema = z
   .meta({ id: 'SyncGravlBody' })
 
 export type SyncGravlBody = z.infer<typeof syncGravlBodySchema>
+
+export const syncHomeAssistantBodySchema = z
+  .object({
+    full_resync: fullResyncSchema,
+    start_date: startDateSyncSchema,
+  })
+  .meta({ id: 'SyncHomeAssistantBody' })
+
+export type SyncHomeAssistantBody = z.infer<typeof syncHomeAssistantBodySchema>
 
 export const syncCalendarsBodySchema = z
   .object({
@@ -369,6 +460,39 @@ export const gravlSyncStatusResponseSchema = baseResponseSchema
 
 export type GravlSyncStatusResponse = z.infer<typeof gravlSyncStatusResponseSchema>
 
+export const homeAssistantSyncResultSchema = z
+  .object({
+    error: z.string().optional().meta({ description: 'Error message if status is error' }),
+    locations_fetched: z
+      .number()
+      .int()
+      .meta({ description: 'States with coordinates that Home Assistant returned for the sync window' }),
+    locations_inserted: z.number().int().meta({ description: 'Location rows that were new' }),
+    locations_superseded: z.number().int().meta({
+      description: 'Location rows soft-deleted because an activity GPS track covers their time',
+    }),
+    status: z.enum(['success', 'error']).meta({ description: 'Sync status' }),
+  })
+  .meta({ id: 'HomeAssistantSyncResult' })
+
+export type HomeAssistantSyncResult = z.infer<typeof homeAssistantSyncResultSchema>
+
+export const homeAssistantSyncResponseSchema = baseResponseSchema
+  .extend({
+    result: homeAssistantSyncResultSchema.optional().meta({ description: 'Sync result' }),
+  })
+  .meta({ id: 'HomeAssistantSyncResponse' })
+
+export type HomeAssistantSyncResponse = z.infer<typeof homeAssistantSyncResponseSchema>
+
+export const homeAssistantSyncStatusResponseSchema = baseResponseSchema
+  .extend({
+    states: z.array(providerSyncStatusSchema).optional().meta({ description: 'Home Assistant sync states' }),
+  })
+  .meta({ id: 'HomeAssistantSyncStatusResponse' })
+
+export type HomeAssistantSyncStatusResponse = z.infer<typeof homeAssistantSyncStatusResponseSchema>
+
 export const ouraSyncResponseSchema = baseResponseSchema
   .extend({
     results: z.array(ouraSyncResultSchema).optional().meta({ description: 'Sync results per data type' }),
@@ -476,9 +600,15 @@ export type LastFmSyncStatusResponse = z.infer<typeof lastFmSyncStatusResponseSc
  */
 export const activityWatchEventSchema = z
   .object({
-    app: z.string().meta({ description: 'Application name' }),
-    duration: z.number().meta({ description: 'Duration in seconds' }),
-    timestamp: iso8601DateTimeSchema.meta({ description: 'Event start time (ISO 8601)' }),
+    app: z.string().min(1).max(255).meta({ description: 'Application name' }),
+    duration: z.number().min(0).max(315576000).meta({ description: 'Duration in seconds' }),
+    bucket_id: z.string().min(1).max(255).optional(),
+    source_event_id: z.string().min(1).max(100).optional(),
+    source_instance: z.string().max(100).optional(),
+    is_afk: z.boolean().optional(),
+    source_data: z.record(z.string(), z.unknown()).optional(),
+    category: z.string().max(100).optional(),
+    timestamp: z.iso.datetime({ offset: true }).meta({ description: 'Event start time (ISO 8601)' }),
     title: z.string().optional().meta({ description: 'Window title' }),
   })
   .meta({ id: 'ActivityWatchEvent' })
@@ -491,7 +621,11 @@ export const syncActivityWatchBodySchema = z
     device_name: z.string().max(100).optional().meta({
       description: 'Hostname or user-configured device name. Defaults to empty string (single-device setup).',
     }),
-    events: z.array(activityWatchEventSchema).min(1).meta({ description: 'ActivityWatch events to store' }),
+    events: z
+      .array(activityWatchEventSchema)
+      .min(1)
+      .max(10000)
+      .meta({ description: 'ActivityWatch events to store' }),
     is_mobile: z.boolean().optional().meta({
       description: 'Whether the events come from a mobile device. Defaults to false.',
     }),
@@ -504,7 +638,13 @@ export const activityWatchSyncResultSchema = z
   .object({
     device_name: z.string().meta({ description: 'Device name used for deduplication' }),
     error: z.string().optional().meta({ description: 'Error message if status is error' }),
-    records_stored: z.number().int().meta({ description: 'Number of events stored' }),
+    records_stored: z
+      .number()
+      .int()
+      .meta({ description: 'Number of events acknowledged, including replays' }),
+    events_total: z.number().int().optional(),
+    earliest_event: iso8601DateTimeSchema.optional(),
+    latest_event: iso8601DateTimeSchema.optional(),
     status: syncResultStatusSchema,
   })
   .meta({ id: 'ActivityWatchSyncResult' })
@@ -519,8 +659,21 @@ export const activityWatchSyncResponseSchema = baseResponseSchema
 
 export type ActivityWatchSyncResponse = z.infer<typeof activityWatchSyncResponseSchema>
 
+export const activityWatchDeviceSchema = z
+  .object({
+    device_name: z.string(),
+    is_mobile: z.boolean(),
+    events_total: z.number().int(),
+    earliest_event: iso8601DateTimeSchema,
+    latest_event: iso8601DateTimeSchema,
+    last_received: iso8601DateTimeSchema.optional(),
+  })
+  .meta({ id: 'ActivityWatchDevice' })
+export type ActivityWatchDevice = z.infer<typeof activityWatchDeviceSchema>
+
 export const activityWatchSyncStatusResponseSchema = baseResponseSchema
   .extend({
+    devices: z.array(activityWatchDeviceSchema).optional(),
     states: z
       .array(providerSyncStatusSchema)
       .optional()

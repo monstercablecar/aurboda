@@ -5,6 +5,7 @@ import type { Game, GameResult, InputMode } from './protocol'
 
 import { pharmacologyErrorMessage } from '../../state/api/pharmacology'
 import { currentSessionGeneration } from '../../state/sessionBoundary'
+import { newId } from '../../utils/uuid'
 import { memoryInstrument, reactionInstrument } from './instruments'
 import { saveGameResult } from './save'
 import './style.css'
@@ -56,7 +57,7 @@ export function FoghouseGames() {
         settled = true
         setResult(event.data.result)
         setRun(null)
-        setMessage('Complete. Review your result, then choose Save result.')
+        void save(event.data.result)
       } else if (event.data.type === 'error') {
         settled = true
         setRun(null)
@@ -91,20 +92,24 @@ export function FoghouseGames() {
     setResult(null)
     setSaved(false)
     setMessage('')
-    setConditions('')
   }
   const start = () => {
-    reset()
-    generation.current = currentSessionGeneration()
-    setRun(crypto.randomUUID())
+    try {
+      const token = newId()
+      reset()
+      generation.current = currentSessionGeneration()
+      setRun(token)
+    } catch {
+      setMessage('The game could not start in this browser. Please update your browser and try again.')
+    }
   }
-  const save = async () => {
-    if (!result || lock.current || saved) return
+  const save = async (completed = result) => {
+    if (!completed || lock.current || saved) return
     lock.current = true
     setBusy(true)
     setMessage('Saving…')
     try {
-      await saveGameResult(result, conditions, generation.current, () => active.current)
+      await saveGameResult(completed, conditions, generation.current, () => active.current)
       if (!active.current) return
       setSaved(true)
       setMessage('Result saved. View it in Mental Assessments.')
@@ -125,23 +130,12 @@ export function FoghouseGames() {
     >
       <header class="foghouse-arcade-header">
         <h2 id="foghouse-games-title">
-          <span aria-hidden="true">◈</span> Foghouse arcade
+          <span aria-hidden="true">◈</span> Arcade
         </h2>
         {!run && <span class="foghouse-arcade-tag">PLAY · NOTICE · REPEAT</span>}
       </header>
       {run ? (
         <div class="foghouse-play-window">
-          <button
-            class="foghouse-exit"
-            aria-label="Cancel run"
-            title="Exit game (Escape)"
-            onClick={() => {
-              setRun(null)
-              setMessage('Run canceled. No result saved.')
-            }}
-          >
-            ×
-          </button>
           <iframe
             ref={frame}
             class="foghouse-game-frame"
@@ -153,7 +147,7 @@ export function FoghouseGames() {
         <>
           <div class="foghouse-game-tabs" aria-label="Choose a game">
             <button
-              disabled={busy}
+              disabled={busy || (!!result && !saved)}
               aria-pressed={game === 'memory'}
               onClick={() => {
                 reset()
@@ -163,7 +157,7 @@ export function FoghouseGames() {
               <span aria-hidden="true">▦</span> Memory
             </button>
             <button
-              disabled={busy}
+              disabled={busy || (!!result && !saved)}
               aria-pressed={game === 'reaction'}
               onClick={() => {
                 reset()
@@ -203,12 +197,21 @@ export function FoghouseGames() {
                       : 'Tap the ring · 3 min'}
                 </span>
               </button>
+              <label>
+                Conditions note (optional)
+                <textarea
+                  maxLength={2000}
+                  value={conditions}
+                  onInput={(event) => setConditions(event.currentTarget.value)}
+                />
+              </label>
+              <p>Results save automatically. Delete any unwanted result in Mental Assessments.</p>
               <details class="foghouse-instructions">
                 <summary>How to play</summary>
                 <p>
                   {game === 'memory'
                     ? 'Watch the blocks light up, then tap or click them in the same order. One practice round comes first. Two attempts per length; keep going if either is correct. The run ends after two misses at a length or after length nine.'
-                    : 'Wait for GO, then respond once as quickly as you can. Early responses count as anticipations. Each response window lasts up to two seconds. Keep this window focused for all three minutes.'}
+                    : 'Wait for GO, then respond once as quickly as you can. An early response or a click outside the GO ring fails the attempt and restarts the full three-minute test. Each response window lasts up to two seconds. Keep this window focused for all three minutes.'}
                 </p>
                 {game === 'reaction' ? (
                   <label>
@@ -233,8 +236,8 @@ export function FoghouseGames() {
                 </p>
                 <p>{instrument.description}</p>
                 <p>
-                  Escape or × exits. Leaving the game or switching windows cancels the whole run. Nothing
-                  saves automatically.
+                  Completed runs save automatically, including low scores and missed responses. You can delete
+                  saved results in Mental Assessments. Leaving before completion cancels the unfinished run.
                 </p>
               </details>
             </>
@@ -271,28 +274,19 @@ export function FoghouseGames() {
           )}
           <div class="foghouse-result-actions">
             <button class="foghouse-save" disabled={busy || saved} onClick={() => void save()}>
-              {saved ? 'Saved ✓' : busy ? 'Saving…' : 'Save result'}
+              {saved ? 'Saved ✓' : busy ? 'Saving…' : 'Retry save'}
             </button>
-            <button disabled={busy} onClick={start}>
+            <button disabled={!saved || busy} onClick={start}>
               Play again ↗
             </button>
           </div>
+          {saved && <a href="/assessments">View or delete result in Mental Assessments ↗</a>}
           <details class="foghouse-result-details">
-            <summary>Details & conditions</summary>
+            <summary>Result details</summary>
             <p>
               {instrument.title} · {new Date(result.completed_at).toLocaleString()} · {result.input_mode}
             </p>
-            <label>
-              Conditions note (optional)
-              <textarea
-                maxLength={2000}
-                disabled={busy || saved}
-                value={conditions}
-                onInput={(event) => setConditions(event.currentTarget.value)}
-              />
-            </label>
             <pre>{JSON.stringify(result, null, 2)}</pre>
-            <a href="/assessments">View history ↗</a>
           </details>
         </div>
       )}

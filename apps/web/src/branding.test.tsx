@@ -1,16 +1,21 @@
-// @vitest-environment jsdom
 import { signal } from '@preact/signals'
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import { appContentClass, brandForRoute, useBrandTitle } from './branding'
 import { Header } from './components/Header'
 import { Sidebar } from './components/Sidebar'
 import { auth } from './state/auth'
 
 let currentUrl = '/people'
 vi.mock('preact-iso', () => ({ useLocation: () => ({ url: currentUrl }) }))
+vi.mock('./components/usePageVisibility', () => ({ usePageVisibility: () => () => true }))
+vi.mock('./state/api', () => ({
+  fetchUserSettings: vi.fn(async () => ({ success: true, hidden_pages: [], sidebar_order: [] })),
+  updateUserSettings: vi.fn(),
+}))
 vi.mock('./state/auth', () => ({
   auth: signal<{ token?: string; user?: string; is_admin?: boolean }>({}),
   ensureStatusLoaded: vi.fn(),
@@ -20,6 +25,7 @@ vi.mock('./state/auth', () => ({
   signupMode: signal('open'),
 }))
 
+const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } })
 const container = document.createElement('div')
 beforeEach(() => {
   const values = new Map<string, string>()
@@ -31,48 +37,17 @@ beforeEach(() => {
 })
 afterEach(() => {
   act(() => render(null, container))
+  client.clear()
   vi.unstubAllGlobals()
   auth.value = {}
 })
 
-test.each([
-  '/login',
-  '/signup',
-  '/privacy',
-  '/terms',
-  '/blog',
-  '/challenges/join',
-  '/u',
-  '/u/person',
-  '/u/person/posts/1',
-])('public route %s retains Aurboda with or without a session', (path) => {
-  for (const signedIn of [true, false]) {
-    expect(brandForRoute(`${path}/?next=/people#section`, signedIn).name).toBe('Aurboda')
-  }
-})
-
-test.each(['/', '/people', '/work', '/resources', '/timeline', '/settings'])(
-  'private route %s requires a session to show The Foghouse',
-  (path) => {
-    expect(brandForRoute(path, true).name).toBe('The Foghouse')
-    expect(brandForRoute(path, false).name).toBe('Aurboda')
-  },
-)
-
-test('dark content scope is exclusive to login', () => {
-  expect(appContentClass('/login/?next=/people')).toBe('app-content login-theme')
-  for (const path of ['/', '/signup', '/people', '/login-other', '/u/login']) {
-    expect(appContentClass(path)).toBe('app-content')
-  }
-})
-
 function ShellIdentity() {
-  useBrandTitle(currentUrl, Boolean(auth.value.token))
   return (
-    <>
+    <QueryClientProvider client={client}>
       <Header />
       <Sidebar />
-    </>
+    </QueryClientProvider>
   )
 }
 
@@ -84,21 +59,27 @@ function show(url: string, signedIn: boolean) {
   })
 }
 
-test('shell identity and title restore on public navigation and logout', () => {
+test('shell retains Aurboda across login, private and public navigation, and logout', () => {
+  for (const [url, signedIn] of [
+    ['/login', false],
+    ['/people', true],
+    ['/u/person', true],
+  ] as const) {
+    show(url, signedIn)
+    expect(container.querySelectorAll('a[aria-label="Aurboda home"]')).toHaveLength(2)
+    expect(container.querySelector('.nav-mobile-brand img')?.getAttribute('src')).toBe('/logo.svg')
+    expect(container.querySelector('.sidebar-brand')?.textContent).toBe('Aurboda')
+    expect(container.querySelector('.sidebar-brand img')).toBeNull()
+  }
   show('/people', true)
-  expect(document.title).toBe('The Foghouse')
-  expect(container.querySelectorAll('a[aria-label="The Foghouse home"]')).toHaveLength(2)
-  expect(container.querySelectorAll('img[src="/foghouse-mark.png"]')).toHaveLength(2)
-  show('/u/person', true)
-  expect(document.title).toBe('Aurboda')
-  expect(container.querySelectorAll('a[aria-label="Aurboda home"]')).toHaveLength(2)
-  expect(container.querySelector('img[src="/foghouse-mark.png"]')).toBeNull()
-  show('/people', true)
-  const logout = container.querySelector<HTMLAnchorElement>('.sidebar-footer a[href="#"]')
+  expect(container.querySelector('.sidebar-nav a[href="/people"]')).not.toBeNull()
+  const logout = container.querySelector<HTMLAnchorElement>('.sidebar-nav a[href="#"]')
   if (!logout) throw new Error('Missing logout link')
   act(() => logout.click())
-  expect(document.title).toBe('Aurboda')
   expect(container.querySelectorAll('a[aria-label="Aurboda home"]')).toHaveLength(2)
+  expect(container.querySelector('.nav-mobile-brand img')?.getAttribute('src')).toBe('/logo.svg')
+  expect(container.querySelector('.sidebar-nav a[href="/people"]')).toBeNull()
+  expect(container.querySelector('.sidebar-nav a[href="/login"]')).not.toBeNull()
 })
 
 test('sidebar collapse still toggles without changing navigation', () => {
@@ -107,8 +88,10 @@ test('sidebar collapse still toggles without changing navigation', () => {
   act(() => container.querySelector<HTMLButtonElement>('.sidebar-toggle')?.click())
   expect(container.querySelector('.sidebar.collapsed')).not.toBeNull()
   expect(container.querySelector('.sidebar-toggle')?.getAttribute('title')).toBe('Expand sidebar')
-  expect([...container.querySelectorAll('.sidebar-nav a')].map((link) => link.getAttribute('href'))).toEqual([
-    ...links,
-    '/data-sources',
-  ])
+  expect(
+    [...container.querySelectorAll('.sidebar-nav a')]
+      .map((link) => link.getAttribute('href'))
+      .filter((href) => href !== '/data-sources'),
+  ).toEqual(links)
+  expect(container.querySelector('.sidebar-nav a[href="/data-sources"]')).not.toBeNull()
 })

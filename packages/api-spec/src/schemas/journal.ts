@@ -14,6 +14,9 @@ export const journalSourceSchema = z.object({
   adaptation: z.string(),
   reviewed_at: z.string(),
   exclusions: z.string().default(''),
+  content_author: z.string().optional(),
+  content_license: z.string().optional(),
+  content_license_url: z.url().optional(),
 })
 export const journalPromptSchema = z.object({
   id: z.string(),
@@ -52,7 +55,7 @@ export const journalWorkbookStateSchema = z.object({
   status: z.enum(['in_progress', 'completed', 'archived']),
 })
 export const journalLinkSchema = z.object({
-  kind: z.enum(['person', 'questionnaire', 'event', 'entry']),
+  kind: z.enum(['person', 'activity', 'questionnaire', 'event', 'entry']),
   record_id: z.string().min(1).max(200),
   label: z.string().max(200),
 })
@@ -96,6 +99,8 @@ export const updateJournalEntryBodySchema = z
 export const journalEntriesQuerySchema = z
   .object({
     search: z.string().max(200).optional(),
+    related_kind: z.enum(['person', 'activity']).optional(),
+    related_id: id.optional(),
     area_id: z.union([id, z.literal('general')]).optional(),
     tag: z.string().max(50).optional(),
     from: stamp.optional(),
@@ -284,3 +289,18 @@ export const journalCapabilitiesResponseSchema = z
   .meta({ id: 'JournalCapabilitiesResponse' })
 export type JournalCapabilities = z.infer<typeof journalCapabilitiesSchema>
 export type JournalCapabilitiesResponse = z.infer<typeof journalCapabilitiesResponseSchema>
+export const mergeJournalTagsBodySchema = z
+  .object({ from: z.string().trim().min(1).max(50), to: z.string().trim().min(1).max(50) })
+  .meta({ id: 'MergeJournalTagsBody' })
+export const mergeJournalTagsResponseSchema = z
+  .object({ success: z.literal(true), data: z.object({ updated: z.number().int() }) })
+  .meta({ id: 'MergeJournalTagsResponse' })
+export const journalNeighborsResponseSchema = z
+  .object({
+    success: z.literal(true),
+    data: z.object({ previous: journalEntrySchema.nullable(), next: journalEntrySchema.nullable() }),
+  })
+  .meta({ id: 'JournalNeighborsResponse' })
+export type MergeJournalTagsBody = z.infer<typeof mergeJournalTagsBodySchema>
+export type MergeJournalTagsResponse = z.infer<typeof mergeJournalTagsResponseSchema>
+export type JournalNeighborsResponse = z.infer<typeof journalNeighborsResponseSchema>
