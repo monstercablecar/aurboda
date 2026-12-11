@@ -98,6 +98,7 @@ describe('regimen day selection', () => {
     expect(selected()).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
     change(container.querySelector<HTMLInputElement>('input[required]')!, 'Weekday morning')
     change(container.querySelector<HTMLSelectElement>('.builder-item select')!, substance.id)
+    change(container.querySelector<HTMLInputElement>('input[type="time"]')!, '08:00')
     click('Weekdays only', editor())
     expect(selected()).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'])
     await submit()

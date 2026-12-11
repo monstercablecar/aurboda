@@ -13,6 +13,7 @@ export const notificationTypes = [
   'people_event',
   'reminder',
   'treatment_checkin',
+  'regimen_reminder',
   'admin_signup',
   'admin_password_reset',
   'feed_follow_request',
@@ -75,6 +76,12 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'Private People event reminders',
     group: 'reminders',
     label: 'People reminders',
+  },
+  regimen_reminder: {
+    admin_only: false,
+    description: 'Reminders before and after your approximate regimen times',
+    group: 'reminders',
+    label: 'Regimen reminders',
   },
   treatment_checkin: {
     admin_only: false,

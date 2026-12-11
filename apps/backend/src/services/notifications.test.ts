@@ -267,6 +267,7 @@ describe('listNotificationTypeSettings', () => {
       'people_event',
       'reminder',
       'treatment_checkin',
+      'regimen_reminder',
     ])
   })
 

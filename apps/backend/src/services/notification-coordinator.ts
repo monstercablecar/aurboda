@@ -9,6 +9,7 @@ import { browserPushConfiguration, sendStoredNotification } from './browser-push
 import { checkInDeps, raiseDueCheckIns } from './check-ins.ts'
 import { createNotifier } from './notifications.ts'
 import { dispatchPeopleReminder, setPeopleReminderSchedulerReady } from './people-reminders.ts'
+import { deliverRegimenReminders } from './regimen-reminders.ts'
 import { deliverDueReminders, setReminderSchedulerReady } from './reminders.ts'
 import { deliverTreatmentCheckins, setTreatmentCheckinSchedulerReady } from './treatment-checkins.ts'
 
@@ -115,6 +116,7 @@ export const runNotificationTick = async (listUsers: () => Promise<string[]>, no
   for (const user of await listUsers()) {
     for (const step of [
       () => deliverDueReminders(user, now),
+      () => deliverRegimenReminders(user, now),
       () => deliverTreatmentCheckins(user, now),
       () => enqueuePeopleReminders(user, now),
       () => enqueueFormReminders(user),

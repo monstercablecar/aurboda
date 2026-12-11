@@ -14,7 +14,11 @@ export function RegimenCard({ due, onConfirm }: { due: DueRegimen; onConfirm: ()
         <div>
           <div class="treatments-kicker">
             <span class={`due-badge due-${state}`}>{dueStateLabels[state]}</span>
-            {times.length > 0 && <span>{times.join(' · ')}</span>}
+            {times.length > 0 && (
+              <span>
+                About {times.join(' · ')} {regimen.reminder?.timezone ?? ''}
+              </span>
+            )}
           </div>
           <h3>{regimen.name}</h3>
           <p>{scheduleSummary(regimen.schedule)}</p>

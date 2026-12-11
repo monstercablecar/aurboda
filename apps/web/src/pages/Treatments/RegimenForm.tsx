@@ -312,6 +312,14 @@ const itemDraft = (item?: Regimen['items'][number]): ItemDraft => ({
   substanceId: item?.substance_id ?? '',
 })
 
+const reminderDraft = (regimen?: Regimen) => ({
+  enabled: regimen?.reminder.enabled ?? true,
+  before: regimen?.reminder.minutes_before.join(', ') ?? '10',
+  after: regimen?.reminder.minutes_after?.join(', ') ?? '10',
+  time: regimen?.reminder.scheduled_local_time ?? '',
+  timezone: regimen?.reminder.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+})
+
 export function RegimenForm({
   onCancel,
   onSaved,
@@ -332,8 +340,12 @@ export function RegimenForm({
   const [status, setStatus] = useState(regimen?.status ?? 'active')
   const [schedule, setSchedule] = useState(() => scheduleDraft(regimen?.schedule))
   const [items, setItems] = useState<ItemDraft[]>(() => regimen?.items.map(itemDraft) ?? [itemDraft()])
-  const [remindersEnabled, setRemindersEnabled] = useState(regimen?.reminder.enabled ?? false)
-  const [reminderMinutes, setReminderMinutes] = useState(regimen?.reminder.minutes_before.join(', ') ?? '')
+  const initialReminder = reminderDraft(regimen)
+  const [remindersEnabled, setRemindersEnabled] = useState(initialReminder.enabled)
+  const [reminderMinutes, setReminderMinutes] = useState(initialReminder.before)
+  const [reminderAfter, setReminderAfter] = useState(initialReminder.after)
+  const [approximateTime, setApproximateTime] = useState(initialReminder.time)
+  const [timezone, setTimezone] = useState(initialReminder.timezone)
   const [error, setError] = useState('')
   const updateItem = (index: number, updates: Partial<ItemDraft>) =>
     setItems((current) =>
@@ -358,16 +370,28 @@ export function RegimenForm({
           substance_id: item.substanceId,
         }
       })
+      const offsets = (text: string) => {
+        if (!text.trim()) return []
+        const values = text.split(',').map((value) => Number(value.trim()))
+        if (
+          values.length > 20 ||
+          values.some((value) => !Number.isInteger(value) || value < 0 || value > 10080)
+        ) {
+          throw new Error('Reminder minutes must be whole numbers from 0 to 10080, with at most 20 entries.')
+        }
+        return [...new Set(values)]
+      }
       const body = {
         description: description || undefined,
         items: bodyItems,
         name: name.trim(),
         reminder: {
+          ...regimen?.reminder,
           enabled: remindersEnabled,
-          minutes_before: reminderMinutes
-            .split(',')
-            .map((value) => Number(value.trim()))
-            .filter((value) => Number.isFinite(value) && value >= 0),
+          minutes_before: offsets(reminderMinutes),
+          minutes_after: offsets(reminderAfter),
+          scheduled_local_time: approximateTime || null,
+          timezone,
         },
         schedule: buildSchedule(schedule),
         sort_order: regimen?.sort_order ?? 0,
@@ -428,6 +452,26 @@ export function RegimenForm({
       <fieldset class="form-panel">
         <legend>Schedule</legend>
         <ScheduleEditor draft={schedule} onChange={setSchedule} />
+        <label class="field full-field">
+          <span>Approximate regimen time</span>
+          <input
+            type="time"
+            value={approximateTime}
+            onInput={(event) => setApproximateTime((event.target as HTMLInputElement).value)}
+          />
+        </label>
+        <label class="field full-field">
+          <span>Schedule timezone</span>
+          <input
+            required
+            value={timezone}
+            onInput={(event) => setTimezone((event.target as HTMLInputElement).value)}
+          />
+        </label>
+        <p class="form-hint">
+          Calendar schedules use this time unless you set an individual time below. Interval, as-needed and
+          unscheduled rules do not send reminders. Leave times blank for an untimed regimen.
+        </p>
       </fieldset>
       <fieldset class="form-panel">
         <legend>Items</legend>
@@ -503,7 +547,7 @@ export function RegimenForm({
                   />
                 </label>
                 <label class="field">
-                  <span>Local time</span>
+                  <span>Approximate item time (optional override)</span>
                   <input
                     type="time"
                     value={item.scheduledLocalTime}
@@ -553,9 +597,11 @@ export function RegimenForm({
         </button>
       </fieldset>
       <fieldset class="form-panel">
-        <legend>Reminder metadata</legend>
+        <legend>Regimen reminders</legend>
         <p class="form-hint">
-          Saved for a future notification delivery layer; no notification is scheduled yet.
+          Default reminders arrive 10 minutes before and 10 minutes after each approximate time, until an
+          outcome is recorded. Manage in-app and push delivery in Settings → Notifications → Regimen
+          reminders.
         </p>
         <label class="check-label">
           <input
@@ -571,6 +617,14 @@ export function RegimenForm({
             disabled={!remindersEnabled}
             value={reminderMinutes}
             onInput={(event) => setReminderMinutes((event.target as HTMLInputElement).value)}
+          />
+        </label>
+        <label class="field full-field">
+          <span>Minutes after (comma-separated)</span>
+          <input
+            disabled={!remindersEnabled}
+            value={reminderAfter}
+            onInput={(event) => setReminderAfter((event.target as HTMLInputElement).value)}
           />
         </label>
       </fieldset>
