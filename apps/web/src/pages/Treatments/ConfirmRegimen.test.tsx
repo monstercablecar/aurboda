@@ -8,8 +8,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { ConfirmRegimen } from './ConfirmRegimen'
 const confirm = vi.hoisted(() => vi.fn().mockResolvedValue([]))
+const fetchPlan = vi.hoisted(() => vi.fn())
+
 vi.mock('../../state/api', () => ({
   confirmRegimen: confirm,
+  fetchPharmacologyToday: fetchPlan,
   pharmacologyErrorMessage: (error: Error) => error.message,
 }))
 type Due = TodayResponse['data']['due_regimens'][number]
@@ -19,6 +22,7 @@ const due = (): Due => ({
   incomplete_item_ids: [],
   regimen: {
     id: 'stack',
+    created_at: '2026-11-01T10:00:00Z',
     name: 'Morning',
     items: [
       { id: 'one', dose: 100, dose_unit: 'mg', paused: false, substance: { display_name: 'One' } },
@@ -43,13 +47,15 @@ afterEach(() => {
   container.remove()
   vi.useRealTimers()
 })
-const mount = (date: string, entry = due()) =>
-  act(() =>
+const mount = (date: string, entry = due(), fromYesterdayPrompt = false) => {
+  fetchPlan.mockResolvedValue({ due_regimens: [entry] })
+  return act(() =>
     render(
       <QueryClientProvider client={client}>
         <ConfirmRegimen
           date={date}
           due={entry}
+          fromYesterdayPrompt={fromYesterdayPrompt}
           timezone="America/Denver"
           onCancel={() => {}}
           onSaved={() => {}}
@@ -58,6 +64,7 @@ const mount = (date: string, entry = due()) =>
       container,
     ),
   )
+}
 const time = () => {
   const input = container.querySelector<HTMLInputElement>('input[type="datetime-local"]')
   if (!input) throw new Error('Missing actual time input')
@@ -136,4 +143,59 @@ test('explains the bedtime cutoff and submits the actual after-midnight time unc
       administered_at: new Date('2026-11-13T01:15').toISOString(),
     }),
   )
+})
+
+test('prefills the remaining item’s prior scheduled time and saves the edited actual time', async () => {
+  const entry = due()
+  entry.confirmed_item_ids = ['one']
+  entry.incomplete_item_ids = ['two']
+  entry.regimen.items[1].scheduled_at = '2026-11-11T15:00:00Z'
+  mount('2026-11-11', entry, true)
+  expect(time().value).toBe('2026-11-11T15:00')
+  expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(1)
+  expect(confirm).not.toHaveBeenCalled()
+
+  act(() => {
+    time().value = '2026-11-11T17:15'
+    time().dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await submit()
+  expect(confirm).toHaveBeenCalledWith(
+    'stack',
+    expect.objectContaining({
+      administered_at: '2026-11-11T17:15:00.000Z',
+      scheduled_at: '2026-11-11T15:00:00Z',
+      items: [expect.objectContaining({ item_id: 'two', status: 'taken' })],
+    }),
+  )
+})
+
+test('uses noon in the regimen’s timezone when items have different times', () => {
+  const entry = due()
+  entry.incomplete_item_ids = ['one', 'two']
+  entry.regimen.items[0].scheduled_at = '2026-11-11T15:00:00Z'
+  entry.regimen.items[1].scheduled_at = '2026-11-11T20:00:00Z'
+  mount('2026-11-11', entry, true)
+  expect(time().value).toBe('2026-11-11T19:00')
+})
+
+test('checks once more before saving a dose from yesterday’s prompt', async () => {
+  const entry = due()
+  entry.incomplete_item_ids = ['one']
+  mount('2026-11-11', entry, true)
+  fetchPlan.mockResolvedValue({
+    due_regimens: [{ ...entry, confirmed_item_ids: ['one'], incomplete_item_ids: [] }],
+  })
+  await submit()
+  expect(fetchPlan).toHaveBeenCalledWith({ date: '2026-11-11', timezone: 'America/Denver' })
+  expect(confirm).not.toHaveBeenCalled()
+})
+
+test('uses regimen-local noon for an interval with a clock time but no scheduled instant', () => {
+  const entry = due()
+  entry.regimen.reminder = { enabled: false, minutes_before: [], timezone: 'Asia/Tokyo' }
+  entry.regimen.items[0].scheduled_local_time = '22:00'
+  entry.incomplete_item_ids = ['one']
+  mount('2026-11-11', entry, true)
+  expect(time().value).toBe('2026-11-11T03:00')
 })

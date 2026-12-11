@@ -158,6 +158,26 @@ export const regimenScheduledAt = (item: RegimenItem, day: string): string | und
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
 }
 
+export const sharedRegimenScheduledAt = (items: RegimenItem[], date?: string): string | undefined => {
+  const times = new Set(items.map((item) => (date ? regimenScheduledAt(item, date) : item.scheduled_at)))
+  return times.size === 1 ? times.values().next().value : undefined
+}
+
+export const regimenDefaultTime = (date: string, timezone: string, scheduledAt?: string): string => {
+  if (scheduledAt) return scheduledAt
+
+  // Resolve noon on the regimen's calendar day, including when its timezone differs from the device's.
+  const noon = Date.parse(`${date}T12:00:00Z`)
+  const formatter = new Intl.DateTimeFormat('en', { timeZone: timezone, timeZoneName: 'longOffset' })
+  const offsetAt = (time: number) => {
+    const name = formatter.formatToParts(time).find((part) => part.type === 'timeZoneName')?.value
+    const offset = name?.match(/^GMT([+-])(\d{2}):(\d{2})$/)
+    if (!offset) return 0
+    return (offset[1] === '-' ? -1 : 1) * (Number(offset[2]) * 60 + Number(offset[3])) * 60_000
+  }
+  return new Date(noon - offsetAt(noon - offsetAt(noon))).toISOString()
+}
+
 export const groupTimelineByDay = (
   entries: PharmacologyTimelineEntry[],
 ): [string, PharmacologyTimelineEntry[]][] => {
