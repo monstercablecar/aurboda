@@ -1,5 +1,6 @@
 import {
   ADMIN_LINK,
+  FEEDBACK_LINK,
   DATA_SOURCE_LINKS,
   HELP_LINK,
   NAV_LINKS_PRIMARY,
@@ -26,7 +27,7 @@ export function sidebarEntries(isAdmin: boolean): SidebarEntry[] {
       icon: '📡',
       children: DATA_SOURCE_LINKS.map(({ path, ...link }) => ({ ...link, href: path })),
     },
-    ...(isAdmin ? [{ ...ADMIN_LINK, key: ADMIN_LINK.href }] : []),
+    ...(isAdmin ? [ADMIN_LINK, FEEDBACK_LINK].map((link) => ({ ...link, key: link.href })) : []),
     { ...HELP_LINK, key: HELP_LINK.href },
     { ...SETTINGS_LINK, key: SETTINGS_LINK.href },
   ]

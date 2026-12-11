@@ -54,6 +54,12 @@ export const NAV_LINKS_PRIMARY: NavigationLink[] = [
     description: 'Record questionnaires, personality scores and mental check-ins.',
   },
   {
+    href: '/physical-assessments',
+    label: 'Physical assessments',
+    icon: '🚶',
+    description: 'Record pain, physical function and everyday difficulties.',
+  },
+  {
     href: '/treatments',
     label: 'Treatments',
     icon: '💊',
@@ -199,6 +205,12 @@ export const HELP_LINK: NavigationLink = {
   icon: '❓',
   description: 'Find help, documentation and support options.',
 }
+export const FEEDBACK_LINK: NavigationLink = {
+  href: '/admin/feedback',
+  label: 'Feedback',
+  icon: '💬',
+  description: 'Review user feedback and export submissions.',
+}
 export const ADMIN_LINK: NavigationLink = {
   href: '/admin',
   label: 'Admin',
@@ -219,6 +231,7 @@ const OTHER_PAGE_TITLES = [
   { href: '/notifications', label: 'Notifications' },
   { href: '/strength', label: 'Strength session' },
   HELP_LINK,
+  FEEDBACK_LINK,
   { href: '/admin', label: 'Admin' },
   { href: '/login', label: 'Login' },
   { href: '/signup', label: 'Sign up' },

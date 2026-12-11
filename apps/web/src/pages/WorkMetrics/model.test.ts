@@ -12,6 +12,7 @@ import {
   sumPositionValues,
   weeklyHires,
   writeWorkDraft,
+  hasWorkDraftContent,
 } from './model'
 
 describe('work metrics model', () => {
@@ -150,4 +151,8 @@ describe('work metrics model', () => {
       ['2026-11-09', 4],
     ])
   })
+})
+
+test('malformed browser draft rows do not crash content detection', () => {
+  expect(hasWorkDraftContent({ broken: null } as never, '')).toBe(false)
 })

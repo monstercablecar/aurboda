@@ -151,6 +151,7 @@ export const buildConfirmRegimenBody = ({
 })
 
 export const regimenScheduledAt = (item: RegimenItem, day: string): string | undefined => {
+  if (item.scheduled_at) return item.scheduled_at
   if (!item.scheduled_local_time) return undefined
   const local = `${day}T${item.scheduled_local_time}`
   const date = new Date(local)

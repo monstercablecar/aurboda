@@ -89,6 +89,7 @@ import { createFeedImageRouter } from '../routes/feed-image-router.ts'
 import { createFeedImagesRouter } from '../routes/feed-images-router.ts'
 import { createFeedPublicRouter } from '../routes/feed-public-router.ts'
 import { createFeedRouter, type FeedDeliver } from '../routes/feed-router.ts'
+import { createFeedbackRouter } from '../routes/feedback-router.ts'
 import { createFoodItemsRouter } from '../routes/food-items-router.ts'
 import { createHomeAssistantRouter } from '../routes/home-assistant-router.ts'
 import { createIconsRouter } from '../routes/icons-router.ts'
@@ -167,6 +168,7 @@ import { getSettings, getUserTimezone } from '../services/settings.ts'
 import { resolveDashboardView } from '../services/shared-dashboard-data.ts'
 import { resolveSharedExerciseData } from '../services/shared-exercise-data.ts'
 import { createTemplateLoader } from '../services/web-template.ts'
+import { createJournalReadAuth } from './journal-read-auth.ts'
 
 interface RestRoutesDeps {
   httpd: Express
@@ -307,12 +309,13 @@ export const mountRestRouters = ({
   wellKnown,
   userDb,
 }: RestRoutesDeps): void => {
+  httpd.use('/feedback', createFeedbackRouter(authMiddleware, centralDb))
   httpd.use('/adhd', createAdhdRouter(authMiddleware))
   httpd.use(createMetricsRouter(authMiddleware, syncProvider))
   httpd.use(createAgentsRouter(apiBaseUrl))
   httpd.use('/icons', createIconsRouter(authMiddleware))
   httpd.use('/resources', createResourcesRouter(authMiddleware, centralDb, apiBaseUrl))
-  httpd.use('/journal', createJournalRouter(authMiddleware))
+  httpd.use('/journal', createJournalRouter(authMiddleware, createJournalReadAuth(authMiddleware, centralDb)))
   httpd.use('/work', createWorkRouter(authMiddleware, activityNotifier))
   httpd.use('/', createCheckInsRouter(authMiddleware))
   httpd.use('/', createPrivateLinksRouter(authMiddleware))
@@ -376,7 +379,10 @@ export const mountRestRouters = ({
   httpd.use('/weather', createWeatherRouter(authMiddleware))
   httpd.use(createSettingsRouter(authMiddleware, onHrSettingsChanged, onProfileChanged))
   httpd.use(createAuditLogRouter(authMiddleware))
-  httpd.use('/export', createExportRouter({ authMiddleware, ...dataExport }))
+  httpd.use(
+    '/export',
+    createExportRouter({ authMiddleware, ...dataExport, getPasswordResetId: centralDb.getPasswordResetId }),
+  )
   httpd.use('/account', createAccountRouter(authMiddleware, accountDeleter, accountPlans, accountEmail))
   httpd.use('/account', createAccountRecoveryRouter(accountRecovery))
   httpd.use(createRawRecordsRouter(authMiddleware))

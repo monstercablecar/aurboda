@@ -10,6 +10,7 @@ import { activitiesTables } from './schema/activities.ts'
  */
 import { activityFeaturesTables } from './schema/activity-features.ts'
 import { adhdTables } from './schema/adhd.ts'
+import { assessmentLibraryTables } from './schema/assessment-library.ts'
 import { checkInsTables } from './schema/check-ins.ts'
 import { journalTables } from './schema/journal.ts'
 import { locationsTables } from './schema/locations.ts'
@@ -72,6 +73,7 @@ export const createTableStatements: Record<string, string> = {
   ...metricsTables,
   ...pharmacologyTables,
   ...treatmentCheckinTables,
+  ...assessmentLibraryTables,
   ...notificationsTables,
   ...reminderTables,
   ...productivityTables,
@@ -330,6 +332,7 @@ export const tableCreationOrder = [
   'treatment_checkin_plans',
   'treatment_checkins',
   'treatment_checkins_indexes',
+  ...Object.keys(assessmentLibraryTables),
   'custom_reminders',
   'custom_reminders_indexes',
 ]

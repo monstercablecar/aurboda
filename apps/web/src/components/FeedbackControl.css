@@ -1,0 +1,108 @@
+.feedback-launcher {
+  position: fixed;
+  top: 0.5rem;
+  right: 1rem;
+  z-index: 100;
+  padding: 0.55rem 0.9rem;
+  background: var(--color-primary);
+  color: #fff;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.feedback-launcher:hover {
+  background: var(--color-primary-hover);
+}
+.feedback-launcher:focus-visible {
+  outline: 3px solid var(--color-cta);
+  outline-offset: 2px;
+}
+.feedback-desktop-space {
+  height: 3.5rem;
+  flex-shrink: 0;
+}
+.feedback-dialog {
+  width: min(540px, calc(100vw - 3rem));
+  position: fixed;
+  max-height: calc(100% - 3rem);
+  padding: 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  overflow: auto;
+}
+.feedback-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+.feedback-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.feedback-heading h2 {
+  margin: 0;
+}
+.feedback-dialog label {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 1rem;
+  font-weight: 600;
+}
+.feedback-dialog input,
+.feedback-dialog textarea,
+.feedback-dialog select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.6rem;
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+}
+.feedback-dialog textarea {
+  resize: vertical;
+}
+.feedback-hint {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+.feedback-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.feedback-dialog button {
+  font: inherit;
+  cursor: pointer;
+}
+.feedback-dialog button[type='submit'] {
+  background: var(--color-primary);
+  color: #fff;
+  border: 0;
+  border-radius: 5px;
+  padding: 0.6rem 0.9rem;
+}
+.feedback-dialog [role='alert'] {
+  color: var(--color-error, #b42318);
+}
+@media (max-width: 60em) {
+  .feedback-desktop-space {
+    display: none;
+  }
+  .feedback-launcher {
+    position: absolute;
+    right: 0.5rem;
+    top: 0.4rem;
+    padding: 0.45rem 0.6rem;
+  }
+  .nav-mobile-bell {
+    margin-right: 5.8rem;
+  }
+}

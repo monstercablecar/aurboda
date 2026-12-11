@@ -2,11 +2,18 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { CentralDb } from './central-db.ts'
 
-import { createAuthorizationCode, isOAuthAccessToken, registerClient } from './oauth.ts'
+import {
+  createAuthorizationCode,
+  exchangeAuthorizationCode,
+  refreshAccessToken,
+  isOAuthAccessToken,
+  registerClient,
+} from './oauth.ts'
 
 const createMockCentralDb = () =>
   ({
     createOAuthClient: vi.fn(),
+    getPasswordResetId: vi.fn(async () => null),
     getOAuthClient: vi.fn(),
     saveAuthorizationCode: vi.fn(),
     consumeAuthorizationCode: vi.fn(),
@@ -135,4 +142,55 @@ describe('oauth service', () => {
       expect(isOAuthAccessToken('aur_rt_something')).toBe(false)
     })
   })
+})
+
+test('pending accounts cannot issue, exchange or refresh OAuth credentials', async () => {
+  const centralDb = createMockCentralDb()
+  vi.mocked(centralDb.getPasswordResetId).mockResolvedValue('pending-reset')
+  centralDb.getOAuthClient.mockResolvedValue({ redirect_uris: ['https://example.test/cb'] })
+  centralDb.authTransaction = async (run) =>
+    run({
+      query: async (sql: string) => {
+        if (sql.includes('SELECT username,grant_id')) {
+          return { rows: [{ username: 'alice', grant_id: 'grant' }] }
+        }
+        if (sql.includes('SELECT generation')) return { rows: [{ generation: 0 }] }
+        if (sql.includes('SELECT password_reset_id')) {
+          return { rows: [{ password_reset_id: 'pending-reset' }] }
+        }
+        return { rows: [] }
+      },
+    } as never)
+  centralDb.consumeAuthorizationCode.mockResolvedValue({ username: 'alice' })
+  centralDb.getOAuthToken.mockResolvedValue({ username: 'alice', client_id: 'client', token_type: 'refresh' })
+  await expect(
+    createAuthorizationCode(
+      { centralDb },
+      {
+        generation: 0,
+        username: 'alice',
+        client_id: 'client',
+        redirect_uri: 'https://example.test/cb',
+        code_challenge: 'x',
+        code_challenge_method: 'S256',
+      },
+    ),
+  ).rejects.toThrow('Change your password')
+  await expect(
+    exchangeAuthorizationCode(
+      { centralDb },
+      {
+        code: 'synthetic-code',
+        client_id: 'client',
+        redirect_uri: 'https://example.test/cb',
+        code_verifier: 'synthetic-verifier',
+      },
+    ),
+  ).rejects.toThrow('Change your password')
+  await expect(
+    refreshAccessToken({ centralDb }, { refresh_token: 'synthetic-refresh', client_id: 'client' }),
+  ).rejects.toThrow('Change your password')
+  expect(centralDb.saveAuthorizationCode).not.toHaveBeenCalled()
+  expect(centralDb.saveOAuthToken).not.toHaveBeenCalled()
+  expect(centralDb.revokeOAuthToken).not.toHaveBeenCalled()
 })

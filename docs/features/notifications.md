@@ -48,6 +48,10 @@ mentions ignore the bell, since they are addressed to you. A read-only account s
 inbound posts, so it gets no reply, mention or post notifications; follows and reactions still
 notify.
 
+## Regimen reminders
+
+`regimen_reminder` appears in the regular **Reminders** settings group, with in-app and push enabled by default. Configure approximate times in Treatments → Regimens. New regimens default to ten minutes before and ten minutes after, using the existing central scheduler and all notification clients. No custom-reminder entry is required. See [Treatments](treatments-recovery.md) for recurrence, recorded-outcome suppression and timing limits.
+
 ## The two switches
 
 Each type has an **In-app** switch (show under the bell) and a **Push** switch (deliver to the

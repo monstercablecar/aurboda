@@ -59,3 +59,7 @@ This is a reproduced compatibility defect, not proof of the cause on the affecte
 Local candidate is based on live release `d5a27570`. All 39 focused tests passed. The full web run passed 1,969 tests, with only the DST subprocess test blocked by process permissions; its five-test file passed when rerun with subprocess access. Typecheck and production build passed; lint retained existing warnings, with zero errors. Focused Astra review (configured `gpt-6-astra`, medium; execution metadata unavailable) found no actionable issues.
 
 Isolated Chromium browser checks used synthetic API responses in light and dark mode, both with normal APIs and with `randomUUID`/`structuredClone` disabled. Prompted creation/answer saving, fresh draft saving, memory practice and reaction start passed with no page errors. Journal link contrast measured 5.78:1 in light mode and 8.63:1 in dark mode. Evidence is in the parent workspace's `verification/browser-compatibility-20261114/`. These checks do not establish Safari/macOS compatibility, real-device timing, or live persistence. The candidate has not been deployed.
+
+### Scoped connector reads
+
+Journal REST GET routes accept an authorized OAuth read token for its owning account. Mutations require a normal account session. `/journal/capabilities` describes available filters, revisions, workbook context and media limits. MCP media responses are bounded; larger original media can be downloaded through the authorized REST route. No public media link is issued.

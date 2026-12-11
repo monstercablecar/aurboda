@@ -153,6 +153,24 @@ describe('durable authentication boundaries in PostgreSQL', () => {
     }
     return pending
   }
+  test('pending reset blocks code exchange and refresh under grant locks, and recovery preserves mandatory password completion', async () => {
+    const existing = await pair()
+    const issuedCode = await code()
+    await pool.query('UPDATE user_accounts SET password_reset_id=$2 WHERE username=$1', [alice, randomUUID()])
+    await expect(exchange(issuedCode)).rejects.toThrow('Change your password')
+    await expect(
+      refreshAccessToken(deps, { refresh_token: existing.refresh_token, client_id: client }),
+    ).rejects.toThrow('Change your password')
+    expect(await validateAccessToken(deps, existing.access_token)).toBeNull()
+    const recovery = await resetLink()
+    expect(await db.completeAuthRecovery(recovery)).toBeNull()
+    expect(await db.completeAuthRecovery(recovery, 'synthetic recovery password')).toMatchObject({
+      username: alice,
+    })
+    expect(await db.getPasswordResetId(alice)).not.toBeNull()
+    expect(await validateAccessToken(deps, existing.access_token)).toBeNull()
+  })
+
   test('legacy AES and unknown sessions fail closed; session storage contains only hashes', async () => {
     const auth = createPersistentAuth(db)
     expect(
@@ -483,7 +501,7 @@ describe('durable authentication boundaries in PostgreSQL', () => {
   const httpApp = () => {
     const app = express()
     const auth = createPersistentAuth(db)
-    const middleware = createAuthMiddleware(auth, httpError(401, 'Unauthorized'))
+    const middleware = createAuthMiddleware(auth, httpError(401, 'Unauthorized'), db.getPasswordResetId)
     app.use(express.json())
     app.get('/private', middleware, (_req, res) => res.json({ success: true }))
     app.use('/resources', createResourcesRouter(middleware, db, 'http://localhost'))

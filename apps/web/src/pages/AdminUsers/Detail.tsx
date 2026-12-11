@@ -3,6 +3,7 @@ import { useLocation, useRoute } from 'preact-iso'
 import { useMemo } from 'preact/hooks'
 
 import { DeleteAccountConfirm } from '../../components/DeleteAccountConfirm'
+import { PasswordForm } from '../../components/PasswordForm'
 import { deleteAdminUser, fetchAdminUserUsage } from '../../state/api'
 import { auth } from '../../state/auth'
 import { AdminAccessDenied } from './AccessDenied'
@@ -75,6 +76,10 @@ export function AdminUserDetail() {
 
           <div></div>
           <PlanEditor key={username} username={username} plan={usage} />
+          <section class="au-section">
+            <h2>Reset password</h2>
+            <PasswordForm key={username} username={username} admin />
+          </section>
 
           <section class="au-section">
             <h2>Data in</h2>

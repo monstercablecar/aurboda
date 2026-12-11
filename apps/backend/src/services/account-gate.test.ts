@@ -146,6 +146,7 @@ describe('isAllowedWhenReadOnly', () => {
     ['DELETE', '/account'],
     ['GET', '/account/email'],
     ['PUT', '/account/email'],
+    ['PUT', '/account/password'],
     ['POST', '/webauthn/register/options'],
     ['POST', '/webauthn/register/verify'],
     ['PATCH', '/webauthn/credentials/abc'],

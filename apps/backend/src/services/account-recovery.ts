@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 
+import type { Queryable } from '../db/pool.ts'
 import type { AccountEmailTokenPurpose } from './central-account-email-tokens.ts'
 import type { CentralDb } from './central-db.ts'
 import type { UserAccount } from './central-user-accounts.ts'
@@ -61,7 +62,7 @@ export interface AccountRecoveryDeps {
   webHost: string
   isValidUsername: (username: string) => boolean
   /** Sets the account's (Postgres role's) password. */
-  setPassword: (username: string, password: string) => Promise<void>
+  setPassword: (username: string, password: string, tx?: Queryable) => Promise<void>
   createSessionToken: (username: string, generation: number) => string | Promise<string>
   clearFailedLogins: (username: string) => void
   verificationLimiter: TokenBucketLimiter

@@ -13,7 +13,9 @@ export const notificationTypes = [
   'people_event',
   'reminder',
   'treatment_checkin',
+  'regimen_reminder',
   'admin_signup',
+  'admin_password_reset',
   'feed_follow_request',
   'feed_new_follower',
   'feed_follow_accepted',
@@ -75,6 +77,12 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     group: 'reminders',
     label: 'People reminders',
   },
+  regimen_reminder: {
+    admin_only: false,
+    description: 'Reminders before and after your approximate regimen times',
+    group: 'reminders',
+    label: 'Regimen reminders',
+  },
   treatment_checkin: {
     admin_only: false,
     description: 'Optional session check-ins with quiet hours and bounded reminders',
@@ -86,6 +94,12 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'Your custom scheduled reminders',
     group: 'reminders',
     label: 'Custom reminders',
+  },
+  admin_password_reset: {
+    admin_only: true,
+    description: 'A visitor requested password reset help',
+    group: 'admin',
+    label: 'Password reset requests',
   },
   admin_signup: {
     admin_only: true,
