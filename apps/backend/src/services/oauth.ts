@@ -148,8 +148,9 @@ const requirePasswordReady = async (tx: Queryable, username: string) => {
     'SELECT password_reset_id FROM user_accounts WHERE username=$1',
     [username],
   )
-  if (result.rows[0]?.password_reset_id)
+  if (result.rows[0]?.password_reset_id) {
     throw new Error('Change your password in the web app before authorizing access.')
+  }
 }
 
 const lockGrant = async (tx: Queryable, username: string, grantId: string | null, clientId: string) => {

@@ -345,11 +345,14 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     return user && deps.isDeletedUser?.(user) ? null : user
   }
 
+  const requiresPasswordChange = async (user: string | null) =>
+    Boolean(user && deps.centralDb && (await deps.centralDb.getPasswordResetId(user)))
+
   router.post('/', json({ limit: '4mb' }), async (req: Request, res: Response) => {
     let user: string | null
     try {
       user = await getAuthenticatedUser(req)
-      if (user && deps.centralDb && (await deps.centralDb.getPasswordResetId(user))) {
+      if (await requiresPasswordChange(user)) {
         res.status(403).set('Cache-Control', 'no-store').json(PASSWORD_CHANGE_REQUIRED)
         return
       }

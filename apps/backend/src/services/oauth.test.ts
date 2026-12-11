@@ -151,11 +151,13 @@ test('pending accounts cannot issue, exchange or refresh OAuth credentials', asy
   centralDb.authTransaction = async (run) =>
     run({
       query: async (sql: string) => {
-        if (sql.includes('SELECT username,grant_id'))
+        if (sql.includes('SELECT username,grant_id')) {
           return { rows: [{ username: 'alice', grant_id: 'grant' }] }
+        }
         if (sql.includes('SELECT generation')) return { rows: [{ generation: 0 }] }
-        if (sql.includes('SELECT password_reset_id'))
+        if (sql.includes('SELECT password_reset_id')) {
           return { rows: [{ password_reset_id: 'pending-reset' }] }
+        }
         return { rows: [] }
       },
     } as never)
