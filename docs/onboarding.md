@@ -2,7 +2,7 @@
 
 The dashboard setup guide has three chapters: Start here, Connect your data, and Explore your workspace. It presents one expanded step at a time and keeps completed, skipped and remaining counts separate. All integrations and feature tours are optional. Browser orientation uses an explicit “Got it”; the six feature tours use “I've explored this” and do not imply that personal records have been saved.
 
-The browser at https://stats.foghouse.org is recommended for full dashboards, detailed history, longer questionnaires, Work, People and bigger forms. Aurboda Android is the companion for Health Connect/device integrations, background syncing and quick checks; supported features remain accessible inside its embedded browser. Public upstream APKs may still have an upstream server default. Users must set Server URL to https://stats.foghouse.org, sign in, grant Health Connect read permissions in Sync, permit background access and battery exemption, then use Sync Now. Existing saved server choices are never overwritten.
+The browser at https://your-server.example is recommended for full dashboards, detailed history, longer questionnaires, Work, People and bigger forms. Aurboda Android is the companion for Health Connect/device integrations, background syncing and quick checks; supported features remain accessible inside its embedded browser. Public upstream APKs may still have an upstream server default. Users must set Server URL to https://your-server.example, sign in, grant Health Connect read permissions in Sync, permit background access and battery exemption, then use Sync Now. Existing saved server choices are never overwritten.
 
 ## Optional second stage in Tasks
 

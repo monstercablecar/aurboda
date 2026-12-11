@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express'
 import type { ParamsDictionary } from 'express-serve-static-core'
 
 import {
+  type ActivityWatchDevice,
   type GarminDataType,
   dailyAggregatesBodySchema,
   healthConnectDeletionsBodySchema,
@@ -78,6 +79,7 @@ import {
 
 import type { SourceArrival } from './services/source-identity.ts'
 
+import { createAndroidUsageRouter, createManualActivityWatchRouter } from './routes/android-usage-router.ts'
 import { maxOf, minOf } from './services/numeric-extremes.ts'
 import { type TypedRouter, typedRouter } from './typed-router.ts'
 import { validateBody } from './validation.ts'
@@ -192,6 +194,7 @@ export interface SyncRouterDeps {
   ) => Promise<HomeAssistantSyncResult>
   getHomeAssistantSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
   resetHomeAssistantSyncState?: (user: string) => Promise<void>
+  getActivityWatchDevices?: (user: string) => Promise<ActivityWatchDevice[]>
   getActivityWatchSyncStates: (user: string) => Promise<ProviderSyncStatus[]>
   getPendingOutboundSync: (user: string, limit?: number) => Promise<PendingOutboundSyncResult>
   ackOutboundSync: (user: string, id: string, hcRecordId?: string) => Promise<boolean>
@@ -216,6 +219,10 @@ export interface SyncRouterDeps {
  */
 export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHandler): TypedRouter => {
   const router = typedRouter()
+
+  // Register device-specific routers before the generic Health Connect route.
+  router.use('/android-usage', createAndroidUsageRouter(authMiddleware))
+  router.use('/activitywatch/import', createManualActivityWatchRouter(authMiddleware))
 
   // Specific sync routes - MUST be defined BEFORE /sync/:recordType
 
@@ -571,7 +578,15 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
 
       try {
         const result = await deps.processActivityWatchEvents(user, events, deviceName, is_mobile)
-        deps.onActivitySynced?.(user, '*', new Date(Date.now() - 86400000), new Date())
+        if (result.status !== 'success') {
+          res
+            .status(500)
+            .json({ result, success: false, error: 'ActivityWatch import failed; retry this batch.' })
+          return
+        }
+        const starts = events.map((event) => new Date(event.timestamp).getTime())
+        const ends = events.map((event) => new Date(event.timestamp).getTime() + event.duration * 1000)
+        deps.onActivitySynced?.(user, '*', new Date(Math.min(...starts)), new Date(Math.max(...ends)))
         res.json({ result, success: true })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'
@@ -588,7 +603,8 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
 
       try {
         const states = await deps.getActivityWatchSyncStates(user)
-        res.json({ states, success: true })
+        const devices = await deps.getActivityWatchDevices?.(user)
+        res.json({ states, devices, success: true })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'
         res.status(500).json({ error: message, success: false })

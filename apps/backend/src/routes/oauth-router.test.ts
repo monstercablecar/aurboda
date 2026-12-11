@@ -18,7 +18,14 @@ const setup = (loginToUserDb: (username: string, password: string) => Promise<un
   })
   const app = express().use(
     createOAuthRouter({
-      centralDb: {} as never,
+      centralDb: {
+        withPasswordLogin: <T>(_username: string, run: (resetId: string | null) => Promise<T>) => run(null),
+        getAuthGeneration: async () => 0,
+        getOAuthClient: async () => ({
+          client_name: 'Synthetic client',
+          redirect_uris: ['https://client.test/cb'],
+        }),
+      } as never,
       failedLogins,
       loginToUserDb,
       webHost: 'https://aurboda.test',
@@ -26,6 +33,7 @@ const setup = (loginToUserDb: (username: string, password: string) => Promise<un
   )
   return () =>
     supertest(app).post('/authorize').type('form').send({
+      consent: 'authorize',
       client_id: 'c',
       code_challenge: 'x',
       code_challenge_method: 'S256',
@@ -107,4 +115,64 @@ test('the authorization server metadata names the issuer the protected resource 
   const res = await supertest(discoveryApp()).get('/.well-known/oauth-authorization-server')
   expect(res.body.issuer).toBe('https://aurboda.test')
   expect(res.body.registration_endpoint).toBe('https://aurboda.test/register')
+})
+
+test('consent identifies registered client, private Journal and write/delete access with escaped metadata', async () => {
+  const app = express().use(
+    createOAuthRouter({
+      centralDb: {
+        withPasswordLogin: <T>(_username: string, run: (resetId: string | null) => Promise<T>) => run(null),
+        getOAuthClient: async () => ({
+          client_name: '<script>client</script>',
+          redirect_uris: ['https://client.test/cb'],
+        }),
+      } as never,
+      failedLogins: {} as never,
+      loginToUserDb: async () => {},
+      webHost: 'https://aurboda.test',
+    }),
+  )
+  const response = await supertest(app)
+    .get('/authorize')
+    .query({
+      client_id: 'client',
+      redirect_uri: 'https://client.test/cb',
+      code_challenge: 'test',
+      code_challenge_method: 'S256',
+    })
+    .expect(200)
+  expect(response.text).toContain('&lt;script&gt;client&lt;/script&gt;')
+  expect(response.text).not.toContain('<script>client')
+  expect(response.text).toContain('private Journal text')
+  expect(response.text).toContain('read, create, change and delete')
+  expect(response.text).toContain('Authorize connection')
+  expect(response.text).toContain('name="consent"')
+  expect(response.headers['cache-control']).toBe('no-store')
+})
+
+test('missing affirmative consent does not authenticate or create a grant', async () => {
+  let authenticated = false
+  const app = express().use(
+    createOAuthRouter({
+      centralDb: {} as never,
+      failedLogins: {} as never,
+      loginToUserDb: async () => {
+        authenticated = true
+      },
+      webHost: 'https://aurboda.test',
+    }),
+  )
+  await supertest(app)
+    .post('/authorize')
+    .type('form')
+    .send({
+      client_id: 'client',
+      redirect_uri: 'https://client.test/cb',
+      code_challenge: 'test',
+      code_challenge_method: 'S256',
+      username: 'alice',
+      password: 'synthetic',
+    })
+    .expect(400)
+  expect(authenticated).toBe(false)
 })

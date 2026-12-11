@@ -1,5 +1,6 @@
 const ACCOUNT_PATHS = new Set(['/account', '/account/'])
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+const ALLOWED_PUTS = new Set(['/account/email', '/account/password'])
 
 const ALLOWED_POSTS = new Set([
   '/account/email/verification',
@@ -9,7 +10,7 @@ const ALLOWED_POSTS = new Set([
   '/feed/exercises/preview',
 ])
 const RESOURCE_SESSION_METHODS = new Set(['POST', 'DELETE'])
-const AUTH_MANAGEMENT_PREFIXES = ['/webauthn/', '/account/oidc/']
+const AUTH_MANAGEMENT_PREFIXES = ['/webauthn/', '/account/oidc/', '/auth/']
 const ACTIVITY_SHARE_PREVIEW = /^\/feed\/activities\/[^/]+\/preview$/
 const NOTIFICATION_READ = /^\/notifications\/(read-all|[^/]+\/read)$/
 
@@ -27,7 +28,7 @@ export const isAllowedWhenReadOnly = (method: string, path: string): boolean => 
   if (path === '/export' || path.startsWith('/export/')) return true
   if (AUTH_MANAGEMENT_PREFIXES.some((prefix) => path.startsWith(prefix))) return true
   if (verb === 'POST' && (ALLOWED_POSTS.has(path) || ACTIVITY_SHARE_PREVIEW.test(path))) return true
-  if (verb === 'PUT' && path === '/account/email') return true
+  if (verb === 'PUT' && ALLOWED_PUTS.has(path)) return true
   if (verb === 'POST' && NOTIFICATION_READ.test(path)) return true
   return verb === 'DELETE' && ACCOUNT_PATHS.has(path)
 }

@@ -1,4 +1,5 @@
 import type {
+  QuestionnaireCatalogResponse,
   AdministrationResponse,
   AdministrationsResponse,
   AssessmentResponse,
@@ -10,6 +11,7 @@ import type {
   ContextEventTypeResponse,
   ContextEventTypesResponse,
   CorrectAssessmentBody,
+  CorrectRegimenConfirmationBody,
   CreateAdministrationBody,
   CreateContextEventBody,
   CreateContextEventTypeBody,
@@ -52,6 +54,7 @@ import type {
 import {
   confirmRegimenBodySchema,
   correctAssessmentBodySchema,
+  correctRegimenConfirmationBodySchema,
   createAdministrationBodySchema,
   createContextEventBodySchema,
   createContextEventTypeBodySchema,
@@ -74,10 +77,13 @@ import {
   updateTreatmentSessionBodySchema,
   updateTreatmentTypeBodySchema,
 } from '@aurboda/api-spec'
+import { z } from 'zod'
 
 import * as pharmacology from '../services/pharmacology.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
+
+const administrationId = z.uuid()
 
 const isConflict = (error: unknown): boolean =>
   error instanceof Error && (error as Error & { code?: string }).code === '23505'
@@ -243,6 +249,39 @@ export const createPharmacologyRouter = (authMiddleware: AnyMiddleware): TypedRo
       }
     },
   )
+  router.get<{ id: string }, AdministrationsResponse>(
+    '/administrations/:id/regimen-confirmation',
+    authMiddleware,
+    async (req, res) => {
+      if (!administrationId.safeParse(req.params.id).success) {
+        return res.status(400).json({ success: false, error: 'Invalid administration ID' })
+      }
+      const data = await pharmacology.listRegimenConfirmation(req.user!, req.params.id)
+      res.json({ success: true, data })
+    },
+  )
+  router.patch<{ id: string }, AdministrationsResponse, CorrectRegimenConfirmationBody>(
+    '/administrations/:id/regimen-confirmation',
+    authMiddleware,
+    validateBody(correctRegimenConfirmationBodySchema),
+    async (req, res) => {
+      if (!administrationId.safeParse(req.params.id).success) {
+        return res.status(400).json({ success: false, error: 'Invalid administration ID' })
+      }
+      try {
+        const data = await pharmacology.correctRegimenConfirmation(req.user!, req.params.id, req.body)
+        if (!data.length) {
+          return res.status(404).json({ success: false, error: 'Regimen confirmation not found' })
+        }
+        res.json({ success: true, data })
+      } catch (error) {
+        res.status(isConflict(error) ? 409 : 400).json({
+          success: false,
+          error: error instanceof Error ? error.message : 'Unable to correct regimen confirmation',
+        })
+      }
+    },
+  )
   router.patch<{ id: string }, AdministrationResponse, UpdateAdministrationBody>(
     '/administrations/:id',
     authMiddleware,
@@ -365,6 +404,11 @@ export const createPharmacologyRouter = (authMiddleware: AnyMiddleware): TypedRo
     },
   )
 
+  router.get<Record<string, never>, QuestionnaireCatalogResponse>(
+    '/questionnaires/catalog',
+    authMiddleware,
+    async (_req, res) => res.json({ success: true, data: pharmacology.getQuestionnaireCatalog() }),
+  )
   router.get<Record<string, never>, QuestionnairesResponse>(
     '/questionnaires',
     authMiddleware,

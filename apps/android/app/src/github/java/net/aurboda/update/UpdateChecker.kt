@@ -36,7 +36,10 @@ suspend fun checkForUpdate(
         } else {
             val body = response.bodyAsText()
             val versionInfo = json.decodeFromString<VersionInfo>(body)
-            if (versionInfo.versionCode > currentVersionCode) {
+            val validationError = validateVersionInfo(versionInfo, versionJsonUrl)
+            if (validationError != null) {
+                UpdateCheckResult.Error(validationError)
+            } else if (versionInfo.versionCode > currentVersionCode) {
                 UpdateCheckResult.UpdateAvailable(versionInfo)
             } else {
                 UpdateCheckResult.NoUpdate

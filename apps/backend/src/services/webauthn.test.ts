@@ -171,7 +171,7 @@ describe('authentication', () => {
       },
     } as never)
 
-    expect(result).toEqual({ user: 'alice', verified: true })
+    expect(result).toEqual({ user: 'alice', verified: true, generation: 0 })
     expect(handleStore.getUsernameByWebAuthnUserHandle).toHaveBeenCalledWith(ALICE_HANDLE)
     expect(webauthnDb.getWebAuthnCredentialById).toHaveBeenCalledWith('alice', 'cred-id-1')
     expect(webauthnDb.updateWebAuthnCredentialUsage).toHaveBeenCalledWith('alice', 'cred-id-1', 5, 6)

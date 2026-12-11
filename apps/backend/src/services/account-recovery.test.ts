@@ -46,6 +46,24 @@ const setup = ({
   const sent: { to: string; message: MailMessage; kind: string }[] = []
 
   const centralDb = {
+    completeAuthRecovery: vi.fn(async (hash: string, password?: string) => {
+      const token = tokens.find(
+        (t) => t.token_hash === hash && t.purpose === 'reset' && !t.used && t.expires_at.getTime() > clock,
+      )
+      if (!token) return null
+      const recoveredAccount = rows.get(token.username)
+      if (!recoveredAccount?.email_verified_at || recoveredAccount.email !== token.email) return null
+      if (password !== undefined) await setPassword(token.username, password)
+      for (const entry of tokens) {
+        if (entry.username === token.username && entry.purpose === 'reset') entry.used = true
+      }
+      return {
+        is_admin: token.username === 'root',
+        username: token.username,
+        email: token.email,
+        token: `session-for-${token.username}`,
+      }
+    }),
     consumeAccountEmailToken: vi.fn(
       async (
         hash: string,

@@ -46,7 +46,7 @@ android {
   }
 
   defaultConfig {
-    applicationId = "net.aurboda"
+    applicationId = System.getenv("AURBODA_APPLICATION_ID") ?: "net.aurboda"
     minSdk = 34
     targetSdk = 36
     versionCode = versionCodeFromEnv
@@ -56,6 +56,7 @@ android {
 
     buildConfigField("int", "VERSION_CODE_INT", "$versionCodeFromEnv")
     buildConfigField("String", "VERSION_JSON_URL", "\"$versionJsonUrlFromEnv\"")
+    buildConfigField("String", "RELEASE_SOURCE_COMMIT", "\"${System.getenv("AURBODA_SOURCE_COMMIT") ?: "unknown"}\"")
     val buildTimestamp =
       SimpleDateFormat("yyyyMMddHHmm", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("UTC") }
@@ -98,6 +99,18 @@ android {
     val keyAlias = getLocalProperty("KEY_ALIAS", rootProject.projectDir)
     val keyPassword = getLocalProperty("KEY_PASSWORD", rootProject.projectDir)
 
+    if (System.getenv("FORK_ANDROID_RELEASE") == "1") {
+      require(keystoreFile.isNotEmpty() && keystorePassword.isNotEmpty() && keyAlias.isNotEmpty() && keyPassword.isNotEmpty()) {
+        "Fork release signing configuration is required"
+      }
+      require(file(keystoreFile).isFile) { "Fork release keystore is missing" }
+      require((System.getenv("AURBODA_SOURCE_COMMIT") ?: "").matches(Regex("[0-9a-f]{40}"))) { "Fork release source commit is required" }
+      require(versionCodeFromEnv > 0 && versionCodeFromEnv <= 2100000000)
+      require(versionJsonUrlFromEnv == "https://github.com/monstercablecar/aurboda/releases/latest/download/version.json") {
+        "Fork release must use its own update channel"
+      }
+      require((System.getenv("AURBODA_APPLICATION_ID") ?: "net.aurboda") == "net.aurboda")
+    }
     if (keystoreFile.isNotEmpty() && keystorePassword.isNotEmpty()) {
       create("release") {
         storeFile = file(keystoreFile)

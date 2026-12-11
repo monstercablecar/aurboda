@@ -6,12 +6,13 @@ import axios, { type AxiosRequestConfig, type AxiosResponse, isAxiosError } from
  * instances, some reachable via unauthenticated routes. Before fetching we
  * resolve the host and refuse private/loopback/link-local/reserved targets, and
  * we disable redirect-following so a 3xx can't bounce the request to an internal
- * address. This does not defend against DNS rebinding (TOCTOU) — acceptable for
- * v1; signed instance-to-instance requests are the longer-term hardening. A
- * caller that needs that defence gives its agent `createPublicOnlyLookup`.
+ * address. Transport agents also validate the address used for the connection,
+ * including when DNS changes after the preliminary check.
  */
 import dnsCallback from 'node:dns'
 import dns from 'node:dns/promises'
+import http from 'node:http'
+import https from 'node:https'
 import net, { type LookupFunction } from 'node:net'
 
 const DEFAULT_TIMEOUT_MS = 8000
@@ -70,7 +71,10 @@ const isBlockedIPv6 = (raw: string): boolean => {
 
 export const isBlockedAddress = (ip: string): boolean => {
   if (net.isIPv4(ip)) return isBlockedIPv4(ip)
-  if (net.isIPv6(ip)) return isBlockedIPv6(ip)
+  if (net.isIPv6(ip)) {
+    const canonical = new URL(`http://[${ip}]/`).hostname.slice(1, -1)
+    return isBlockedIPv6(canonical) || canonical.startsWith('ff')
+  }
   return true // unknown form → block
 }
 
@@ -125,6 +129,10 @@ export const createPublicOnlyLookup =
 
 export const MAX_RESPONSE_BYTES = 1_000_000 // federation payloads are small; cap to avoid memory exhaustion
 
+const publicLookup = createPublicOnlyLookup()
+const publicHttpAgent = new http.Agent({ lookup: publicLookup })
+const publicHttpsAgent = new https.Agent({ lookup: publicLookup })
+
 const guardedConfig = (config?: AxiosRequestConfig): AxiosRequestConfig => ({
   timeout: DEFAULT_TIMEOUT_MS,
   ...config,
@@ -133,6 +141,17 @@ const guardedConfig = (config?: AxiosRequestConfig): AxiosRequestConfig => ({
   maxBodyLength: MAX_RESPONSE_BYTES,
   maxContentLength: MAX_RESPONSE_BYTES,
   maxRedirects: 0,
+  httpAgent: publicHttpAgent,
+  httpsAgent: publicHttpsAgent,
+  proxy: false,
+  adapter: 'http',
+  httpVersion: 1,
+  http2Options: undefined,
+  transport: undefined,
+  socketPath: undefined,
+  lookup: undefined,
+  baseURL: undefined,
+  allowAbsoluteUrls: true,
 })
 
 export const safeFetchGet = async <T = unknown>(

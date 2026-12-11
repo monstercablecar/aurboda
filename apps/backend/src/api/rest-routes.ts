@@ -64,6 +64,7 @@ import { createAccountRouter } from '../routes/account-router.ts'
 import { createActivitiesRouter } from '../routes/activities-router.ts'
 import { createActivityTypeCatalogRouter } from '../routes/activity-type-catalog-router.ts'
 import { createActivityTypesRouter } from '../routes/activity-types-router.ts'
+import { createAdhdRouter } from '../routes/adhd-router.ts'
 import { createAdminOidcRouter } from '../routes/admin-oidc-router.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
 import { createAgentsRouter } from '../routes/agents-router.ts'
@@ -81,7 +82,6 @@ import { createDataSourcesRouter } from '../routes/data-sources-router.ts'
 import { createDeductionRulesRouter } from '../routes/deduction-rules-router.ts'
 import { createExerciseCatalogRouter } from '../routes/exercise-catalog-router.ts'
 import { createExportRouter } from '../routes/export-router.ts'
-import { createFamilyPhotosRouter, familyErrorHandler } from '../routes/family-photos-router.ts'
 import { createFeedFollowedTagsRouter } from '../routes/feed-followed-tags-router.ts'
 import { createFeedFollowersRouter } from '../routes/feed-followers-router.ts'
 import { createFeedFollowingRouter } from '../routes/feed-following-router.ts'
@@ -166,6 +166,7 @@ import { getSettings, getUserTimezone } from '../services/settings.ts'
 import { resolveDashboardView } from '../services/shared-dashboard-data.ts'
 import { resolveSharedExerciseData } from '../services/shared-exercise-data.ts'
 import { createTemplateLoader } from '../services/web-template.ts'
+import { createJournalReadAuth } from './journal-read-auth.ts'
 
 interface RestRoutesDeps {
   httpd: Express
@@ -306,13 +307,12 @@ export const mountRestRouters = ({
   wellKnown,
   userDb,
 }: RestRoutesDeps): void => {
+  httpd.use('/adhd', createAdhdRouter(authMiddleware))
   httpd.use(createMetricsRouter(authMiddleware, syncProvider))
   httpd.use(createAgentsRouter(apiBaseUrl))
   httpd.use('/icons', createIconsRouter(authMiddleware))
-  httpd.use('/family-photos', createFamilyPhotosRouter(authMiddleware, centralDb, apiBaseUrl))
-  httpd.use('/family-photos', familyErrorHandler)
   httpd.use('/resources', createResourcesRouter(authMiddleware, centralDb, apiBaseUrl))
-  httpd.use('/journal', createJournalRouter(authMiddleware))
+  httpd.use('/journal', createJournalRouter(authMiddleware, createJournalReadAuth(authMiddleware, centralDb)))
   httpd.use('/work', createWorkRouter(authMiddleware, activityNotifier))
   httpd.use('/', createCheckInsRouter(authMiddleware))
   httpd.use('/', createPrivateLinksRouter(authMiddleware))
@@ -375,7 +375,10 @@ export const mountRestRouters = ({
   )
   httpd.use(createSettingsRouter(authMiddleware, onHrSettingsChanged, onProfileChanged))
   httpd.use(createAuditLogRouter(authMiddleware))
-  httpd.use('/export', createExportRouter({ authMiddleware, ...dataExport }))
+  httpd.use(
+    '/export',
+    createExportRouter({ authMiddleware, ...dataExport, getPasswordResetId: centralDb.getPasswordResetId }),
+  )
   httpd.use('/account', createAccountRouter(authMiddleware, accountDeleter, accountPlans, accountEmail))
   httpd.use('/account', createAccountRecoveryRouter(accountRecovery))
   httpd.use(createRawRecordsRouter(authMiddleware))
