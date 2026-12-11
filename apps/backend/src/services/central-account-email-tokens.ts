@@ -49,7 +49,7 @@ export interface AccountEmailTokensApi {
   consumeAccountEmailToken: (
     tokenHash: string,
     purpose: AccountEmailTokenPurpose,
-    use?: (consumed: ConsumedAccountEmailToken) => Promise<void>,
+    use?: (consumed: ConsumedAccountEmailToken, tx?: Queryable) => Promise<void>,
   ) => Promise<ConsumedAccountEmailToken | null>
 }
 
@@ -67,7 +67,7 @@ export const createAccountEmailTokensApi = (
       )
       const consumed = result.rows[0]
       if (!consumed) return null
-      await use?.(consumed)
+      await use?.(consumed, tx)
       await tx.query('UPDATE account_email_tokens SET used_at = NOW() WHERE token_hash = $1', [tokenHash])
       return consumed
     }),

@@ -118,6 +118,7 @@ export const createAuthorizationCode = async (
     if ((await lockAuthAccount(tx, params.username)) !== params.generation) {
       throw new Error('Authentication expired')
     }
+    await requirePasswordReady(tx, params.username)
     const grant = randomUUID()
     await tx.query(
       `INSERT INTO oauth_grants(id,username,client_id,generation,consent_version) VALUES($1,$2,$3,$4,1)`,
@@ -142,9 +143,19 @@ export const createAuthorizationCode = async (
   return code
 }
 
+const requirePasswordReady = async (tx: Queryable, username: string) => {
+  const result = await tx.query<{ password_reset_id: string | null }>(
+    'SELECT password_reset_id FROM user_accounts WHERE username=$1',
+    [username],
+  )
+  if (result.rows[0]?.password_reset_id)
+    throw new Error('Change your password in the web app before authorizing access.')
+}
+
 const lockGrant = async (tx: Queryable, username: string, grantId: string | null, clientId: string) => {
   if (!grantId) throw new Error('Reconnect this client to authorize access')
   const generation = await lockAuthAccount(tx, username)
+  await requirePasswordReady(tx, username)
   const grant = await tx.query(
     `SELECT 1 FROM oauth_grants WHERE id=$1 AND username=$2 AND client_id=$3
     AND generation=$4 AND consent_version=1 AND revoked_at IS NULL FOR UPDATE`,
@@ -236,7 +247,8 @@ export const validateAccessToken = async (deps: OAuthDeps, token: string): Promi
       JOIN account_auth_state a ON a.username=t.username
       WHERE t.token=$1 AND t.token_type='access' AND t.revoked=FALSE AND t.expires_at>NOW()
       AND g.revoked_at IS NULL AND g.consent_version=1 AND g.generation=a.generation
-      AND NOT EXISTS(SELECT 1 FROM deleted_usernames d WHERE d.username=t.username)`,
+      AND NOT EXISTS(SELECT 1 FROM deleted_usernames d WHERE d.username=t.username)
+      AND NOT EXISTS(SELECT 1 FROM user_accounts u WHERE u.username=t.username AND u.password_reset_id IS NOT NULL)`,
       [token],
     )
     return result.rows[0]?.username ?? null

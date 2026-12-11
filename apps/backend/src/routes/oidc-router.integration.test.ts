@@ -280,9 +280,12 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
         suggested_username: 'ada_lovelace',
       })
 
-      const signup = await supertest(app)
-        .post('/auth/oidc/signup')
-        .send({ code: toSignup.code, username: 'ada', verifier: toSignup.verifier })
+      const signup = await supertest(app).post('/auth/oidc/signup').send({
+        email: 'ada.lovelace@example.com',
+        code: toSignup.code,
+        username: 'ada',
+        verifier: toSignup.verifier,
+      })
       expect(signup.body).toEqual({ is_admin: false, success: true, token: 'session-ada', username: 'ada' })
       expect(createAccount).toHaveBeenCalledWith(expect.objectContaining({ username: 'ada' }))
 
@@ -319,22 +322,33 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       const toSignup = await signIn(app, '/auth/oidc/fake/start')
       const noVerifier = await supertest(app)
         .post('/auth/oidc/signup')
-        .send({ code: toSignup.code, username: 'victim' })
+        .send({ email: 'ada.lovelace@example.com', code: toSignup.code, username: 'victim' })
       expect(noVerifier.status).toBe(400)
-      const otherVerifier = await supertest(app)
-        .post('/auth/oidc/signup')
-        .send({ code: toSignup.code, username: 'victim', verifier: OTHER_VERIFIER })
+      const otherVerifier = await supertest(app).post('/auth/oidc/signup').send({
+        email: 'ada.lovelace@example.com',
+        code: toSignup.code,
+        username: 'victim',
+        verifier: OTHER_VERIFIER,
+      })
       expect(otherVerifier.status).toBe(400)
       expect(createAccount).not.toHaveBeenCalledWith(expect.objectContaining({ username: 'victim' }))
-      const spent = await supertest(app)
-        .post('/auth/oidc/signup')
-        .send({ code: toSignup.code, username: 'victim', verifier: toSignup.verifier })
+      const spent = await supertest(app).post('/auth/oidc/signup').send({
+        email: 'ada.lovelace@example.com',
+        code: toSignup.code,
+        username: 'victim',
+        verifier: toSignup.verifier,
+      })
       expect(spent.status).toBe(400)
 
       const fresh = await signIn(app, '/auth/oidc/fake/start')
       await supertest(app)
         .post('/auth/oidc/signup')
-        .send({ code: fresh.code, username: 'attacker', verifier: fresh.verifier })
+        .send({
+          email: 'ada.lovelace@example.com',
+          code: fresh.code,
+          username: 'attacker',
+          verifier: fresh.verifier,
+        })
         .expect(200)
       const toLogin = await signIn(app, '/auth/oidc/fake/start')
       expect(toLogin.location).toMatch(new RegExp(`^${WEB}/login/oidc#code=`))
@@ -381,7 +395,12 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       const toSignup = await signIn(app, '/auth/oidc/fake/start')
       await supertest(app)
         .post('/auth/oidc/signup')
-        .send({ code: toSignup.code, username: 'ada', verifier: toSignup.verifier })
+        .send({
+          email: 'ada.lovelace@example.com',
+          code: toSignup.code,
+          username: 'ada',
+          verifier: toSignup.verifier,
+        })
         .expect(200)
 
       const appSignIn = async () => {

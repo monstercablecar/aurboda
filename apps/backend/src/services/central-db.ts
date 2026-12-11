@@ -7,6 +7,7 @@ import { NUTRIENT_FIELD_NAMES, type OfficialFeedSetting, type SmtpSecurity } fro
 import pg from 'pg'
 
 import { createRolePool, type Queryable, type UserDb, withTransaction } from '../db/pool.ts'
+import { type AccountPasswords, createAccountPasswords } from './account-passwords.ts'
 import {
   type AccountEmailTokensApi,
   createAccountEmailTokensApi,
@@ -193,6 +194,7 @@ export interface CentralDb
     AuthSessionsApi,
     CentralResourcesApi,
     AccountEmailTokensApi,
+    AccountPasswords,
     SharedFoodItemsApi,
     CentralImportJobsApi,
     DeletedUsernamesApi,
@@ -215,6 +217,9 @@ export interface CentralDb
   isAdmin: (username: string) => Promise<boolean>
   addAdmin: (username: string) => Promise<void>
   removeAdmin: (username: string) => Promise<boolean>
+  prunePasswordResetRequests: () => Promise<number>
+  requestPasswordReset: (email: string) => Promise<boolean>
+  listPasswordResetRequests: () => Promise<{ email: string; requested_at: string }[]>
   getAdminCount: () => Promise<number>
   getAdmins: () => Promise<string[]>
   getOuraWebhookEnabled: () => Promise<boolean>
@@ -405,6 +410,9 @@ const CREATE_WEBAUTHN_USER_HANDLES_TABLE = `
   )
 `
 
+export const CREATE_PASSWORD_RESET_REQUESTS_TABLE =
+  'CREATE TABLE IF NOT EXISTS password_reset_requests (email VARCHAR(254) PRIMARY KEY, requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW())'
+
 export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
   const { getClient } = deps
 
@@ -445,6 +453,31 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       return (result.rowCount ?? 0) > 0
     },
 
+    prunePasswordResetRequests: async () => {
+      const client = await getClient()
+      const result = await client.query(
+        "DELETE FROM password_reset_requests WHERE requested_at < NOW() - INTERVAL '30 days'",
+      )
+      return result.rowCount ?? 0
+    },
+    requestPasswordReset: async (email) => {
+      const client = await getClient()
+      await client.query(
+        "DELETE FROM password_reset_requests WHERE requested_at < NOW() - INTERVAL '30 days'",
+      )
+      const result = await client.query(
+        "INSERT INTO password_reset_requests(email) VALUES ($1) ON CONFLICT(email) DO UPDATE SET requested_at = NOW() WHERE password_reset_requests.requested_at < NOW() - INTERVAL '1 day' RETURNING email",
+        [email.toLowerCase()],
+      )
+      return (result.rowCount ?? 0) > 0
+    },
+    listPasswordResetRequests: async () => {
+      const client = await getClient()
+      const result = await client.query(
+        "SELECT email, requested_at FROM password_reset_requests WHERE requested_at >= NOW() - INTERVAL '30 days' ORDER BY requested_at DESC LIMIT 500",
+      )
+      return result.rows.map((row) => ({ email: row.email, requested_at: row.requested_at.toISOString() }))
+    },
     getAdminCount: async (): Promise<number> => {
       const client = await getClient()
       const result = await client.query('SELECT COUNT(*)::integer as count FROM admins')
@@ -518,6 +551,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     initializeCentralDb: async () => {
       const client = await getClient()
       await client.query(CREATE_SERVER_SETTINGS_TABLE)
+      await client.query(CREATE_PASSWORD_RESET_REQUESTS_TABLE)
       await client.query(CREATE_ADMINS_TABLE)
       await client.query(CREATE_RESOURCES_TABLES)
       await client.query(CREATE_OURA_USER_MAPPINGS_TABLE)
@@ -595,6 +629,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     ...createCentralResourcesApi(deps),
     ...createAuthSessionsApi(deps),
     ...createAccountEmailTokensApi(getClient, deps.withTransaction),
+    ...createAccountPasswords(deps.withTransaction),
     ...createSharedFoodItemsApi(getClient),
     ...createCentralImportJobsApi(getClient),
     ...createDeletedUsernamesApi(getClient, deps.withTransaction),

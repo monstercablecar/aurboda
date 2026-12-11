@@ -24,6 +24,54 @@ error, so a missing row still gets its trial from the backfill. The optional **d
 given at signup is not on this row but a user setting (`display_name`), since it is part of the
 public profile.
 
+### Administrator password resets
+
+Under **Admin → Users → choose an account → Reset password**, enter a new password twice and type the
+target username to confirm. This works without SMTP or a verified email, including for an account
+created with a passkey or SSO. Current server-side administrator authorization is required; both admins
+can help any existing user account. No user session token is handed to the admin.
+
+Give the temporary password to the person privately. On sign-in, the app immediately opens
+**Choose your own password**, before the homepage or onboarding guide. There is no Skip or Hide guide
+option. They enter the temporary password as their current password and choose a different password,
+then sign in again. New passwords accept 1–1024 characters without nulls; spaces and Unicode are
+preserved. PostgreSQL SASLprep-equivalent replacements of the old password are rejected.
+
+Passkeys and SSO links remain registered. They can still prove identity, but the pending account must
+complete the password change, supplying its current temporary password, before using the app. Existing
+normal sessions are blocked while the requirement is pending and can resume afterward. A session
+created by signing in with the temporary password is **password-change-only** and permanently loses
+validity when the change is completed or another admin reset replaces it; it never upgrades to a normal
+session. In the Android app, sign out and sign back in with the new password if the old native session
+still asks for a change. No APK update is included.
+
+`POST /admin/users/:username/password` takes `{ confirm_username, new_password }`.
+`GET /account/password` returns `{ success, password_change_required }`.
+`PUT /account/password` takes `{ current_password, new_password }`, always targets the authenticated
+account and returns `sign_in_required`. These credential-management operations are REST-only, like login
+and email recovery; raw account passwords are not collected in MCP conversations.
+
+The role password, password-login metadata and reset identifier commit together on a checked-out central
+pool connection. The account-row lock serializes admin changes, self-service changes, email password
+writes and password-proof/credential-issuance decisions. A repeated admin reset invalidates an earlier
+reset-only session, including if it was already past middleware when the new reset committed. Reserved,
+deleted, missing, privileged-role and incomplete targets are refused. Current-password guesses share
+sign-in's backoff; admin resets permit ten at once and replenish one per minute per admin. Restarting the
+server clears these in-memory limits. Successful changes clear the account's failed-login backoff.
+Credential-free audit events record the actor and target accounts.
+
+Pending accounts receive `403` with `code: password_change_required` on protected REST, MCP and
+OwnTracks access. OAuth authorization, code exchange and refresh are refused. Media cookies and existing
+export links are gated too. Lookup failures fail closed. Public shared content and requests already
+authorized before a reset are not revoked. Existing email recovery links retain their original lifetime;
+email password changes use the same lock and preserve the mandatory requirement. Resetting does not
+remove a lost passkey or revoke previously trusted full sessions/provider credentials.
+
+The additive `password_reset_id` column defaults to null, so existing accounts are not forced to change
+passwords at deployment. After any admin reset, an older image that ignores this field is unsafe for
+rollback. Keep a tested image containing the password-change guards, preserve current credentials and
+pending flags, and never clear them or restore older user data just to make a rollback work.
+
 ### Signup notification
 
 Every admin gets an `admin_signup` [notification](features/notifications.md) when an account is
@@ -484,3 +532,5 @@ come from the same store:
 Admin Settings → **Tag page moderation** lists the blocks (kind, value, when added, **Remove**)
 with a form to add one, and the hidden posts (link to the post, author, when hidden, **Unhide**).
 Every route and tool is admin-only.
+
+Temporary-password sign-in in the Android app must be completed in the web app first. Open the same server in a browser, sign in with the temporary password, choose a personal password, then sign in to Android with that personal password. An app restart does not remove this server-enforced requirement. Password-management requests are excluded from external error reporting.

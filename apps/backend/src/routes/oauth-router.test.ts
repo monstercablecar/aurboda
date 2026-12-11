@@ -19,6 +19,7 @@ const setup = (loginToUserDb: (username: string, password: string) => Promise<un
   const app = express().use(
     createOAuthRouter({
       centralDb: {
+        withPasswordLogin: <T>(_username: string, run: (resetId: string | null) => Promise<T>) => run(null),
         getAuthGeneration: async () => 0,
         getOAuthClient: async () => ({
           client_name: 'Synthetic client',
@@ -120,6 +121,7 @@ test('consent identifies registered client, private Journal and write/delete acc
   const app = express().use(
     createOAuthRouter({
       centralDb: {
+        withPasswordLogin: <T>(_username: string, run: (resetId: string | null) => Promise<T>) => run(null),
         getOAuthClient: async () => ({
           client_name: '<script>client</script>',
           redirect_uris: ['https://client.test/cb'],

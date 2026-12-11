@@ -374,7 +374,10 @@ export const mountRestRouters = ({
   )
   httpd.use(createSettingsRouter(authMiddleware, onHrSettingsChanged, onProfileChanged))
   httpd.use(createAuditLogRouter(authMiddleware))
-  httpd.use('/export', createExportRouter({ authMiddleware, ...dataExport }))
+  httpd.use(
+    '/export',
+    createExportRouter({ authMiddleware, ...dataExport, getPasswordResetId: centralDb.getPasswordResetId }),
+  )
   httpd.use('/account', createAccountRouter(authMiddleware, accountDeleter, accountPlans, accountEmail))
   httpd.use('/account', createAccountRecoveryRouter(accountRecovery))
   httpd.use(createRawRecordsRouter(authMiddleware))

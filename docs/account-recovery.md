@@ -67,3 +67,11 @@ Links are single-use random tokens; the server keeps only their SHA-256 hash, an
 mail's recipient, content or link is logged beyond the kind of mail sent. The mails carry no images
 or tracking. Deleting the account deletes its tokens. A new password reaches the database as a SCRAM-SHA-256 verifier
 computed by the server, never in the statement text, so a statement log does not show it.
+
+## Administrator-required password changes
+
+An administrator can set a temporary password without email. The next signed-in app view is a mandatory
+password-change page, before private pages or onboarding. Email recovery preserves that requirement;
+its password write shares the account lock, and recovery sign-in cannot bypass the server gate. See
+[administrator password resets](admin.md#administrator-password-resets) for restricted-session, passkey
+and rollback behavior.

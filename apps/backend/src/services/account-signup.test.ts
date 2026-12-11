@@ -15,6 +15,7 @@ const setup = ({
 }: { mode?: string; roles?: string[]; deleted?: string[]; admins?: number } = {}) => {
   const deps = {
     centralDb: {
+      deleteUserAccount: vi.fn(async () => true),
       addAdmin: vi.fn(async () => {}),
       ensureUserAccount: vi.fn(async () => true),
       getAdminCount: vi.fn(async () => admins),
@@ -22,6 +23,7 @@ const setup = ({
       getSignupMode: vi.fn(async () => mode),
       isUsernameDeleted: vi.fn(async (u: string) => deleted.includes(u)),
     },
+    discardUserDb: vi.fn(async () => {}),
     createToken: (u: string) => `token-${u}`,
     invitationAuth: {
       validateInvitationToken: (t: string) =>
@@ -39,7 +41,14 @@ const setup = ({
 describe('createAccount', () => {
   test('creates the role, the account row and the profile, and notifies the admins', async () => {
     const deps = setup()
-    expect(await createAccount(deps, { display_name: 'Ada', password: 'pw', username: 'ada' })).toEqual({
+    expect(
+      await createAccount(deps, {
+        email: 'ada@example.com',
+        display_name: 'Ada',
+        password: 'pw',
+        username: 'ada',
+      }),
+    ).toEqual({
       is_admin: false,
       ok: true,
       token: 'token-ada',
@@ -54,7 +63,9 @@ describe('createAccount', () => {
 
   test('the first user becomes admin', async () => {
     const deps = setup({ admins: 0 })
-    expect(await createAccount(deps, { password: 'pw', username: 'ada' })).toMatchObject({ is_admin: true })
+    expect(
+      await createAccount(deps, { email: 'ada@example.com', password: 'pw', username: 'ada' }),
+    ).toMatchObject({ is_admin: true })
     expect(deps.centralDb.addAdmin).toHaveBeenCalledWith('ada')
   })
 
@@ -69,7 +80,9 @@ describe('createAccount', () => {
     [{ deleted: ['ada'] }, {}, 409, 'Username already exists'],
   ])('refuses %o %o with %i', async (options, input, status, error) => {
     const deps = setup(options)
-    expect(await createAccount(deps, { password: 'pw', username: 'ada', ...input })).toEqual({
+    expect(
+      await createAccount(deps, { email: 'ada@example.com', password: 'pw', username: 'ada', ...input }),
+    ).toEqual({
       error,
       ok: false,
       status,
@@ -79,7 +92,14 @@ describe('createAccount', () => {
 
   test('an invite-only server takes a valid invitation', async () => {
     const deps = setup({ mode: 'invite_only' })
-    expect(await createAccount(deps, { invitation: 'good', password: 'pw', username: 'ada' })).toMatchObject({
+    expect(
+      await createAccount(deps, {
+        email: 'ada@example.com',
+        invitation: 'good',
+        password: 'pw',
+        username: 'ada',
+      }),
+    ).toMatchObject({
       ok: true,
     })
   })
@@ -87,9 +107,13 @@ describe('createAccount', () => {
   test('a role created meanwhile is 409, any other failure throws', async () => {
     const deps = setup()
     vi.mocked(deps.makeNewUserDb).mockRejectedValueOnce(Object.assign(new Error('dup'), { code: '42710' }))
-    expect(await createAccount(deps, { password: 'pw', username: 'ada' })).toMatchObject({ status: 409 })
+    expect(
+      await createAccount(deps, { email: 'ada@example.com', password: 'pw', username: 'ada' }),
+    ).toMatchObject({ status: 409 })
     vi.mocked(deps.makeNewUserDb).mockRejectedValueOnce(new Error('disk full'))
-    await expect(createAccount(deps, { password: 'pw', username: 'ada' })).rejects.toThrow('disk full')
+    await expect(
+      createAccount(deps, { email: 'ada@example.com', password: 'pw', username: 'ada' }),
+    ).rejects.toThrow('disk full')
   })
 })
 
@@ -104,4 +128,26 @@ describe('signupGateRefusal and isUsernameTaken', () => {
     expect(await isUsernameTaken(deps, 'gone')).toBe(true)
     expect(await isUsernameTaken(deps, 'free')).toBe(false)
   })
+})
+
+describe('required signup email', () => {
+  test.each([undefined, '', 'invalid'])('rejects %j before creating account state', async (email) => {
+    const deps = setup()
+    expect(await createAccount(deps, { username: 'ada', password: 'pw', email })).toMatchObject({
+      ok: false,
+      status: 400,
+    })
+    expect(deps.makeNewUserDb).not.toHaveBeenCalled()
+    expect(deps.centralDb.ensureUserAccount).not.toHaveBeenCalled()
+  })
+})
+
+test('rolls back signup when required email/account persistence fails', async () => {
+  const deps = setup()
+  vi.mocked(deps.centralDb.ensureUserAccount).mockRejectedValueOnce(new Error('unavailable'))
+  await expect(
+    createAccount(deps, { username: 'ada', password: 'pw', email: 'ada@example.com' }),
+  ).rejects.toThrow('unavailable')
+  expect(deps.discardUserDb).toHaveBeenCalledWith('ada')
+  expect(deps.notifyAdmins).not.toHaveBeenCalled()
 })

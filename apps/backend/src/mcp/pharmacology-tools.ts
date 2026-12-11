@@ -1,5 +1,6 @@
 import {
   confirmRegimenBodySchema,
+  correctRegimenConfirmationBodySchema,
   correctAssessmentBodySchema,
   createAdministrationBodySchema,
   createContextEventBodySchema,
@@ -136,6 +137,19 @@ export const registerPharmacologyTools = (server: McpServer, user: string): void
     async ({ id, ...params }) => {
       const data = await pharmacology.updateAdministration(user, id, params)
       return data ? jsonResponse({ success: true, data }) : errorResponse('Administration not found')
+    },
+  )
+  server.tool(
+    'correct_regimen_confirmation',
+    `Correct the actual time or mark all active entries recorded with the given administration as logged by mistake. ${OBSERVATIONAL}`,
+    { id: uuid, ...correctRegimenConfirmationBodySchema.shape },
+    async ({ id, ...params }) => {
+      const parsed = correctRegimenConfirmationBodySchema.safeParse(params)
+      if (!parsed.success) return errorResponse(parsed.error.issues[0].message)
+      const data = await pharmacology.correctRegimenConfirmation(user, id, parsed.data)
+      return data.length
+        ? jsonResponse({ success: true, data })
+        : errorResponse('Regimen confirmation not found')
     },
   )
   server.tool(
