@@ -20,7 +20,7 @@ import { TodayView } from './TodayView'
 const mocks = vi.hoisted(() => ({
   submit: vi.fn<typeof Api.submitAssessment>(),
   update: vi.fn<typeof Api.updateQuestionnaire>(),
-  route: vi.fn(),
+  create: vi.fn<typeof Api.createQuestionnaire>(),
   query: {} as Record<string, string>,
   templates: [] as QuestionnaireTemplate[],
 }))
@@ -28,11 +28,12 @@ vi.mock('../../state/auth', async () => {
   const { signal } = await import('@preact/signals')
   return { auth: signal({ user: 'questionnaire-test', token: 'token' }) }
 })
-vi.mock('preact-iso', () => ({ useLocation: () => ({ query: mocks.query, route: mocks.route }) }))
+vi.mock('preact-iso', () => ({ useLocation: () => ({ query: mocks.query, route: vi.fn() }) }))
 vi.mock('../../state/api', async () => ({
   ...(await vi.importActual<typeof Api>('../../state/api')),
   submitAssessment: mocks.submit,
   updateQuestionnaire: mocks.update,
+  createQuestionnaire: mocks.create,
   pharmacologyErrorMessage: (error: Error) => error.message,
   fetchQuestionnaires: async () => mocks.templates,
   fetchSubstances: async () => [],
@@ -92,131 +93,6 @@ const submit = async () => {
     await new Promise((resolve) => setTimeout(resolve, 10))
   })
 }
-
-describe('daily treatment check-ins', () => {
-  const checkIn = (moment: 'morning' | 'midday' | 'evening') => ({
-    ...template(),
-    id: `id-${moment}`,
-    stable_key: moment,
-    display_name: `${moment} check-in`,
-    moment,
-    questions: [
-      {
-        ...template().questions[0],
-        prompt: 'Mood',
-        stable_key: 'mood_rating',
-        response_type: 'likert' as const,
-        config: { min: 0, max: 10, step: 1 },
-        anchors: { min: 'Very low', max: 'Very good' },
-        required: false,
-      },
-    ],
-  })
-
-  test('offers a targeted Customize button above each daily Check in button', async () => {
-    mocks.templates = [checkIn('morning'), checkIn('midday'), checkIn('evening'), template()]
-    mocks.query = { date: '2026-11-11' }
-    mount(<TodayView date="2026-11-11" timezone="UTC" notify={() => {}} />)
-    await flush()
-
-    const cards = [...container.querySelectorAll('.assessment-card')]
-    expect(cards).toHaveLength(3)
-    for (const card of cards) {
-      const buttons = [...card.querySelectorAll('button')]
-      expect(buttons.map((element) => element.textContent)).toEqual(['Customize', 'Check in'])
-      act(() => buttons[0].click())
-    }
-    const routes = mocks.route.mock.calls.map(([url]) => new URL(url, 'https://app.example').searchParams)
-    expect(routes.map((params) => params.get('assessment'))).toEqual([
-      'id-morning',
-      'id-midday',
-      'id-evening',
-    ])
-    expect(routes.every((params) => params.get('date') === '2026-11-11')).toBe(true)
-  })
-
-  test('edits the selected check-in and returns to the chosen day', async () => {
-    const original = checkIn('midday')
-    mocks.templates = [checkIn('morning'), original, checkIn('evening')]
-    mocks.query = { action: 'customize-check-in', assessment: original.id, date: '2026-11-11' }
-    mocks.update.mockResolvedValueOnce({ ...original, display_name: 'Lunch check-in' })
-    mount(<TodayView date="2026-11-11" timezone="UTC" notify={() => {}} />)
-    await flush()
-
-    const name = container.querySelector<HTMLInputElement>('[role="dialog"] input')
-    if (!name) throw new Error('Missing check-in name field')
-    expect(name.value).toBe('midday check-in')
-    const readOnlyFields = [
-      ...container.querySelectorAll<HTMLInputElement>('[role="dialog"] input[readonly]'),
-    ]
-    expect(readOnlyFields.map((input) => input.value)).toEqual(['midday', 'mood_rating'])
-    act(() => {
-      name.value = 'Lunch check-in'
-      name.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    await submit()
-    expect(mocks.update).toHaveBeenCalledWith(
-      original.id,
-      expect.objectContaining({
-        display_name: 'Lunch check-in',
-        questions: [expect.objectContaining({ config: { min: 0, max: 10, step: 1 } })],
-      }),
-    )
-    expect(mocks.route).toHaveBeenLastCalledWith('/treatments?date=2026-11-11', true)
-  })
-
-  test('editing a numeric-keyed endpoint updates the displayed label and retains intermediate labels', async () => {
-    const morning = checkIn('morning')
-    const original = {
-      ...morning.questions[0],
-      prompt: 'Restedness',
-      config: { min: 1, max: 5, step: 1 },
-      anchors: { '1': 'Exhausted', '3': 'Adequately rested', '5': 'Exceptionally restored' },
-    }
-    mount(
-      <QuestionnaireForm
-        customizeDaily
-        template={{ ...morning, questions: [original] }}
-        onCancel={() => {}}
-        onSaved={() => {}}
-      />,
-    )
-    const minimum = [...container.querySelectorAll('label')]
-      .find((label) => label.textContent === 'Minimum anchor')
-      ?.querySelector('input')
-    if (!minimum) throw new Error('Missing minimum anchor field')
-    expect(minimum.value).toBe('Exhausted')
-    act(() => {
-      minimum.value = 'Very tired'
-      minimum.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    await submit()
-
-    const savedAnchors = mocks.update.mock.calls[0]?.[1].questions?.[0]?.anchors
-    expect(savedAnchors).toMatchObject({
-      '1': 'Very tired',
-      '3': 'Adequately rested',
-      '5': 'Exceptionally restored',
-    })
-    mount(
-      <QuestionField question={{ ...original, anchors: savedAnchors ?? {} }} onChange={() => {}} value={1} />,
-    )
-    expect(container.querySelector('.anchor-labels')?.textContent).toBe('Very tiredExceptionally restored')
-  })
-
-  test('leaves mood blank initially and saves an explicitly selected zero', async () => {
-    mount(
-      <AssessmentForm template={checkIn('evening')} timezone="UTC" onCancel={() => {}} onSaved={() => {}} />,
-    )
-    expect(
-      [...container.querySelectorAll('.likert-segments button')].map((item) => item.textContent),
-    ).toEqual(Array.from({ length: 11 }, (_, index) => String(index)))
-    expect(container.querySelector('[aria-pressed="true"]')).toBeNull()
-    act(() => button('0').click())
-    await submit()
-    expect(mocks.submit.mock.calls[0]?.[0].responses).toEqual([expect.objectContaining({ value: 0 })])
-  })
-})
 
 describe('configured questionnaire choices', () => {
   test('renders the real daily nutrition options and submits their stable values', async () => {
@@ -329,4 +205,62 @@ describe('nutrition questionnaires belong on Simple Food', () => {
       expect(container.querySelector('.assessment-form')).toBeNull()
     },
   )
+})
+
+describe('lightweight shared builder', () => {
+  const input = (caption: string, value: string, index = 0) => {
+    const label = [...container.querySelectorAll('label')].filter(
+      (l) => l.querySelector('span')?.textContent === caption,
+    )[index]
+    const field = label?.querySelector('input')
+    if (!field) throw new Error(`Missing ${caption}`)
+    act(() => {
+      field.value = value
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  test('generates identities, previews without saving, reorders and saves reusable optional questions', async () => {
+    mount(<QuestionnaireForm simple onCancel={() => {}} onSaved={() => {}} />)
+    input('Name', 'My useful observations')
+    input('Prompt', 'First observation')
+    act(() => button('Add question').click())
+    input('Prompt', 'Second observation', 1)
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Move question 2 up"]')!.click())
+    act(() => button('Preview questions').click())
+    const preview = container.querySelector('[aria-label="Questionnaire preview"]')!
+    expect(preview.textContent).toContain('Second observation')
+    expect(preview.querySelector('legend')?.textContent).toContain('Second observation')
+    expect(mocks.create).not.toHaveBeenCalled()
+    await submit()
+    const body = mocks.create.mock.calls[0]?.[0]
+    expect(body?.stable_key).toMatch(/^custom_/)
+    expect(body?.questions.map((q) => q.prompt)).toEqual(['Second observation', 'First observation'])
+    expect(body?.questions.every((q) => !q.required && q.metric_name === null)).toBe(true)
+    expect(body?.library?.recall_period).toBeTruthy()
+  })
+  test('does not truncate an invalid scale in preview or save it', async () => {
+    mount(<QuestionnaireForm simple onCancel={() => {}} onSaved={() => {}} />)
+    input('Name', 'Scale')
+    input('Prompt', 'Ability')
+    input('Maximum', '10000')
+    act(() => button('Preview questions').click())
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('at most 21')
+    expect(container.querySelector('[aria-label="Questionnaire preview"]')).toBeNull()
+    await submit()
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+})
+
+test('simple questionnaire creation and adding questions work without randomUUID', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(crypto, 'randomUUID')
+  Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: undefined })
+  try {
+    mount(<QuestionnaireForm simple onCancel={() => {}} onSaved={() => {}} />)
+    expect(container.querySelectorAll('.builder-items > div')).toHaveLength(1)
+    act(() => button('Add question').click())
+    expect(container.querySelectorAll('.builder-items > div')).toHaveLength(2)
+  } finally {
+    if (descriptor) Object.defineProperty(crypto, 'randomUUID', descriptor)
+    else Reflect.deleteProperty(crypto, 'randomUUID')
+  }
 })

@@ -111,7 +111,12 @@ describe('pharmacology database and service integration', () => {
       template_id: morning.id,
       assessed_at: '2026-11-10T15:00:00Z',
       timezone: 'UTC',
-      responses: [{ question_id: mood.id, question_version: mood.version, value: 0 }],
+      responses: [
+        { question_id: mood.id, question_version: mood.version, value: 0 },
+        ...seededMorning.questions
+          .filter((question) => question.enabled && question.required)
+          .map((question) => ({ question_id: question.id, question_version: question.version, value: 3 })),
+      ],
     })
     const edited = await updateQuestionnaire(user, morning.id, {
       questions: seededMorning.questions.map((question) =>
