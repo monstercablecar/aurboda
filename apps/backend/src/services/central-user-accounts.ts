@@ -50,6 +50,7 @@ export const ALTER_USER_ACCOUNTS_PROFILE_COLUMNS = [
 /** False for an account created through a sign-in provider, whose password nobody knows. */
 export const ALTER_USER_ACCOUNTS_LOGIN_COLUMNS = [
   'ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS password_login BOOLEAN NOT NULL DEFAULT TRUE',
+  'ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS password_reset_id TEXT',
 ]
 
 const COLUMNS =
@@ -77,6 +78,7 @@ export interface UserAccountsApi {
   ensureUserAccount: (
     username: string,
     options: {
+      email?: string
       createdAt: Date | null
       preExisting: boolean
       plan?: AccountPlan | null
@@ -119,9 +121,19 @@ export interface UserAccountsApi {
   getPasswordLogin: (username: string) => Promise<boolean>
   /** Resolves to whether the account has a row to set it on. */
   setPasswordLogin: (username: string, enabled: boolean) => Promise<boolean>
+  getPasswordResetId: (username: string) => Promise<string | null>
 }
 
 export const createUserAccountsApi = (getClient: () => Promise<Queryable>): UserAccountsApi => ({
+  getPasswordResetId: async (username) => {
+    const result = await (
+      await getClient()
+    ).query<{ password_reset_id: string | null }>(
+      'SELECT password_reset_id FROM user_accounts WHERE username = $1',
+      [username],
+    )
+    return result.rows[0]?.password_reset_id ?? null
+  },
   backfillUserAccounts: async (usernames, { plan, trialEndsAt } = { plan: null, trialEndsAt: null }) => {
     if (usernames.length === 0) return 0
     const client = await getClient()
@@ -140,13 +152,16 @@ export const createUserAccountsApi = (getClient: () => Promise<Queryable>): User
     return (result.rowCount ?? 0) > 0
   },
 
-  ensureUserAccount: async (username, { createdAt, preExisting, plan = null, trialEndsAt = null }) => {
+  ensureUserAccount: async (
+    username,
+    { createdAt, preExisting, plan = null, trialEndsAt = null, email = null },
+  ) => {
     const client = await getClient()
     const result = await client.query(
-      `INSERT INTO user_accounts (username, created_at, pre_existing, plan, trial_ends_at)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO user_accounts (username, created_at, pre_existing, plan, trial_ends_at, email)
+       VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (username) DO NOTHING`,
-      [username, createdAt, preExisting, plan, trialEndsAt],
+      [username, createdAt, preExisting, plan, trialEndsAt, email],
     )
     return (result.rowCount ?? 0) > 0
   },

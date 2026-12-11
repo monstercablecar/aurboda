@@ -151,6 +151,9 @@ export const regimenItemSchema = regimenItemInputSchema
   .extend({
     id: uuid,
     regimen_id: uuid,
+    scheduled_at: dateTimeSchema
+      .optional()
+      .meta({ description: 'Resolved occurrence time in Today responses, including the regimen timezone.' }),
     substance: substanceSchema.pick({ id: true, analysis_key: true, display_name: true, status: true }),
   })
   .meta({ id: 'RegimenItem', description: 'Regimen item resolved with its current substance summary.' })
@@ -159,10 +162,21 @@ export type RegimenItem = z.infer<typeof regimenItemSchema>
 export const reminderConfigSchema = z
   .object({
     enabled: z.boolean().default(false),
-    minutes_before: z.array(z.number().int().min(0).max(10080)).default([]),
+    minutes_before: z.array(z.number().int().min(0).max(10080)).max(20).default([10]),
+    minutes_after: z.array(z.number().int().min(0).max(10080)).max(20).optional(),
+    scheduled_local_time: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .nullable()
+      .optional(),
+    timezone: ianaTimezoneSchema.optional(),
   })
   .passthrough()
-  .meta({ id: 'ReminderConfig', description: 'Stored reminder metadata for a future notification layer.' })
+  .meta({
+    id: 'ReminderConfig',
+    description:
+      'Regimen reminder schedule. Defaults to ten minutes before and after each approximate time; item times override the regimen time.',
+  })
 
 export const regimenSchema = z
   .object({
@@ -192,7 +206,7 @@ export const createRegimenBodySchema = z
     end_date: dateSchema.optional(),
     status: regimenStatusSchema.default('active'),
     sort_order: z.number().int().default(0),
-    reminder: reminderConfigSchema.default({ enabled: false, minutes_before: [] }),
+    reminder: reminderConfigSchema.default({ enabled: true, minutes_before: [10], minutes_after: [10] }),
     items: z.array(regimenItemInputSchema).default([]),
   })
   .meta({ id: 'CreateRegimenBody', description: 'Create a regimen with owned items.' })
@@ -275,12 +289,29 @@ export type CreateAdministrationBody = z.infer<typeof createAdministrationBodySc
 export const updateAdministrationBodySchema = z
   .object(administrationFields)
   .partial()
-  .extend({ correction_reason: z.string().max(2000).optional() })
+  .extend({
+    correction_reason: z.string().max(2000).optional(),
+    source: administrationFields.source.unwrap().optional(),
+    side_effects: administrationFields.side_effects.unwrap().optional(),
+  })
   .meta({
     id: 'UpdateAdministrationBody',
     description: 'Correct an administration after preserving its prior immutable revision.',
   })
 export type UpdateAdministrationBody = z.infer<typeof updateAdministrationBodySchema>
+
+export const correctRegimenConfirmationBodySchema = updateAdministrationBodySchema
+  .pick({ administered_at: true, correction_reason: true })
+  .extend({ status: z.literal('entered_in_error').optional() })
+  .refine((body) => body.administered_at !== undefined || body.status !== undefined, {
+    message: 'Change the actual time or mark the confirmation as logged by mistake.',
+  })
+  .meta({
+    id: 'CorrectRegimenConfirmationBody',
+    description:
+      'Correct the actual time or mark all active entries from one confirmation as entered in error.',
+  })
+export type CorrectRegimenConfirmationBody = z.infer<typeof correctRegimenConfirmationBodySchema>
 
 export const confirmRegimenItemSchema = z
   .object({
@@ -440,6 +471,16 @@ export type AssessmentQuestion = z.infer<typeof assessmentQuestionSchema>
 export const questionnaireMomentSchema = z
   .enum(['morning', 'midday', 'evening', 'pre_treatment', 'post_treatment', 'follow_up', 'custom'])
   .meta({ id: 'QuestionnaireMoment', description: 'Intended assessment moment.' })
+export const questionnaireLibrarySchema = z
+  .object({
+    domain: z.enum(['mental', 'physical', 'general']),
+    recall_period: z.string().max(300),
+    estimated_minutes: z.number().int().min(1).max(120),
+  })
+  .meta({
+    id: 'QuestionnaireLibrary',
+    description: 'Purpose category, recall instructions and approximate effort for a custom questionnaire.',
+  })
 export const questionnaireTemplateSchema = z
   .object({
     id: uuid,
@@ -447,6 +488,7 @@ export const questionnaireTemplateSchema = z
     display_name: z.string().min(1).max(200),
     description: z.string().nullable().optional(),
     moment: questionnaireMomentSchema,
+    library: questionnaireLibrarySchema.optional(),
     enabled: z.boolean(),
     version: z.number().int().positive(),
     questions: z.array(assessmentQuestionSchema),
@@ -465,7 +507,7 @@ export const createQuestionnaireBodySchema = questionnaireTemplateSchema
 export type CreateQuestionnaireBody = z.infer<typeof createQuestionnaireBodySchema>
 export const updateQuestionnaireBodySchema = createQuestionnaireBodySchema
   .partial()
-  .extend({ description: nullableText })
+  .extend({ description: nullableText, questions: z.array(questionInputSchema).optional() })
   .meta({
     id: 'UpdateQuestionnaireBody',
     description: 'Patch a questionnaire and optionally replace questions.',
@@ -481,11 +523,30 @@ export const assessmentAnswerSchema = z
   })
   .meta({ id: 'AssessmentAnswer', description: 'Raw response bound to an immutable question version.' })
 export type AssessmentAnswer = z.infer<typeof assessmentAnswerSchema>
+export const assessmentDefinitionSchema = z
+  .object({
+    display_name: z.string(),
+    library: questionnaireLibrarySchema.optional(),
+    score: z
+      .object({
+        value: z.number().nullable(),
+        maximum: z.number(),
+        scoring_version: z.string(),
+        complete: z.boolean(),
+      })
+      .optional(),
+  })
+  .meta({
+    id: 'AssessmentDefinition',
+    description:
+      'Historical definition metadata and optional derived instrument score; missing items never become zero.',
+  })
 export const assessmentSchema = z
   .object({
     id: uuid,
     template_id: uuid,
     template_version: z.number().int().positive(),
+    definition: assessmentDefinitionSchema.optional(),
     treatment_session_id: uuid.nullable().optional(),
     stage: z.string().nullable().optional(),
     assessed_at: dateTimeSchema,
@@ -501,6 +562,7 @@ export type Assessment = z.infer<typeof assessmentSchema>
 export const submitAssessmentBodySchema = z
   .object({
     template_id: uuid,
+    template_version: z.number().int().positive().optional(),
     treatment_session_id: uuid.optional(),
     stage: z.string().max(100).optional(),
     assessed_at: dateTimeSchema,
@@ -693,6 +755,7 @@ export const pharmacologyExportSchema = z
     treatment_types: z.array(z.unknown()),
     treatment_sessions: z.array(z.unknown()),
     questionnaire_templates: z.array(z.unknown()),
+    questionnaire_template_versions: z.array(z.unknown()).optional(),
     assessment_questions: z.array(z.unknown()),
     assessment_question_versions: z.array(z.unknown()),
     assessments: z.array(z.unknown()),
@@ -797,3 +860,8 @@ export const pharmacologyDeleteResponseSchema = baseResponseSchema.meta({
   description: 'Successful archive or soft deletion.',
 })
 export type PharmacologyDeleteResponse = z.infer<typeof pharmacologyDeleteResponseSchema>
+
+export const questionnaireCatalogResponseSchema = createDataArrayResponseSchema(
+  createQuestionnaireBodySchema,
+).meta({ id: 'QuestionnaireCatalogResponse' })
+export type QuestionnaireCatalogResponse = z.infer<typeof questionnaireCatalogResponseSchema>

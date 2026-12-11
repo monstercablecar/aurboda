@@ -49,6 +49,8 @@ const { createAuthMiddleware, createAuditLogMiddleware } = await import('./middl
 
 /** Tokens are `token-<user>`; anything else is rejected, as a bad token is. */
 const auth: Auth = {
+  createPasswordResetToken: (user) => `reset-${user}`,
+  getSessionFromToken: (token) => ({ purpose: 'session', username: auth.getUsernameFromToken(token) }),
   createToken: (user) => `token-${user}`,
   getUsernameFromToken: (token) => {
     if (!token.startsWith('token-')) throw new Error('unauthenticated')
@@ -59,7 +61,7 @@ const auth: Auth = {
 /** One app per test, so the middleware's per-instance map starts empty. */
 const buildApp = (isDeletedUser?: (user: string) => boolean) => {
   const httpd = express()
-  httpd.use(createAuthMiddleware(auth, httpError(401, 'Unauthorized'), isDeletedUser))
+  httpd.use(createAuthMiddleware(auth, httpError(401, 'Unauthorized'), async () => null, isDeletedUser))
   httpd.get('/who', (req, res) => {
     res.json({ user: req.user })
   })
@@ -190,12 +192,19 @@ describe('createAuthMiddleware with an account gate', () => {
 
   const buildGatedApp = () => {
     const httpd = express()
-    const authMiddleware = createAuthMiddleware(auth, httpError(401, 'Unauthorized'), undefined, gate)
+    const authMiddleware = createAuthMiddleware(
+      auth,
+      httpError(401, 'Unauthorized'),
+      async () => null,
+      undefined,
+      gate,
+    )
     const ok = (req: express.Request, res: express.Response) => {
       res.json({ ok: true, user: req.user })
     }
     httpd.get('/activities', authMiddleware, ok)
     httpd.post('/activities', authMiddleware, ok)
+    httpd.post('/feedback', authMiddleware, ok)
     httpd.patch('/user/settings', authMiddleware, ok)
     const exportRouter = express.Router()
     exportRouter.post('/dump-link', authMiddleware, ok)
@@ -237,6 +246,12 @@ describe('createAuthMiddleware with an account gate', () => {
     expect(gate.refusal).toHaveBeenCalledWith('alice')
   })
 
+  test('lets a read-only account send feedback while retaining authentication', async () => {
+    const httpd = buildGatedApp()
+    expect((await supertest(httpd).post('/feedback').set(as('expired'))).status).toBe(200)
+    expect((await supertest(httpd).post('/feedback')).status).toBe(401)
+  })
+
   test('fails open when the gate lookup throws', async () => {
     vi.mocked(gate.refusal).mockRejectedValueOnce(new Error('db down'))
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -253,7 +268,7 @@ test('concurrent schema checks share rejection, retry once, and cache only succe
         rejectCheck = reject
       }),
   )
-  const middleware = createAuthMiddleware(auth, httpError(401, 'Unauthorized'))
+  const middleware = createAuthMiddleware(auth, httpError(401, 'Unauthorized'), async () => null)
   const request = () =>
     ({
       headers: { authorization: 'Bearer token-alice' },
@@ -333,3 +348,20 @@ test('audit operations retain static route templates, never dynamic paths or unm
     response: undefined,
   })
 })
+
+test.each([200, 400, 500])(
+  'feedback requests leave no personal audit entries, including failures %i',
+  async (status) => {
+    const app = express()
+    app.use(express.json())
+    app.use(createAuditLogMiddleware(auth))
+    app.post('/feedback', (_req, res) => res.status(status).json({ message: 'PRIVATE_FEEDBACK' }))
+    await supertest(app)
+      .post('/feedback')
+      .set('Authorization', 'Bearer token-alice')
+      .send({ title: 'private title' })
+    expect(audit.auditInfo).not.toHaveBeenCalled()
+    expect(audit.auditWarn).not.toHaveBeenCalled()
+    expect(audit.auditError).not.toHaveBeenCalled()
+  },
+)

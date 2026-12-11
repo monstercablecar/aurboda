@@ -1,4 +1,4 @@
-import type { SignupProfile } from '@aurboda/api-spec'
+import { requiredSignupEmailSchema, type SignupProfile } from '@aurboda/api-spec'
 
 import type { CentralDb } from './central-db.ts'
 import type { InvitationAuth } from './invitation.ts'
@@ -23,6 +23,7 @@ export {
 export interface AccountSignupDeps {
   centralDb: Pick<
     CentralDb,
+    | 'deleteUserAccount'
     | 'addAdmin'
     | 'ensureUserAccount'
     | 'getAdminCount'
@@ -34,6 +35,7 @@ export interface AccountSignupDeps {
   /** Whether a Postgres role of that name exists. */
   roleExists: (username: string) => Promise<boolean>
   makeNewUserDb: (username: string, password: string) => Promise<void>
+  discardUserDb: (username: string) => Promise<void>
   createToken: (username: string) => string | Promise<string>
   signupProfile: SignupProfileDeps
   notifyAdmins: (username: string) => void
@@ -85,6 +87,9 @@ export const createAccount = async (
   const gate = await signupGateRefusal(deps, input.invitation)
   if (gate) return refuse(403, gate)
 
+  if (!requiredSignupEmailSchema.safeParse(input.email).success) {
+    return refuse(400, 'A valid email address is required')
+  }
   const { username } = input
   if (!USERNAME_REGEX.test(username)) return refuse(400, USERNAME_RULE_MESSAGE)
   if (RESERVED_USERNAMES.includes(username)) return refuse(400, 'This username is reserved')
@@ -96,9 +101,13 @@ export const createAccount = async (
     if ((err as { code?: string }).code === '42710') return refuse(409, 'Username already exists')
     throw err
   }
-  await recordNewAccount(deps.centralDb, username).catch((e) =>
-    log.error(`⚠️ Failed to record account row for ${username}:`, e),
-  )
+  try {
+    await recordNewAccount(deps.centralDb, username, new Date(), input.email!.trim())
+  } catch (error) {
+    await deps.discardUserDb(username)
+    await deps.centralDb.deleteUserAccount(username)
+    throw error
+  }
   await saveSignupProfile(deps.signupProfile, username, {
     display_name: input.display_name,
     email: input.email,

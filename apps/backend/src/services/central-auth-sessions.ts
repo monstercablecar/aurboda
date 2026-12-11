@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS oauth_grants (
   id UUID PRIMARY KEY, username VARCHAR(255) NOT NULL, client_id VARCHAR(255) NOT NULL REFERENCES oauth_clients(client_id),
   generation INTEGER NOT NULL, consent_version INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), revoked_at TIMESTAMPTZ
 );
+ALTER TABLE oauth_grants ADD COLUMN IF NOT EXISTS scope TEXT;
 CREATE INDEX IF NOT EXISTS oauth_grants_user ON oauth_grants(username);
 ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS grant_id UUID REFERENCES oauth_grants(id);
 ALTER TABLE oauth_authorization_codes ADD COLUMN IF NOT EXISTS grant_id UUID REFERENCES oauth_grants(id);
@@ -63,7 +64,12 @@ export interface AuthSessionsApi {
   authTransaction: CentralDbDeps['withTransaction']
   getAuthGeneration: (username: string) => Promise<number>
   getAuthGenerationAt: (username: string, startedAt: Date) => Promise<number | null>
-  issueSession: (username: string, generation: number, parentToken?: string) => Promise<string>
+  issueSession: (
+    username: string,
+    generation: number,
+    parentToken?: string,
+    tx?: Queryable,
+  ) => Promise<string>
   resolveSession: (token: string) => Promise<string | null>
   revokeSession: (token: string) => Promise<void>
   completeAuthRecovery: (
@@ -98,8 +104,8 @@ export const createAuthSessionsApi = ({ getClient, withTransaction }: CentralDbD
       )
       return valid.rows.length ? generation : null
     }),
-  issueSession: (username, generation, parentToken) =>
-    withTransaction(async (tx) => {
+  issueSession: (username, generation, parentToken, currentTx) => {
+    const write = async (tx: Queryable) => {
       if ((await lockAuthAccount(tx, username)) !== generation) throw new Error('unauthenticated')
       if (parentToken !== undefined) {
         const parent = await tx.query(
@@ -109,7 +115,9 @@ export const createAuthSessionsApi = ({ getClient, withTransaction }: CentralDbD
         if (!parent.rows.length) throw new Error('unauthenticated')
       }
       return insertSession(tx, username, generation)
-    }),
+    }
+    return currentTx ? write(currentTx) : withTransaction(write)
+  },
   resolveSession: async (token) => {
     if (!/^aur_st_[A-Za-z0-9_-]{43}$/.test(token)) return null
     const result = await (
@@ -148,8 +156,9 @@ export const createAuthSessionsApi = ({ getClient, withTransaction }: CentralDbD
       const valid = await tx.query<{ email: string }>(
         `SELECT t.email FROM account_email_tokens t JOIN user_accounts a USING(username)
        WHERE t.token_hash=$1 AND t.purpose='reset' AND t.used_at IS NULL AND t.expires_at>NOW()
-       AND a.email=t.email AND a.email_verified_at IS NOT NULL FOR UPDATE OF t,a`,
-        [tokenHash],
+       AND a.email=t.email AND a.email_verified_at IS NOT NULL
+       AND (a.password_reset_id IS NULL OR $2::boolean) FOR UPDATE OF t,a`,
+        [tokenHash, password !== undefined],
       )
       if (!valid.rows[0]) return null
       if (password !== undefined) {

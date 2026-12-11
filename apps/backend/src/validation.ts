@@ -4,6 +4,7 @@ import type { z } from 'zod'
 
 import { auditOperation } from './api/audit-body.ts'
 import { auditWarn } from './services/audit-log.ts'
+import { isFeedbackPath } from './services/feedback-privacy.ts'
 import { trimStrings } from './trim-input.ts'
 
 /**
@@ -29,7 +30,7 @@ export const validateBody =
       const result = schema.safeParse(trimStrings(req.body))
       if (!result.success) {
         const errors = validationErrors(result.error)
-        if (req.user) {
+        if (req.user && !isFeedbackPath(req.originalUrl)) {
           auditWarn(req.user, 'data', `Validation error: ${auditOperation(req.method, req.route?.path)}`, {
             issue_count: result.error.issues.length,
           })
@@ -55,7 +56,7 @@ export const validateQueryOneOf =
     const result = select(req.query as Request['query']).safeParse(trimStrings(req.query))
     if (!result.success) {
       const errors = validationErrors(result.error)
-      if (req.user) {
+      if (req.user && !isFeedbackPath(req.originalUrl)) {
         auditWarn(req.user, 'data', `Validation error: ${auditOperation(req.method, req.route?.path)}`, {
           issue_count: result.error.issues.length,
         })

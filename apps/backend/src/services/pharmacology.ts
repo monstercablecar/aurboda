@@ -27,6 +27,8 @@ import type {
   UpdateTreatmentTypeBody,
 } from '@aurboda/api-spec'
 
+import { assessmentInstruments, matchesInstrumentDefinition, isManagedInstrumentKey } from '@aurboda/api-spec'
+
 import { withUserTransaction, query } from '../db/connection.ts'
 import * as db from '../db/pharmacology.ts'
 import { BRIEF_TREATMENT_KEY } from './treatment-checkin-questions.ts'
@@ -63,23 +65,13 @@ const timeZoneParts = (instant: Date, timezone: string): Record<string, number> 
   )
 
 export const localDateTimeToInstant = (localDate: string, localTime: string, timezone: string): Date => {
-  const [year, month, day] = localDate.split('-').map(Number)
-  const [hour, minute, second = 0] = localTime.split(':').map(Number)
-  const target = Date.UTC(year, month - 1, day, hour, minute, second)
-  let candidate = new Date(target)
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const parts = timeZoneParts(candidate, timezone)
-    const represented = Date.UTC(
-      parts.year,
-      parts.month - 1,
-      parts.day,
-      parts.hour,
-      parts.minute,
-      parts.second,
-    )
-    candidate = new Date(candidate.getTime() + target - represented)
-  }
-  return candidate
+  return new Date(
+    Number(
+      Temporal.PlainDate.from(localDate)
+        .toPlainDateTime(Temporal.PlainTime.from(localTime))
+        .toZonedDateTime(timezone, { disambiguation: 'compatible' }).epochMilliseconds,
+    ),
+  )
 }
 
 export const scheduleAppliesOnDate = (rule: ScheduleRule, localDate: string, timezone = 'UTC'): boolean => {
@@ -135,6 +127,8 @@ export const createAdministration = (user: string, input: CreateAdministrationBo
 export const updateAdministration = (user: string, id: string, input: UpdateAdministrationBody) =>
   db.updateAdministration(user, id, input)
 export const voidAdministration = db.voidAdministration
+export const listRegimenConfirmation = db.listRegimenConfirmation
+export const correctRegimenConfirmation = db.correctRegimenConfirmation
 export const confirmRegimen = (user: string, id: string, input: ConfirmRegimenBody) =>
   db.confirmRegimenItems(user, id, input)
 export const listTreatmentTypes = db.listTreatmentTypes
@@ -177,8 +171,14 @@ export const deleteTreatment = (user: string, id: string) =>
     if (session) await refreshCheckinSchedule(tx, session)
     return deleted
   })
+export const getQuestionnaireCatalog = () => assessmentInstruments.map((i) => i.definition)
 export const listQuestionnaires = db.listQuestionnaires
 export const createQuestionnaire = (user: string, input: CreateQuestionnaireBody) => {
+  if (isManagedInstrumentKey(input.stable_key) && !matchesInstrumentDefinition(input)) {
+    throw new Error(
+      'Install the unchanged library instrument, or save a custom questionnaire with a new identity.',
+    )
+  }
   if (input.stable_key === BRIEF_TREATMENT_KEY) {
     throw new Error('This questionnaire key is reserved for the versioned brief check-in.')
   }
@@ -220,7 +220,7 @@ export const updateContextEvent = (user: string, id: string, input: UpdateContex
   db.updateContextEvent(user, id, input)
 export const deleteContextEvent = db.deleteContextEvent
 
-const dueItems = (regimen: Regimen, localDate: string, timezone: string) =>
+export const dueItems = (regimen: Regimen, localDate: string, timezone: string) =>
   (regimen.start_date && regimen.start_date > localDate) || (regimen.end_date && regimen.end_date < localDate)
     ? []
     : regimen.items.filter(
@@ -242,7 +242,7 @@ const dueState = (statuses: string[], dueCount: number, future: boolean): DueSta
   return 'confirmed'
 }
 
-const completionDate = (
+export const completionDate = (
   event: AdministrationEvent,
   item: Regimen['items'][number],
   timezone: string,
@@ -270,9 +270,24 @@ export const getToday = async (
   const nextDate = new Date(dateNumber(localDate) + 86_400_000).toISOString().slice(0, 10)
   const end = localDateTimeToInstant(nextDate, '00:00:00', timezone)
   const bedtimeEnd = localDateTimeToInstant(nextDate, '06:00:00', timezone)
-  const [regimens, administrations, questionnaires, assessments, treatments] = await Promise.all([
-    db.listRegimens(user, 'active'),
-    db.listAdministrations(user, start.toISOString(), bedtimeEnd.toISOString(), 1000),
+  const regimens = await db.listRegimens(user, 'active')
+  const zones = [...new Set(regimens.map((regimen) => regimen.reminder?.timezone ?? timezone))]
+  const earliest =
+    Math.min(
+      start.getTime(),
+      ...zones.map((zone) => localDateTimeToInstant(localDate, '00:00:00', zone).getTime()),
+    ) -
+    Math.max(
+      0,
+      ...regimens.flatMap((regimen) => (regimen.reminder?.enabled ? regimen.reminder.minutes_before : [])),
+    ) *
+      60_000
+  const latest = Math.max(
+    bedtimeEnd.getTime(),
+    ...zones.map((zone) => localDateTimeToInstant(nextDate, '06:00:00', zone).getTime()),
+  )
+  const [administrations, questionnaires, assessments, treatments] = await Promise.all([
+    db.listAdministrations(user, new Date(earliest).toISOString(), new Date(latest).toISOString(), 1000),
     db.listQuestionnaires(user),
     db.listAssessments(user, start.toISOString(), end.toISOString(), 1000),
     db.listTreatmentSessions(
@@ -289,7 +304,22 @@ export const getToday = async (
   const dayAdministrations = administrations.filter((event) => inSelectedDay(event.administered_at))
   const dayAssessments = assessments.filter((assessment) => inSelectedDay(assessment.assessed_at))
   const due_regimens = regimens.flatMap((regimen) => {
-    const items = dueItems(regimen, localDate, timezone)
+    const regimenTimezone = regimen.reminder?.timezone ?? timezone
+    const items = dueItems(regimen, localDate, regimenTimezone).map((item) => {
+      const rule = item.schedule_override ?? regimen.schedule
+      const time =
+        rule.type === 'interval'
+          ? item.scheduled_local_time
+          : (item.scheduled_local_time ?? regimen.reminder?.scheduled_local_time)
+      return {
+        ...item,
+        scheduled_local_time: time,
+        ...(time &&
+          rule.type !== 'interval' && {
+            scheduled_at: localDateTimeToInstant(localDate, time, regimenTimezone).toISOString(),
+          }),
+      }
+    })
     if (items.length === 0) return []
     const itemsById = new Map(items.map((item) => [item.id, item]))
     const itemEvents = administrations
@@ -299,7 +329,9 @@ export const getToday = async (
           item &&
           !event.deleted_at &&
           event.status !== 'entered_in_error' &&
-          completionDate(event, item, timezone) === localDate
+          (regimen.reminder?.timezone && event.scheduled_at
+            ? db.localDateForInstant(new Date(event.scheduled_at), regimenTimezone)
+            : completionDate(event, item, regimenTimezone)) === localDate
         )
       })
       .sort(
@@ -314,17 +346,18 @@ export const getToday = async (
       }
     }
     const confirmed = [...latestByItem.keys()]
+    const regimenCurrentDate = db.localDateForInstant(now, regimenTimezone)
     const isFuture = (item: Regimen['items'][number]) =>
-      localDate > currentDate ||
-      (localDate === currentDate &&
+      localDate > regimenCurrentDate ||
+      (localDate === regimenCurrentDate &&
         !!item.scheduled_local_time &&
-        localDateTimeToInstant(localDate, item.scheduled_local_time, timezone) > now)
+        localDateTimeToInstant(localDate, item.scheduled_local_time, regimenTimezone) > now)
     const incomplete = items
       .filter(
         (item) =>
           !confirmed.includes(item.id) &&
-          (localDate < currentDate ||
-            (localDate === currentDate && Boolean(item.scheduled_local_time) && !isFuture(item))),
+          (localDate < regimenCurrentDate ||
+            (localDate === regimenCurrentDate && Boolean(item.scheduled_local_time) && !isFuture(item))),
       )
       .map((item) => item.id)
     const future = items.every(isFuture)

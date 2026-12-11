@@ -4,10 +4,12 @@ import { treatmentStageLabel } from './model'
 
 export function AssessmentCard({
   completed,
+  onCustomize,
   onOpen,
   template,
 }: {
   completed: boolean
+  onCustomize?: () => void
   onOpen: () => void
   template: QuestionnaireTemplate
 }) {
@@ -18,13 +20,25 @@ export function AssessmentCard({
         <h3>{template.display_name}</h3>
         {template.description && <p>{template.description}</p>}
       </div>
-      <button
-        class={completed ? 'btn-secondary compact-button' : 'btn-primary compact-button'}
-        type="button"
-        onClick={onOpen}
-      >
-        {completed ? 'Add another' : 'Check in'}
-      </button>
+      <div class="assessment-card-actions">
+        {onCustomize && (
+          <button
+            aria-label={`Customize ${template.display_name}`}
+            class="assessment-customize"
+            type="button"
+            onClick={onCustomize}
+          >
+            Customize
+          </button>
+        )}
+        <button
+          class={completed ? 'btn-secondary compact-button' : 'btn-primary compact-button'}
+          type="button"
+          onClick={onOpen}
+        >
+          {completed ? 'Add another' : 'Check in'}
+        </button>
+      </div>
     </article>
   )
 }

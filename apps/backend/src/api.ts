@@ -22,7 +22,7 @@ import { mountRestRouters, postChartDeps } from './api/rest-routes.ts'
 import { mountSyncRouter } from './api/sync-setup.ts'
 import { createUsageMiddleware } from './api/usage-middleware.ts'
 import { setupGarminPush, setupOuraWebhook, setupStravaWebhook } from './api/webhooks-setup.ts'
-import { createPersistentAuth } from './auth.ts'
+import { createAuth, createPersistentAuth } from './auth.ts'
 import { closeAllUserPools, dropUserDb, getDbForUser } from './db/connection.ts'
 import { getLargestTables, getUserDatabaseSizes } from './db/database-sizes.ts'
 import {
@@ -49,7 +49,6 @@ import {
   listUnenrichedAurbodaEntries,
   listUserNames,
   loginToUserDb,
-  setUserPassword,
   getWebAuthnCredentialsForUser,
   markChallengeResultPublished,
   markEnrichTransientFailure,
@@ -94,6 +93,7 @@ import { ouraClient } from './integrations/oura/client.ts'
 import { createOwnTracksRouter } from './integrations/owntracks/router.ts'
 import { stravaClient } from './integrations/strava/client.ts'
 import { createMcpRouter } from './mcp.ts'
+import { createAccountPasswordRouter } from './routes/account-password-router.ts'
 import { createActorAcceptNormalizer, createActorHtmlRouter } from './routes/actor-html-router.ts'
 import { createFeedTombstoneRouter } from './routes/feed-tombstone-router.ts'
 import { createOAuthRouter } from './routes/oauth-router.ts'
@@ -178,6 +178,7 @@ import {
 } from './services/feed-refresh.ts'
 import { configureStructuredChallenge } from './services/feed-structured-challenge.ts'
 import { expandFeedActivityWindow, resolveFeedActivity } from './services/feed.ts'
+import { isFeedbackPath } from './services/feedback-privacy.ts'
 import {
   approveFollower,
   type FollowerActions,
@@ -271,6 +272,7 @@ declare global {
   namespace Express {
     interface Request {
       user?: string
+      passwordResetId?: string
     }
   }
 }
@@ -281,7 +283,7 @@ const main = async () => {
   const forbidden = httpError(403, 'Forbidden')
 
   const sessionSecret = process.env.SESSION_SECRET ?? ''
-  const auth = createPersistentAuth(getCentralDb())
+  const auth = createPersistentAuth(getCentralDb(), createAuth(sessionSecret))
   const invitationAuth = createInvitationAuth(sessionSecret)
   const exportTokens = createExportTokens(sessionSecret)
 
@@ -666,10 +668,7 @@ const main = async () => {
     mailer,
     pruneAuditLog: async (user) => pruneAuditLog(user, await centralDb.getAuditLogRetentionDays()),
     recoveryLimiter: createTokenBucketLimiter(RATE_LIMITS.recovery_mails, Date.now),
-    setPassword: async (user, password) => {
-      await setUserPassword(userDb, user, password)
-      await centralDb.setPasswordLogin(user, true)
-    },
+    setPassword: centralDb.setRecoveryPassword,
     verificationLimiter: createTokenBucketLimiter(RATE_LIMITS.verification_mails, Date.now),
     webHost,
   })
@@ -718,7 +717,9 @@ const main = async () => {
   }
 
   // Mount OAuth endpoints BEFORE body-parser (uses its own parsers)
-  httpd.use(createOAuthRouter({ centralDb, failedLogins: rateLimits.failedLogins, loginToUserDb, webHost }))
+  httpd.use(
+    createOAuthRouter({ auth, centralDb, failedLogins: rateLimits.failedLogins, loginToUserDb, webHost }),
+  )
 
   // Live home-timeline updates: one in-process hub fans Postgres NOTIFY pings out
   // to a user's open SSE streams. Injected into the feed router (SSE endpoint) and
@@ -1166,6 +1167,7 @@ const main = async () => {
         prune: pruneAuditLog,
         pruneDeductionRuleRuns,
         pruneSyncedOutboundSync,
+        prunePasswordResetRequests: () => centralDb.prunePasswordResetRequests(),
         pruneUsageBefore: (day) => centralDb.pruneUsageBefore(day),
       })
     } catch (error) {
@@ -1314,8 +1316,15 @@ const main = async () => {
   httpd.use(createAuditLogMiddleware(auth, isDeletedUser))
   httpd.use(createUsageMiddleware(recordUsage))
 
-  const authMiddleware = createAuthMiddleware(auth, unauthorized, isDeletedUser, accountGate)
+  const authMiddleware = createAuthMiddleware(
+    auth,
+    unauthorized,
+    centralDb.getPasswordResetId,
+    isDeletedUser,
+    accountGate,
+  )
   const adminMiddleware = createAdminMiddleware(centralDb, unauthorized, forbidden)
+  httpd.use(createAccountPasswordRouter(authMiddleware, adminMiddleware, centralDb, rateLimits.failedLogins))
 
   registerAuthRoutes({
     httpd,
@@ -1410,6 +1419,7 @@ const main = async () => {
   httpd.use(
     '/ownTracks',
     createOwnTracksRouter({
+      withPasswordLogin: centralDb.withPasswordLogin,
       insertLocation,
       insertPlace,
       loginToUserDb,
@@ -1484,9 +1494,12 @@ const main = async () => {
 
   httpd.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
     const status = isHttpError(err) ? err.status : 500
-    if (status >= 500) console.error(err)
+    if (status >= 500) {
+      if (isFeedbackPath(req.path)) console.error('Feedback request failed')
+      else console.error(err)
+    }
 
-    if (req.user) {
+    if (req.user && !isFeedbackPath(req.path)) {
       auditError(req.user, 'system', auditOperation(req.method, req.route?.path), {
         status,
         ...summarizeAuditError(err),

@@ -378,7 +378,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
           preset: provider.preset,
         })),
 
-    signup: async ({ code, verifier, username, display_name }) => {
+    signup: async ({ code, verifier, username, display_name, email }) => {
       const codeHash = hashOidcSecret(code)
       const record = await store.takeOidcCode(codeHash)
       const expired = {
@@ -399,6 +399,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
 
       const created = await deps.createAccount({
         display_name,
+        email,
         invitation: record.invitation ?? undefined,
         password: randomToken(),
         username,
@@ -442,11 +443,11 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
         await store.saveOidcCode(record).catch(logFailure('keeping the code for another try'))
         return unfinished
       }
-      if (record.email) {
-        const email = record.email
+      if (record.email && record.email.toLowerCase() === email.toLowerCase()) {
+        const providerEmail = record.email
         await (async () => {
-          if (!(await store.setUserEmail(username, email))) return
-          if (record.email_verified) await store.markEmailVerified(username, email)
+          if (!(await store.setUserEmail(username, providerEmail))) return
+          if (record.email_verified) await store.markEmailVerified(username, providerEmail)
           else deps.startEmailVerification?.(username)
         })().catch(logFailure('saving the email'))
       }

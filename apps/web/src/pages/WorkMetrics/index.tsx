@@ -30,6 +30,7 @@ import {
   createWorkGridValues,
   deleteWorkDraft,
   inputGroups,
+  hasWorkDraftContent,
   readWorkDraft,
   sumWorkGridValues,
   type InputTotals,
@@ -41,6 +42,7 @@ import {
   type WorkDay,
   workMetricDefinitionsForProfile,
   writeWorkDraft,
+  workDraftStorageKey,
 } from './model'
 import { createWorkTemplate, needsWorkOnboarding } from './onboarding'
 import {
@@ -376,6 +378,9 @@ function WorkMetricsForUser() {
     createWorkGridValues(resolveActiveWorkProfile(undefined)),
   )
   const [note, setNote] = useState('')
+  const pendingDrafts = useRef(
+    new Map<string, { values: WorkGridValues; note: string; baseline: string | null | undefined }>(),
+  )
   const [savedAsCombined, setSavedAsCombined] = useState(false)
   const [status, setStatus] = useState('')
   const [celebration, setCelebration] = useState<({ hires: number; id: number } | CelebrationEvent) | null>(
@@ -516,6 +521,35 @@ function WorkMetricsForUser() {
     noteQuery.dataUpdatedAt,
   ])
 
+  useEffect(() => {
+    if (!isLoggedIn) return
+    const timer = setInterval(
+      () => {
+        const key = `${activeProfile.id}:${date}`
+        const pending = pendingDrafts.current.get(key)
+        if (pending) {
+          try {
+            const current = localStorage.getItem(workDraftStorageKey(draftUser, date, activeProfile.id))
+            if (current !== (pending.baseline ?? null)) {
+              pendingDrafts.current.delete(key)
+              return
+            }
+            if (
+              writeWorkDraft(localStorage, draftUser, date, pending.values, pending.note, activeProfile.id)
+            ) {
+              pendingDrafts.current.delete(key)
+            }
+          } catch {
+            // Retry when browser storage becomes available.
+          }
+          return
+        }
+      },
+      5 * 60 * 1000,
+    )
+    return () => clearInterval(timer)
+  }, [isLoggedIn, draftUser, date, activeProfile.id])
+
   const rowTotals = useMemo(() => sumWorkGridValues(activeProfile, values), [activeProfile, values])
   const inputTotals = useMemo(() => {
     if (!isRecruitingProfile) return null
@@ -604,13 +638,28 @@ function WorkMetricsForUser() {
       }),
     )
 
+  const persistDraft = (nextValues: WorkGridValues, nextNote: string) => {
+    const key = `${activeProfile.id}:${date}`
+    let baseline: string | null | undefined
+    try {
+      baseline = localStorage.getItem(workDraftStorageKey(draftUser, date, activeProfile.id))
+    } catch {
+      baseline = undefined
+    }
+    if (writeWorkDraft(localStorage, draftUser, date, nextValues, nextNote, activeProfile.id)) {
+      pendingDrafts.current.delete(key)
+    } else {
+      pendingDrafts.current.set(key, { values: nextValues, note: nextNote, baseline })
+    }
+  }
+
   const updateValue = (rowId: string, columnId: string, value: number) => {
     setValues((current) => {
       const next = {
         ...current,
         [rowId]: { ...current[rowId], [columnId]: value },
       }
-      writeWorkDraft(localStorage, draftUser, date, next, note, activeProfile.id)
+      persistDraft(next, note)
       return next
     })
     setSavedAsCombined(false)
@@ -627,19 +676,6 @@ function WorkMetricsForUser() {
     }) => saveWorkDay(snapshot.body),
     onError: (error: Error) => setStatus(error.message),
     onSuccess: async (_result, snapshot) => {
-      const currentDraft = readWorkDraft(
-        localStorage,
-        snapshot.draftUser,
-        snapshot.body.work_date,
-        snapshot.body.profile_id,
-      )
-      if (
-        currentDraft &&
-        currentDraft.note === snapshot.body.note &&
-        JSON.stringify(currentDraft.values) === JSON.stringify(snapshot.body.values)
-      ) {
-        deleteWorkDraft(localStorage, snapshot.draftUser, snapshot.body.work_date, snapshot.body.profile_id)
-      }
       const savedKey = `${snapshot.body.profile_id}:${snapshot.body.work_date}`
       const firstSave = snapshot.newDay && !savedThisSession.current.has(savedKey)
       savedThisSession.current.add(savedKey)
@@ -647,7 +683,7 @@ function WorkMetricsForUser() {
         currentSelection.current.date === snapshot.body.work_date &&
         currentSelection.current.profileId === snapshot.body.profile_id
       ) {
-        setStatus('Workday saved')
+        setStatus('Draft applied to data')
         setSavedAsCombined(false)
         if (snapshot.hires !== undefined && shouldCelebrateWorkday(snapshot.hires)) {
           setCelebration({ hires: snapshot.hires, id: Date.now() })
@@ -703,10 +739,11 @@ function WorkMetricsForUser() {
   })
   if (pageStatus) return <WorkPageMessage {...pageStatus} />
 
+  const storedDraft = readWorkDraft(localStorage, draftUser, date, activeProfile.id)
   const hasWorkHistory = Boolean(
     historyQuery.data?.buckets?.length ||
     entryQuery.data?.length ||
-    readWorkDraft(localStorage, draftUser, date, activeProfile.id),
+    (storedDraft && hasWorkDraftContent(storedDraft.values, storedDraft.note)),
   )
   if (needsWorkOnboarding(settingsQuery.data?.work, hasWorkHistory)) {
     return (
@@ -976,18 +1013,25 @@ function WorkMetricsForUser() {
           onInput={(event) => {
             const next = (event.target as HTMLTextAreaElement).value
             setNote(next)
-            writeWorkDraft(localStorage, draftUser, date, values, next, activeProfile.id)
+            persistDraft(values, next)
             setStatus('')
           }}
         />
       </section>
 
+      <p>
+        Drafts autosave every 5 minutes in this browser and stay editable after applying to data. Empty drafts
+        do nothing.
+      </p>
       <div class="work-save-bar">
-        <div class={status && status !== 'Workday saved' ? 'work-error' : 'work-save-status'}>{status}</div>
+        <div class={status && status !== 'Draft applied to data' ? 'work-error' : 'work-save-status'}>
+          {status}
+        </div>
         <button
           class="work-clear-button"
           type="button"
           onClick={() => {
+            pendingDrafts.current.delete(`${activeProfile.id}:${date}`)
             deleteWorkDraft(localStorage, draftUser, date, activeProfile.id)
             setValues(createWorkGridValues(activeProfile))
             setNote('')
@@ -999,9 +1043,10 @@ function WorkMetricsForUser() {
         </button>
         <button
           class="work-save-button"
-          disabled={saveMutation.isPending}
+          disabled={saveMutation.isPending || !hasWorkDraftContent(values, note)}
           type="button"
-          onClick={() =>
+          onClick={() => {
+            if (!hasWorkDraftContent(values, note)) return
             saveMutation.mutate({
               body: {
                 profile_id: activeProfile.id,
@@ -1022,9 +1067,9 @@ function WorkMetricsForUser() {
                   (entry) => entry.data?.profile_id === activeProfile.id && entry.data?.work_date === date,
                 ),
             })
-          }
+          }}
         >
-          {saveMutation.isPending ? 'Saving…' : 'Save workday'}
+          {saveMutation.isPending ? 'Applying…' : 'Apply draft to data'}
         </button>
       </div>
 

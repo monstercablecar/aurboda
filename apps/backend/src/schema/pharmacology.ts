@@ -244,15 +244,18 @@ export const pharmacologyTables: Record<string, string> = {
     SELECT t.id, q.stable_key, q.prompt, q.response_type, q.required, q.sort_order, q.metric_name, q.unit, q.anchors::jsonb, q.config::jsonb
     FROM questionnaire_templates t
     JOIN (VALUES
+      ('morning','mood_rating','Mood','likert',FALSE,0,NULL,'score','{"min":"Very low","max":"Very good"}','{"min":0,"max":10,"step":1}'),
       ('morning','restedness','Restedness','likert',TRUE,10,'assessment_morning_restedness','score','{"1":"Exhausted","2":"Poorly rested","3":"Adequately rested","4":"Well rested","5":"Exceptionally restored"}','{"min":1,"max":5,"step":1}'),
       ('morning','morning_energy','Morning energy','likert',TRUE,20,'assessment_morning_energy','score','{"1":"Severe fatigue","2":"Low energy","3":"Functional","4":"Energetic","5":"Exceptionally energetic"}','{"min":1,"max":5,"step":1}'),
       ('morning','sleep_inertia','Sleep inertia','likert',TRUE,30,'assessment_morning_sleep_inertia','score','{"1":"Fully alert immediately","5":"Extremely difficult to become alert"}','{"min":1,"max":5,"step":1}'),
       ('morning','notes','Optional notes','long_text',FALSE,40,NULL,NULL,'{}','{}'),
+      ('midday','mood_rating','Mood','likert',FALSE,0,NULL,'score','{"min":"Very low","max":"Very good"}','{"min":0,"max":10,"step":1}'),
       ('midday','task_initiation_ease','Task initiation ease','likert',TRUE,10,'assessment_midday_task_initiation','score','{"1":"Extremely difficult to begin tasks","5":"Tasks begin naturally with little friction"}','{"min":1,"max":5,"step":1}'),
       ('midday','mental_clarity','Mental clarity','likert',TRUE,20,'assessment_midday_mental_clarity','score','{"1":"Severe brain fog","5":"Exceptionally clear thinking"}','{"min":1,"max":5,"step":1}'),
       ('midday','natural_motivation','Natural motivation','likert',TRUE,30,'assessment_midday_natural_motivation','score','{"1":"Little intrinsic drive","5":"Strong spontaneous drive"}','{"min":1,"max":5,"step":1}'),
       ('midday','enjoyment_reward','Enjoyment/reward','likert',TRUE,40,'assessment_midday_enjoyment_reward','score','{"1":"Activities feel unrewarding","5":"Activities feel naturally engaging and enjoyable"}','{"min":1,"max":5,"step":1}'),
       ('midday','energy','Energy','likert',TRUE,50,'assessment_midday_energy','score','{"1":"Exhausted","5":"Exceptionally energetic"}','{"min":1,"max":5,"step":1}'),
+      ('evening','mood_rating','Mood','likert',FALSE,0,NULL,'score','{"min":"Very low","max":"Very good"}','{"min":0,"max":10,"step":1}'),
       ('evening','overall_enjoyment','Overall enjoyment','likert',TRUE,10,'assessment_evening_overall_enjoyment','score','{}','{"min":1,"max":5,"step":1}'),
       ('evening','physical_fatigue','Physical fatigue','likert',TRUE,20,'assessment_evening_physical_fatigue','score','{}','{"min":1,"max":5,"step":1}'),
       ('evening','mental_fatigue','Mental fatigue','likert',TRUE,30,'assessment_evening_mental_fatigue','score','{}','{"min":1,"max":5,"step":1}'),

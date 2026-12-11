@@ -1,5 +1,5 @@
 import { useLocation } from 'preact-iso'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { auth, ensureStatusLoaded, logout, signupMode } from '../state/auth'
 import { NotificationBellDropdown } from './NotificationBell'
@@ -20,13 +20,16 @@ export function Sidebar() {
 
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === '1')
   const [editing, setEditing] = useState(false)
+  const resizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(resizeTimer.current), [])
 
   const toggleCollapsed = () => {
     const next = !collapsed
     setCollapsed(next)
     localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0')
     // Notify charts/maps that layout changed
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 220)
+    clearTimeout(resizeTimer.current)
+    resizeTimer.current = setTimeout(() => window.dispatchEvent(new Event('resize')), 220)
   }
 
   const handleLogout = (e: Event) => {

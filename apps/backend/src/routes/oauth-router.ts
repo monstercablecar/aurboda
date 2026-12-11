@@ -1,23 +1,36 @@
+import {
+  type BaseResponse,
+  type OAuthConnectionsResponse,
+  type RevokeOAuthConnectionBody,
+  revokeOAuthConnectionBodySchema,
+} from '@aurboda/api-spec'
 /**
  * Provides endpoints required by the MCP spec for OAuth 2.1 authorization
  * server discovery, authorization, token exchange, and dynamic client
  * registration. Endpoints are mounted at the domain root level.
  */
-import express, { Router, type Request, type Response } from 'express'
+import express, { type Request, type Response } from 'express'
 
 import type { FailedLogins } from '../api/rate-limit-middleware.ts'
-import type { CentralDb } from '../services/central-db.ts'
 
+import { type Auth, authenticate } from '../auth.ts'
 import { isInvalidPasswordError } from '../db/index.ts'
+import { type CentralDb, createCentralDb } from '../services/central-db.ts'
 import {
   createAuthorizationCode,
   exchangeAuthorizationCode,
   refreshAccessToken,
   registerClient,
+  revokeConnection,
+  revokeConnectionByToken,
 } from '../services/oauth.ts'
+import { PASSWORD_CHANGE_REQUIRED } from '../services/password-change-gate.ts'
 import { tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
+import { typedRouter } from '../typed-router.ts'
+import { validateBody } from '../validation.ts'
 
 export interface OAuthRouterDeps {
+  auth?: Auth
   centralDb: CentralDb
   failedLogins: FailedLogins
   loginToUserDb: (username: string, password: string) => Promise<unknown>
@@ -32,6 +45,7 @@ const loginFormHtml = (params: {
   code_challenge: string
   code_challenge_method: string
   error?: string
+  write_access?: boolean
 }) => `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -56,8 +70,7 @@ const loginFormHtml = (params: {
   <div class="card">
     <h1>Aurboda</h1>
     <p class="sub">Connect <strong>${escapeHtml(params.client_name)}</strong> (name supplied by the client).<br>Client ID: ${escapeHtml(params.client_id)}<br>Return address: ${escapeHtml(params.redirect_uri)}</p>
-    <p>This client can read, create, change and delete data through available MCP tools, including private Journal text, health and location data, People and relationships, Work and tasks, and Resources. It may use account settings, export, sharing and administrator actions your account is allowed to perform. Your account and plan restrictions still apply.</p>
-    <p>Only connect a client you trust. Revoke its access in Settings → Connected apps.</p>
+    <p>Authorize this connection to read private health and personal data, including private Journal text. Read-only access excludes mutations. If you allow changes, the client can read, create, change and delete data through the full tool set, including exports and permitted account actions. External providers handle retrieved information under their own policies; revocation cannot recall copies already retrieved.</p>
     ${params.error ? `<div class="error">${params.error}</div>` : ''}
     <form method="POST" action="/authorize">
       <input type="hidden" name="client_id" value="${escapeHtml(params.client_id)}">
@@ -65,6 +78,8 @@ const loginFormHtml = (params: {
       <input type="hidden" name="state" value="${escapeHtml(params.state)}">
       <input type="hidden" name="code_challenge" value="${escapeHtml(params.code_challenge)}">
       <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.code_challenge_method)}">
+      <p class="sub">Read-only analysis is the default. It excludes account exports, stored connection credentials and editing or deletion. Enable write access only if you want this client to change your data and use the full tool set.</p>
+      <label><input type="checkbox" name="write_access" value="yes" ${params.write_access ? 'checked' : ''}> Also allow changes (read and write)</label>
       <label for="username">Username</label>
       <input type="text" id="username" name="username" required autocomplete="username">
       <label for="password">Password</label>
@@ -79,9 +94,9 @@ const loginFormHtml = (params: {
 const escapeHtml = (str: string): string =>
   str.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 
-export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
+export const createOAuthRouter = (deps: OAuthRouterDeps) => {
   const { centralDb, failedLogins, loginToUserDb, webHost } = deps
-  const router = Router()
+  const router = typedRouter()
   const oauthDeps = { centralDb }
 
   const protectedResourceMetadata = (_req: Request, res: Response) => {
@@ -101,6 +116,8 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
       authorization_endpoint: `${issuer}/authorize`,
       token_endpoint: `${issuer}/token`,
       registration_endpoint: `${issuer}/register`,
+      revocation_endpoint: `${issuer}/revoke`,
+      scopes_supported: ['read', 'write'],
       response_types_supported: ['code'],
       grant_types_supported: ['authorization_code', 'refresh_token'],
       code_challenge_methods_supported: ['S256'],
@@ -144,7 +161,11 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
     const { client_id, redirect_uri, state, code_challenge, code_challenge_method, username, password } =
       req.body
 
-    if (!client_id || !redirect_uri || !code_challenge || !code_challenge_method || !username || !password) {
+    if (
+      ![client_id, redirect_uri, code_challenge, code_challenge_method, username, password].every(
+        (value) => typeof value === 'string' && value.length > 0,
+      )
+    ) {
       res.status(400).send('Missing required parameters')
       return
     }
@@ -185,8 +206,28 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
     // A database we cannot reach is not a bad password: report it as one and
     // the user goes off changing a credential that was fine.
     const generation = await centralDb.getAuthGeneration(username)
+    let code: string | null
     try {
-      await loginToUserDb(username, password)
+      code = await centralDb.withPasswordLogin(username, async (resetId, tx) => {
+        await loginToUserDb(username, password)
+        if (resetId) return null
+        const scopedDb = createCentralDb({
+          getClient: async () => tx,
+          withTransaction: async (run) => run(tx),
+        })
+        return createAuthorizationCode(
+          { centralDb: scopedDb },
+          {
+            generation,
+            scope: req.body.write_access === 'yes' ? 'read write' : 'read',
+            client_id,
+            username,
+            redirect_uri,
+            code_challenge,
+            code_challenge_method,
+          },
+        )
+      })
     } catch (err) {
       const badCredentials = isInvalidPasswordError(err)
       if (!badCredentials) {
@@ -204,17 +245,15 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
       return
     }
     attempt.succeeded()
+    if (code === null) {
+      res
+        .status(403)
+        .type('html')
+        .send(loginFormHtml({ ...form, error: PASSWORD_CHANGE_REQUIRED.error }))
+      return
+    }
 
     try {
-      const code = await createAuthorizationCode(oauthDeps, {
-        generation,
-        client_id,
-        username,
-        redirect_uri,
-        code_challenge,
-        code_challenge_method,
-      })
-
       const redirectUrl = new URL(redirect_uri)
       redirectUrl.searchParams.set('code', code)
       if (state) {
@@ -264,6 +303,52 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
       res.status(400).json({ error: 'invalid_grant', error_description: message })
     }
   })
+
+  router.post('/revoke', express.urlencoded({ extended: false }), async (req: Request, res: Response) => {
+    const { token, client_id } = req.body ?? {}
+    if (typeof token !== 'string' || typeof client_id !== 'string') {
+      res.status(400).json({ error: 'invalid_request' })
+      return
+    }
+    await revokeConnectionByToken(oauthDeps, token, client_id)
+    res.setHeader('Cache-Control', 'no-store')
+    res.status(200).end()
+  })
+
+  const connectionOwner = async (req: Request): Promise<string | null> => {
+    const header = req.headers.authorization
+    if (!deps.auth || typeof header !== 'string' || !header.startsWith('Bearer ')) return null
+    try {
+      const user = await authenticate(deps.auth, header.slice(7))
+      if (!user || (await centralDb.getPasswordResetId(user))) return null
+      return (await centralDb.isUsernameDeleted(user)) ? null : user
+    } catch {
+      return null
+    }
+  }
+
+  router.get<Record<string, never>, OAuthConnectionsResponse | BaseResponse>(
+    '/oauth/connections',
+    async (req, res) => {
+      const user = await connectionOwner(req)
+      if (!user) return res.status(401).json({ success: false, error: 'Unauthorized' })
+      res.setHeader('Cache-Control', 'no-store')
+      res.json({ success: true, connections: await centralDb.listOAuthConnections(user) })
+    },
+  )
+
+  router.post<Record<string, never>, BaseResponse, RevokeOAuthConnectionBody>(
+    '/oauth/connections/revoke',
+    express.json(),
+    validateBody(revokeOAuthConnectionBodySchema),
+    async (req, res) => {
+      const user = await connectionOwner(req)
+      if (!user) return res.status(401).json({ success: false, error: 'Unauthorized' })
+      await revokeConnection(oauthDeps, user, req.body.client_id)
+      res.setHeader('Cache-Control', 'no-store')
+      res.json({ success: true })
+    },
+  )
 
   // Dynamic client registration (RFC 7591)
   router.post('/register', express.json(), async (req: Request, res: Response) => {

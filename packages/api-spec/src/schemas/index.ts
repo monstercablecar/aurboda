@@ -1,3 +1,4 @@
+export * from './account-password.ts'
 export * from './account-recovery.ts'
 export * from './activities.ts'
 export * from './activity-features.ts'
@@ -81,6 +82,7 @@ export * from './work-day.ts'
 export * from './native-planning-common.ts'
 export * from './native-tasks.ts'
 
+export * from './oauth-connections.ts'
 export * from './journal.ts'
 
 export * from './reminders.ts'
@@ -96,3 +98,5 @@ export * from './schedules.ts'
 export * from './adhd.ts'
 
 export * from './android-usage.ts'
+
+export * from './feedback.ts'

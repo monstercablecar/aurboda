@@ -322,7 +322,7 @@ describe('POST /webauthn/signup/verify', () => {
     const app = buildApp({})
     const res = await supertest(app)
       .post('/webauthn/signup/verify')
-      .send({ username: 'alice', response_json: 'nope' })
+      .send({ email: 'alice@example.com', username: 'alice', response_json: 'nope' })
     expect(res.status).toBe(400)
   })
 
@@ -333,7 +333,7 @@ describe('POST /webauthn/signup/verify', () => {
     const app = buildApp(webAuthn)
     const res = await supertest(app)
       .post('/webauthn/signup/verify')
-      .send({ username: 'alice', response_json: '{}' })
+      .send({ email: 'alice@example.com', username: 'alice', response_json: '{}' })
     expect(res.status).toBe(400)
     expect(res.body.error).toBe('Verification failed')
   })
@@ -359,7 +359,7 @@ describe('POST /webauthn/signup/verify', () => {
     })
     const res = await supertest(app)
       .post('/webauthn/signup/verify')
-      .send({ username: 'alice', response_json: '{}' })
+      .send({ email: 'alice@example.com', username: 'alice', response_json: '{}' })
 
     expect(res.status).toBe(409)
     expect(insertHandle).not.toHaveBeenCalled()
@@ -372,7 +372,7 @@ describe('POST /webauthn/signup/verify', () => {
     const app = buildApp(verifiedSignup(), { centralDb: { insertWebAuthnUserHandle: insertHandle } })
     const res = await supertest(app)
       .post('/webauthn/signup/verify')
-      .send({ username: 'alice', response_json: '{}' })
+      .send({ email: 'alice@example.com', username: 'alice', response_json: '{}' })
 
     expect(res.status).toBe(409)
     expect(res.body).toMatchObject({ error: 'Username already exists', verified: true })
@@ -396,7 +396,7 @@ describe('POST /webauthn/signup/verify', () => {
     })
     const res = await supertest(app)
       .post('/webauthn/signup/verify')
-      .send({ username: 'erin', response_json: '{}' })
+      .send({ email: 'alice@example.com', username: 'erin', response_json: '{}' })
 
     expect(res.status).toBe(409)
     expect(res.body).toMatchObject({ error: 'Username already exists', verified: true })
@@ -438,7 +438,7 @@ describe('POST /webauthn/signup/verify', () => {
     })
     const res = await supertest(app)
       .post('/webauthn/signup/verify')
-      .send({ username: 'alice', response_json: '{}' })
+      .send({ email: 'alice@example.com', username: 'alice', response_json: '{}' })
 
     expect(res.status).toBe(200)
     expect(res.body).toEqual({
@@ -460,6 +460,7 @@ describe('POST /webauthn/signup/verify', () => {
     expect(addAdmin).toHaveBeenCalledWith('alice')
     expect(ensureUserAccount).toHaveBeenCalledWith('alice', {
       createdAt: expect.any(Date),
+      email: 'alice@example.com',
       plan: null,
       preExisting: false,
       trialEndsAt: null,
@@ -481,7 +482,7 @@ describe('POST /webauthn/signup/verify', () => {
     })
     const res = await supertest(app)
       .post('/webauthn/signup/verify')
-      .send({ response_json: '{}', username: 'ada' })
+      .send({ email: 'alice@example.com', response_json: '{}', username: 'ada' })
 
     expect(res.status).toBe(200)
     expect(setPasswordLogin).toHaveBeenCalledWith('ada', false)
@@ -499,7 +500,7 @@ describe('POST /webauthn/signup/verify', () => {
     })
     const res = await supertest(app)
       .post('/webauthn/signup/verify')
-      .send({ response_json: '{}', username: 'ada' })
+      .send({ email: 'alice@example.com', response_json: '{}', username: 'ada' })
 
     expect(res.status).toBe(500)
     expect(setPasswordLogin).not.toHaveBeenCalled()
@@ -570,7 +571,7 @@ describe('POST /webauthn/signup/verify', () => {
     })
     const res = await supertest(app)
       .post('/webauthn/signup/verify')
-      .send({ username: 'bob', response_json: '{}' })
+      .send({ email: 'alice@example.com', username: 'bob', response_json: '{}' })
 
     expect(res.status).toBe(500)
     expect(dbIndex.dropUserDb).toHaveBeenCalledWith(expect.anything(), 'bob')
@@ -607,7 +608,7 @@ describe('POST /webauthn/signup/verify', () => {
     })
     const res = await supertest(app)
       .post('/webauthn/signup/verify')
-      .send({ username: 'carol', response_json: '{}' })
+      .send({ email: 'alice@example.com', username: 'carol', response_json: '{}' })
 
     expect(res.status).toBe(500)
     // Both rollback steps must run, in case makeNewUserDb partially succeeded.
@@ -644,7 +645,7 @@ describe('POST /webauthn/signup/verify', () => {
     })
     const res1 = await supertest(app1)
       .post('/webauthn/signup/verify')
-      .send({ username: 'dave', response_json: '{}' })
+      .send({ email: 'alice@example.com', username: 'dave', response_json: '{}' })
     expect(res1.status).toBe(409)
     expect(res1.body.verified).toBe(true) // verification did succeed; only persist collided
     expect(dbIndex.makeNewUserDb).not.toHaveBeenCalled()
@@ -659,7 +660,7 @@ describe('POST /webauthn/signup/verify', () => {
     })
     const res2 = await supertest(app2)
       .post('/webauthn/signup/verify')
-      .send({ username: 'dave', response_json: '{}' })
+      .send({ email: 'alice@example.com', username: 'dave', response_json: '{}' })
     expect(res2.status).toBe(500)
   })
 })
