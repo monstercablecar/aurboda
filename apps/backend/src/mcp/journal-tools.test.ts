@@ -15,7 +15,8 @@ test('journal tools enter existing discovery with guarded mutation names and ful
   const tools = registeredTools(server)
   const names = Object.keys(tools)
   expect(names).toContain('describe_tools')
-  expect(names.filter((name) => name.includes('journal'))).toHaveLength(22)
+  expect(names.filter((name) => name.includes('journal'))).toHaveLength(23)
+  expect(names).toContain('list_journal_tags')
   expect(tools.update_journal_entry.inputSchema).toBeDefined()
   expect(tools.list_journal_entries.inputSchema).toBeDefined()
   for (const toolName of names.filter((name) => name.includes('journal'))) {

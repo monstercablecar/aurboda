@@ -472,6 +472,7 @@ export interface UserSettings {
   report_import_mapping?: ReportImportMapping // Column mapping of the last lab report spreadsheet import
   run_category_rules_seeded?: boolean // Internal: the default run-category deduction rules were created once
   sex?: BiologicalSex // Biological sex for calorie calculation
+  weather_enabled?: boolean
   sleep_need_minutes?: number // Sleep need per night in minutes; sleep debt is judged against it (default 480)
   timeline_daily_metrics?: TimelineDailyMetric[] // Daily metric tracks the Timeline draws at week and month spans
   timeline_show_replies?: boolean // Show followed actors' replies to posts outside your timeline as own cards

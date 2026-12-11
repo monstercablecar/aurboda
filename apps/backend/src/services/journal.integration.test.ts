@@ -17,6 +17,31 @@ const body = (title = 'A private reflection') =>
     occurred_at: '2026-11-13T12:00:00Z',
   })
 describe('private journal persistence', () => {
+  it('counts exact live tags once per entry and only within the owning database', async () => {
+    const other = await createTestDatabase()
+    const pool = createRolePool({ connectionString: other.uri, max: 2 })
+    _setDbForUser('other_tag_owner', pool)
+    try {
+      await journal.createJournalEntry(user, { ...body(), tags: ['Café', 'Café', 'Cafe'] })
+      await journal.createJournalEntry(user, { ...body(), tags: ['Café'] })
+      const trash = await journal.createJournalEntry(user, { ...body(), tags: ['Trash tag', 'Cafe'] })
+      await journal.updateJournalEntry(user, trash.id, {
+        expected_updated_at: trash.updated_at,
+        deleted: true,
+      })
+      await journal.createJournalEntry('other_tag_owner', { ...body(), tags: ['Private elsewhere'] })
+      expect(await journal.listJournalTagUsage(user)).toEqual([
+        { value: 'Café', count: 2 },
+        { value: 'Cafe', count: 1 },
+      ])
+      expect(await journal.listJournalTagUsage('other_tag_owner')).toEqual([
+        { value: 'Private elsewhere', count: 1 },
+      ])
+    } finally {
+      await pool.end()
+      await other.drop()
+    }
+  })
   it('guards revisions and idempotent creation; only hard deletes trashed entries', async () => {
     const input = body()
     const created = await journal.createJournalEntry(user, input)

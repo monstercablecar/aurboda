@@ -29,6 +29,12 @@ const operation = (
   },
 })
 export const journalPaths = {
+  '/journal/tags': {
+    get: operation(
+      'List up to 200 of the most used tags on your live Journal entries',
+      j.journalTagUsageResponseSchema,
+    ),
+  },
   '/journal/capabilities': {
     get: operation('Discover Journal readers and media limits', j.journalCapabilitiesResponseSchema),
   },

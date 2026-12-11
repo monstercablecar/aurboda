@@ -8,6 +8,12 @@ import { jsonResponse, type McpServer } from './helpers.ts'
 
 export const registerJournalTools = (server: McpServer, user: string) => {
   server.tool(
+    'list_journal_tags',
+    'List up to 200 of your most used private Journal tags. Counts include live entries only.',
+    {},
+    async () => jsonResponse({ success: true, data: await service.listJournalTagUsage(user) }),
+  )
+  server.tool(
     'get_journal_capabilities',
     'Discover authorized Journal readers, search filters, workbook context and original-media limits.',
     {},

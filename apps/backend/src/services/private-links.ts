@@ -30,7 +30,7 @@ export const privateLinkTargets = async (user: string, search = ''): Promise<Pri
   const result = await query<PrivateLinkTarget>(
     user,
     `
-    (SELECT p.id, 'person' AS kind, ${personName} AS name FROM people p WHERE ${personName} ILIKE $1 ESCAPE '\\' ORDER BY name, p.id LIMIT 100)
+    (SELECT p.id, 'person' AS kind, ${personName} AS name FROM people p WHERE unaccent(concat_ws(' ', p.profile->>'name', p.profile->>'preferred_name')) ILIKE unaccent($1) ESCAPE '\\' ORDER BY name, p.id LIMIT 100)
     UNION ALL
     (SELECT a.id, 'activity' AS kind, COALESCE(NULLIF(a.title,''),a.activity_type) AS name FROM activities a
       WHERE a.deleted_at IS NULL AND a.superseded_by IS NULL AND concat_ws(' ',a.title,a.activity_type) ILIKE $1 ESCAPE '\\'

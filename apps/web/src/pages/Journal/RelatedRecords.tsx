@@ -3,6 +3,7 @@ import type { CreateJournalEntryBody } from '@aurboda/api-spec'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
+import { useDebounced } from '../../components/useDebounced'
 import { createPerson, fetchPeopleOptions } from '../../state/api/people'
 import { privateLinks } from '../../state/api/private-links'
 import { PersonForm } from '../People/PersonForm'
@@ -16,9 +17,10 @@ export function RelatedRecords({
   const [search, setSearch] = useState(''),
     [adding, setAdding] = useState(false),
     client = useQueryClient()
+  const searchTerm = useDebounced(search, 180)
   const targets = useQuery({
-    queryKey: ['private-link-targets', search],
-    queryFn: () => privateLinks.targets(search),
+    queryKey: ['private-link-targets', searchTerm],
+    queryFn: () => privateLinks.targets(searchTerm),
   })
   const options = useQuery({ queryKey: ['people-options'], queryFn: fetchPeopleOptions, enabled: adding })
   const create = useMutation({

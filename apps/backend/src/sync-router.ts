@@ -24,6 +24,7 @@ import {
   syncOuraBodySchema,
   syncRescueTimeBodySchema,
   syncStravaBodySchema,
+  syncWeatherBodySchema,
   type ActivityWatchSyncResponse,
   type ActivityWatchSyncResult,
   type ActivityWatchSyncStatusResponse,
@@ -75,6 +76,10 @@ import {
   type SyncRescueTimeBody,
   type SyncStravaBody,
   type SyncResponse,
+  type SyncWeatherBody,
+  type WeatherSyncResponse,
+  type WeatherSyncResult,
+  type WeatherSyncStatusResponse,
 } from '@aurboda/api-spec'
 
 import type { SourceArrival } from './services/source-identity.ts'
@@ -193,6 +198,12 @@ export interface SyncRouterDeps {
     options: { fullResync?: boolean; startDate?: Date },
   ) => Promise<HomeAssistantSyncResult>
   getHomeAssistantSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
+  syncWeather?: (
+    user: string,
+    options: { fullResync?: boolean; resumeFrom?: Date; startDate?: Date },
+  ) => Promise<WeatherSyncResult>
+  getWeatherSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
+  resetWeatherSyncState?: (user: string) => Promise<void>
   resetHomeAssistantSyncState?: (user: string) => Promise<void>
   getActivityWatchDevices?: (user: string) => Promise<ActivityWatchDevice[]>
   getActivityWatchSyncStates: (user: string) => Promise<ProviderSyncStatus[]>
@@ -788,6 +799,58 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
       }
     },
   )
+
+  router.post<Record<string, never>, WeatherSyncResponse, SyncWeatherBody>(
+    '/weather',
+    authMiddleware,
+    validateBody(syncWeatherBodySchema),
+    async (req, res) => {
+      const user = req.user!
+      const { full_resync, resume_from, start_date } = req.body
+      if (!deps.syncWeather) {
+        return res.status(400).json({ error: 'Weather integration is not available', success: false })
+      }
+
+      try {
+        const result = await deps.syncWeather(user, {
+          fullResync: full_resync,
+          ...(resume_from && { resumeFrom: new Date(resume_from) }),
+          startDate: start_date ? new Date(start_date) : undefined,
+        })
+        res.json({ result, success: result.status === 'success' })
+      } catch {
+        const message = 'Weather sync failed'
+        res.status(500).json({ error: message, success: false })
+      }
+    },
+  )
+
+  router.get<Record<string, never>, WeatherSyncStatusResponse>(
+    '/weather/status',
+    authMiddleware,
+    async (req, res) => {
+      const user = req.user!
+      try {
+        res.set('Cache-Control', 'private, no-store')
+        const states = deps.getWeatherSyncStates ? await deps.getWeatherSyncStates(user) : []
+        res.json({ states, success: true })
+      } catch {
+        const message = 'Could not read weather sync status'
+        res.status(500).json({ error: message, success: false })
+      }
+    },
+  )
+
+  router.delete<Record<string, never>, SyncResponse>('/weather/state', authMiddleware, async (req, res) => {
+    const user = req.user!
+    try {
+      await deps.resetWeatherSyncState?.(user)
+      res.json({ success: true })
+    } catch {
+      const message = 'Could not reset weather sync status'
+      res.status(500).json({ error: message, success: false })
+    }
+  })
 
   // Get pending outbound sync entries for the Android app to write to Health Connect
   router.get<ParamsDictionary, OutboundSyncResponse>('/outbound', authMiddleware, async (req, res) => {

@@ -91,7 +91,7 @@ export const syncIntervalsSchema = z
   .record(
     z.string().meta({
       description:
-        'Provider name (gravl, garmin, oura, rescuetime, lastfm, calendar, home_assistant) or "default"',
+        'Provider name (gravl, garmin, oura, rescuetime, lastfm, calendar, home_assistant, weather) or "default"',
     }),
     z.number().int().min(5).max(1440).meta({ description: 'Poll interval in minutes (5–1440)' }),
   )
@@ -397,6 +397,10 @@ export const updateSettingsInputSchema = z
       description:
         'Home Assistant device_tracker.* or person.* entity to pull locations from (set to null to clear)',
     }),
+    weather_enabled: z.boolean().nullable().optional().meta({
+      description:
+        'Fetch the hourly weather where you were from Open-Meteo, sending only your coordinates rounded to 0.1° (about 11 km). Default false: nothing is fetched (set to null to reset to the default).',
+    }),
   })
   .meta({ id: 'UpdateSettingsInput' })
 
@@ -567,6 +571,10 @@ export const userSettingsResponseSchema = baseResponseSchema
       .nullable()
       .default(null)
       .meta({ description: 'Biological sex for calorie calculation' }),
+    weather_enabled: z.boolean().default(false).meta({
+      description:
+        'Whether the hourly weather where you were is fetched from Open-Meteo (coordinates rounded to 0.1°)',
+    }),
     sleep_need_minutes: sleepNeedMinutesSchema.default(defaultSleepNeedMinutes).meta({
       description: 'How much sleep you need per night, in minutes; sleep debt is judged against it',
     }),

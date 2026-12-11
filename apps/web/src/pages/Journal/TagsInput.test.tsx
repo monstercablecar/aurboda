@@ -75,3 +75,63 @@ test('can remove all tags', () => {
   expect(input().value).toBe('')
   expect(change).toHaveBeenLastCalledWith([])
 })
+
+const press = (key: string) => {
+  act(() => {
+    input().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key }))
+  })
+}
+
+test('suggests accent matches for the active comma-separated tag and only picks on explicit selection', () => {
+  const change = vi.fn()
+  act(() =>
+    render(
+      <TagsInput
+        tags={['First']}
+        options={[
+          { value: 'First', count: 15 },
+          { value: 'Cafe notes', count: 1 },
+          { value: 'Café', count: 3 },
+          { value: 'Coffee café', count: 20 },
+        ]}
+        onChange={change}
+      />,
+      container,
+    ),
+  )
+  type('First, cafe')
+  expect([...container.querySelectorAll('.known-values-value')].map((item) => item.textContent)).toEqual([
+    'Café',
+    'Cafe notes',
+    'Coffee café',
+  ])
+  press('Enter')
+  expect(input().value).toBe('First, cafe')
+  expect(change).toHaveBeenLastCalledWith(['First', 'cafe'])
+  press('ArrowDown')
+  press('Enter')
+  expect(input().value).toBe('First, Café, ')
+  expect(change).toHaveBeenLastCalledWith(['First', 'Café'])
+  expect(container.querySelector('[role=listbox]')).toBeNull()
+})
+
+test('does not offer or apply a completion when editing before the final comma', () => {
+  const change = vi.fn()
+  act(() =>
+    render(
+      <TagsInput tags={['Walk']} options={[{ value: 'Sleep', count: 3 }]} onChange={change} />,
+      container,
+    ),
+  )
+  type('Walk, Sle')
+  press('ArrowDown')
+  expect(input().getAttribute('aria-activedescendant')).toBeTruthy()
+  act(() => {
+    input().setSelectionRange(2, 2)
+    input().dispatchEvent(new Event('select', { bubbles: true }))
+  })
+  press('Enter')
+  expect(input().value).toBe('Walk, Sle')
+  expect(change).toHaveBeenLastCalledWith(['Walk', 'Sle'])
+  expect(container.querySelector('[role=listbox]')).toBeNull()
+})

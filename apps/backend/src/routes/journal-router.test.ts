@@ -12,6 +12,7 @@ vi.mock('../services/journal.ts', () => ({
   createJournalEntry: vi.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000001' }),
   updateJournalEntry: vi.fn().mockResolvedValue({}),
   listJournalEntries: vi.fn().mockResolvedValue({ data: [], total: 0 }),
+  listJournalTagUsage: vi.fn().mockResolvedValue([{ value: 'Café', count: 2 }]),
   getJournalAttachment: vi.fn().mockResolvedValue({
     metadata: { filename: 'private audio.webm', mime_type: 'audio/webm' },
     bytes: Buffer.from([0, 128, 255, 13, 10]),
@@ -63,6 +64,18 @@ test('journal requests authenticate and bind ownership only to the session', asy
     'session-owner',
     expect.not.objectContaining({ user: 'someone-else' }),
   )
+})
+
+test('tag discovery is private and uses the same authenticated Journal account', async () => {
+  const path = '/journal/tags?user=someone-else'
+  expect((await supertest(app).get(path)).status).toBe(401)
+  expect(service.listJournalTagUsage).not.toHaveBeenCalled()
+  const response = await supertest(app).get(path).set('Authorization', 'Bearer accepted')
+  expect(response.status).toBe(200)
+  expect(response.headers['cache-control']).toBe('private, no-store')
+  expect(response.body).toEqual({ success: true, data: [{ value: 'Café', count: 2 }] })
+  expect(service.listJournalTagUsage).toHaveBeenCalledWith('session-owner')
+  expect(isAllowedWhenReadOnly('GET', '/journal/tags')).toBe(true)
 })
 
 test('query coercion, PATCH omission, version and identifier validation', async () => {

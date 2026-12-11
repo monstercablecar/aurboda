@@ -4,6 +4,7 @@ import { useState } from 'preact/hooks'
 import { PersonForm } from '../pages/People/PersonForm'
 import { createPerson, fetchPeopleOptions } from '../state/api/people'
 import { privateLinks } from '../state/api/private-links'
+import { useDebounced } from './useDebounced'
 
 export function PrivateActivityPeople({
   activityId,
@@ -14,11 +15,16 @@ export function PrivateActivityPeople({
 }) {
   const client = useQueryClient(),
     [adding, setAdding] = useState(false)
+  const [search, setSearch] = useState('')
+  const searchTerm = useDebounced(search, 180)
   const linked = useQuery({
     queryKey: ['activity-private-people', activityId, [...activityIds].sort().join(',')],
     queryFn: () => privateLinks.people(activityId, activityIds),
   })
-  const targets = useQuery({ queryKey: ['private-link-targets'], queryFn: () => privateLinks.targets() })
+  const targets = useQuery({
+    queryKey: ['private-link-targets', searchTerm],
+    queryFn: () => privateLinks.targets(searchTerm),
+  })
   const options = useQuery({ queryKey: ['people-options'], queryFn: fetchPeopleOptions, enabled: adding })
   const save = useMutation({
     mutationFn: (ids: string[]) => privateLinks.setPeople(activityId, ids, activityIds),
@@ -54,6 +60,10 @@ export function PrivateActivityPeople({
           </button>{' '}
         </span>
       ))}
+      <label>
+        Find a person{' '}
+        <input type="search" value={search} onInput={(event) => setSearch(event.currentTarget.value)} />
+      </label>
       <label>
         Add person{' '}
         <select
