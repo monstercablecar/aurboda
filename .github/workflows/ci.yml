@@ -109,6 +109,26 @@ jobs:
       - name: Test fork Android release controls
         run: python3 -m unittest discover -s scripts -p 'fork_android_release_test.py'
 
+      - name: Preload pinned Testcontainers images
+        shell: bash
+        run: |
+          set -euo pipefail
+          preload() {
+            local image="$1" digest="$2" registry source
+            for registry in mirror.gcr.io docker.io; do
+              source="$registry/${image%:*}@$digest"
+              if docker pull "$source"; then
+                docker tag "$source" "$image"
+                return 0
+              fi
+            done
+            echo "::error::Could not pull $image from either registry"
+            return 1
+          }
+          # Match global-setup.ts and the Ryuk version in the locked Testcontainers package.
+          preload postgis/postgis:16-3.4-alpine sha256:681931a625df344215e9b8998bf34daf146b6a395ceacee4439eb9c85869239f
+          preload testcontainers/ryuk:0.14.0 sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0
+
       - name: Run backend tests
         run: pnpm --filter aurboda-backend test
 
