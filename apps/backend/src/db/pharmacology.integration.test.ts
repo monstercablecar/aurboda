@@ -45,6 +45,100 @@ describe('pharmacology database and service integration', () => {
   afterAll(stopTestDb)
   beforeEach(cleanTestDb)
 
+  test('atomically records one outcome when two yesterday prompts submit the same item', async () => {
+    const user = getTestUser()
+    const alpha = await createSubstance(user, substance('Concurrent dose'))
+    const regimen = await createRegimen(user, {
+      name: 'Concurrent stack',
+      schedule: { type: 'daily' },
+      status: 'active',
+      sort_order: 0,
+      reminder: { enabled: false, minutes_before: [] },
+      items: [{ substance_id: alpha.id, dose: 10, dose_unit: 'mg', sort_order: 0, paused: false }],
+    })
+    const input = {
+      administered_at: '2026-11-09T15:00:00Z',
+      occurrence_date: '2026-11-09',
+      timezone: 'America/Denver',
+      idempotency_key: 'yesterday-log',
+      items: [
+        {
+          item_id: regimen.items[0].id,
+          dose: 10,
+          dose_unit: 'mg',
+          status: 'taken' as const,
+          side_effects: [],
+        },
+      ],
+    }
+    const missed = {
+      ...input,
+      idempotency_key: 'yesterday-missed',
+      items: [{ item_id: regimen.items[0].id, status: 'skipped' as const, side_effects: [] }],
+    }
+    const [takenEvents, missedEvents] = await Promise.all([
+      confirmRegimenItems(user, regimen.id, input),
+      confirmRegimenItems(user, regimen.id, missed),
+    ])
+    expect([takenEvents?.length, missedEvents?.length].sort()).toEqual([0, 1])
+    const winner = takenEvents?.length ? input : missed
+    expect(await confirmRegimenItems(user, regimen.id, winner)).toEqual(
+      takenEvents?.length ? takenEvents : missedEvents,
+    )
+    expect(await listAdministrations(user)).toHaveLength(1)
+
+    // Ordinary confirmations can still record another actual administration on the same day.
+    await confirmRegimenItems(user, regimen.id, {
+      ...input,
+      occurrence_date: undefined,
+      idempotency_key: 'another-dose',
+    })
+    expect(await listAdministrations(user)).toHaveLength(2)
+  })
+
+  test('guards the preceding evening after a bedtime outcome recorded past midnight', async () => {
+    const user = getTestUser()
+    const alpha = await createSubstance(user, substance('Bedtime dose'))
+    const regimen = await createRegimen(user, {
+      name: 'Bedtime guard',
+      schedule: { type: 'daily' },
+      status: 'active',
+      sort_order: 0,
+      reminder: { enabled: false, minutes_before: [] },
+      items: [
+        {
+          substance_id: alpha.id,
+          dose: 10,
+          dose_unit: 'mg',
+          scheduled_local_time: '22:00',
+          sort_order: 0,
+          paused: false,
+        },
+      ],
+    })
+    const input = {
+      administered_at: '2026-11-10T08:15:00Z',
+      timezone: 'America/Denver',
+      idempotency_key: 'bedtime',
+      items: [
+        {
+          item_id: regimen.items[0].id,
+          dose: 10,
+          dose_unit: 'mg',
+          status: 'taken' as const,
+          side_effects: [],
+        },
+      ],
+    }
+    const original = await confirmRegimenItems(user, regimen.id, input)
+    const yesterday = { ...input, occurrence_date: '2026-11-09', idempotency_key: 'yesterday' }
+    expect(await confirmRegimenItems(user, regimen.id, yesterday)).toEqual([])
+    await expect(
+      confirmRegimenItems(user, regimen.id, { ...yesterday, occurrence_date: '2026-11-10' }),
+    ).rejects.toThrow('Choose a time that belongs to the scheduled regimen day.')
+    expect(await listAdministrations(user)).toEqual(original)
+  })
+
   test('seeds chamomile and meditation ahead of ketamine without duplicating defaults', async () => {
     const user = getTestUser()
     await query(user, pharmacologyTables.treatment_types_seed)

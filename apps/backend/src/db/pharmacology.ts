@@ -488,6 +488,41 @@ export const localDateForInstant = (timestamp: string | Date, timezone: string):
   return `${value.year}-${value.month}-${value.day}`
 }
 
+type OutcomeTime = Pick<AdministrationEvent, 'administered_at' | 'scheduled_at'>
+
+const hourAt = (instant: string, timezone: string): number =>
+  Number(
+    new Intl.DateTimeFormat('en-CA', { timeZone: timezone, hour: 'numeric', hourCycle: 'h23' }).format(
+      new Date(instant),
+    ),
+  )
+
+export const completionDate = (event: OutcomeTime, item: RegimenItem, timezone: string): string => {
+  const actualDay = localDateForInstant(event.administered_at, timezone)
+  const scheduledHour = event.scheduled_at
+    ? hourAt(event.scheduled_at, timezone)
+    : Number(item.scheduled_local_time?.split(':')[0] ?? -1)
+  if (scheduledHour >= 18 && hourAt(event.administered_at, timezone) < 6) {
+    return Temporal.PlainDate.from(actualDay).subtract({ days: 1 }).toString()
+  }
+  return actualDay
+}
+
+export const regimenItemTime = (regimen: Regimen, item: RegimenItem): string | null | undefined =>
+  (item.schedule_override ?? regimen.schedule).type === 'interval'
+    ? item.scheduled_local_time
+    : (item.scheduled_local_time ?? regimen.reminder?.scheduled_local_time)
+
+export const regimenOutcomeDate = (
+  event: OutcomeTime,
+  item: RegimenItem,
+  timezone: string,
+  useScheduledDate: boolean,
+): string =>
+  useScheduledDate && event.scheduled_at
+    ? localDateForInstant(event.scheduled_at, timezone)
+    : completionDate(event, item, timezone)
+
 const metricUnitKey = (unit: string): string =>
   unit
     .toLowerCase()
@@ -778,6 +813,54 @@ export const voidAdministration = async (
     return administrationFromRow(result.rows[0])
   })
 
+const existingRegimenOutcomes = async (
+  tx: DbTarget,
+  regimen: Regimen,
+  input: ConfirmRegimenBody,
+  occurrenceDate: string,
+): Promise<AdministrationEvent[]> => {
+  const zone = regimen.reminder?.timezone ?? input.timezone
+  const result = await query(
+    tx,
+    `WITH bounds AS (
+      SELECT ($2::date::timestamp AT TIME ZONE $3) AS day_start,
+        (($2::date + 1)::timestamp AT TIME ZONE $3) AS next_day,
+        (($2::date + 1 + time '06:00') AT TIME ZONE $3) AS bedtime_end
+    )
+    SELECT ${ADMIN_COLUMNS} FROM administration_events CROSS JOIN bounds
+    WHERE regimen_item_id = ANY($1::uuid[]) AND deleted_at IS NULL AND status <> 'entered_in_error'
+      AND ((administered_at >= day_start AND administered_at < bedtime_end)
+        OR (scheduled_at >= day_start AND scheduled_at < next_day))
+    ORDER BY administered_at DESC, created_at DESC`,
+    [input.items.map((item) => item.item_id), occurrenceDate, zone],
+  )
+  return result.rows.map(administrationFromRow)
+}
+
+const insertRegimenOutcome = (
+  tx: DbTarget,
+  item: RegimenItem,
+  input: ConfirmRegimenBody,
+  selected: ConfirmRegimenBody['items'][number],
+  idempotency_key: string,
+) =>
+  insertAdministration(tx, {
+    substance_id: item.substance_id,
+    regimen_item_id: item.id,
+    administered_at: input.administered_at,
+    scheduled_at: input.scheduled_at,
+    timezone: input.timezone,
+    dose: selected.dose ?? (exposureStatus(selected.status) ? item.dose : null),
+    dose_unit: selected.dose_unit ?? (exposureStatus(selected.status) ? item.dose_unit : null),
+    route: selected.route ?? item.route,
+    status: selected.status,
+    source: 'regimen_confirmation',
+    reason: selected.reason,
+    notes: selected.notes,
+    side_effects: selected.side_effects,
+    idempotency_key,
+  })
+
 export const confirmRegimenItems = async (
   user: string,
   regimenId: string,
@@ -787,28 +870,35 @@ export const confirmRegimenItems = async (
     const regimen = await getRegimen(tx, regimenId)
     if (!regimen) return null
     const byId = new Map(regimen.items.map((item) => [item.id, item]))
+    const occurrenceDate = input.occurrence_date
+    const zone = regimen.reminder?.timezone ?? input.timezone
+    // This read and the inserts share the same advisory-lock-protected transaction.
+    const prior = occurrenceDate ? await existingRegimenOutcomes(tx, regimen, input, occurrenceDate) : []
     const events: AdministrationEvent[] = []
     for (const selected of input.items) {
       const item = byId.get(selected.item_id)
       if (!item) throw new Error(`Regimen item ${selected.item_id} does not belong to regimen ${regimenId}`)
-      const result = await insertAdministration(tx, {
-        substance_id: item.substance_id,
-        regimen_item_id: item.id,
-        administered_at: input.administered_at,
-        scheduled_at: input.scheduled_at,
-        timezone: input.timezone,
-        dose: selected.dose ?? (exposureStatus(selected.status) ? item.dose : null),
-        dose_unit: selected.dose_unit ?? (exposureStatus(selected.status) ? item.dose_unit : null),
-        route: selected.route ?? item.route,
-        status: selected.status,
-        source: 'regimen_confirmation',
-        reason: selected.reason,
-        notes: selected.notes,
-        side_effects: selected.side_effects,
-        idempotency_key: `${input.idempotency_key}:${item.id}`,
-      })
+      const idempotencyKey = `${input.idempotency_key}:${item.id}`
+      if (occurrenceDate) {
+        const configured = { ...item, scheduled_local_time: regimenItemTime(regimen, item) }
+        const outcomeDay = (event: OutcomeTime) =>
+          regimenOutcomeDate(event, configured, zone, Boolean(regimen.reminder?.timezone))
+        if (outcomeDay(input) !== occurrenceDate) {
+          throw new Error('Choose a time that belongs to the scheduled regimen day.')
+        }
+        const existing = prior.filter(
+          (event) => event.regimen_item_id === item.id && outcomeDay(event) === occurrenceDate,
+        )
+        if (existing.length > 0) {
+          const retry = existing.find((event) => event.idempotency_key === idempotencyKey)
+          if (retry && !events.some((event) => event.id === retry.id)) events.push(retry)
+          continue
+        }
+      }
+      const result = await insertRegimenOutcome(tx, item, input, selected, idempotencyKey)
       if (result.created) await recomputeExposureProjection(tx, result.event)
       events.push(result.event)
+      if (occurrenceDate) prior.push(result.event)
     }
     return events
   })
