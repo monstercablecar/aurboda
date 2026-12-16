@@ -11,9 +11,9 @@ import { format, isSameDay, subDays } from 'date-fns'
 
 import { scheduleLine } from './schedule-form'
 
-/** "Every day at 08:00 and 21:00", "Weekdays at 07:30, from Dec 1, 2026 to Jan 31, 2027". */
-export const checkInScheduleLine = (schedule: Schedule, locale?: string): string => {
-  const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' })
+/** "Every day at 08:00 and 21:00", "Weekdays at 07:30, from 1 December 2026 to 31 January 2027". */
+export const checkInScheduleLine = (schedule: Schedule): string => {
+  const dates = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' })
   const day = (date: string) => dates.format(new Date(`${date}T00:00:00Z`))
   const base = scheduleLine(schedule.times, schedule.weekdays)
   if (schedule.start_date && schedule.end_date) {

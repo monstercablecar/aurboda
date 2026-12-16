@@ -49,7 +49,7 @@ export interface GarminPushDeps {
   probeGrant: (user: string) => Promise<GarminGrantProbe>
   /** Drops the grant, the mapping and the push sync states without calling Garmin. */
   forgetGrant: (user: string) => Promise<void>
-  updateGrantScopes: (user: string, scopes: string[]) => Promise<unknown>
+  updateGrantScopes: (user: string, scopes: string[]) => Promise<boolean>
   auditInfo: typeof auditInfo
   auditWarn: typeof auditWarn
   auditError: typeof auditError
@@ -216,7 +216,7 @@ const handlePermissionsChange = async (deps: GarminPushDeps, user: string, items
   const latest = items.findLast((item) => Array.isArray(item.permissions))
   if (!latest) return
   const permissions = (latest.permissions as unknown[]).filter((p): p is string => typeof p === 'string')
-  await deps.updateGrantScopes(user, permissions)
+  if (!(await deps.updateGrantScopes(user, permissions))) return
   await deps.auditInfo(user, 'auth', 'Garmin: shared data changed', { permissions })
 }
 

@@ -276,10 +276,34 @@ const runPlan = async (
 
 export type ImportReportsOutcome = { data: ImportReportsResult } | { error: string }
 
+// Serialize writes per account in this server process. A retry must plan against
+// the previous write, even if the client disconnected while waiting for it.
+const pendingImports = new Map<string, Promise<void>>()
+
 export const importReports = async (
   user: string,
   body: ImportReportsBody,
   catalog: StoredMetricCatalog = loadMetricCatalog(),
+): Promise<ImportReportsOutcome> => {
+  if (body.dry_run) return runImport(user, body, catalog)
+  const previous = pendingImports.get(user)
+  const result = Promise.resolve(previous).then(() => runImport(user, body, catalog))
+  const pending = result.then(
+    () => {},
+    () => {},
+  )
+  pendingImports.set(user, pending)
+  try {
+    return await result
+  } finally {
+    if (pendingImports.get(user) === pending) pendingImports.delete(user)
+  }
+}
+
+const runImport = async (
+  user: string,
+  body: ImportReportsBody,
+  catalog: StoredMetricCatalog,
 ): Promise<ImportReportsOutcome> => {
   const records = parseTable(body.text)
   const dataRowCount = records.length - (body.mapping.has_header ? 1 : 0)
