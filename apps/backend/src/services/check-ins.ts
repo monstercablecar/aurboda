@@ -1313,10 +1313,10 @@ export const getCheckInAdherence = async (
       return { date, ...counts }
     },
   )
-  const answered = checkIns.filter(
-    (checkIn) =>
-      checkIn.status === 'answered' && checkIn.answered_at >= windowStart && checkIn.answered_at < windowEnd,
-  )
+  const answered = checkIns.filter((checkIn) => {
+    const at = checkIn.scheduled_for ?? checkIn.answered_at
+    return checkIn.status === 'answered' && at >= windowStart && at < windowEnd
+  })
   return ok({
     answered_check_ins: answered.length,
     days,

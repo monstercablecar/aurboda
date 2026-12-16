@@ -36,6 +36,16 @@ describe('importReports integration', () => {
     await cleanTestDb()
   })
 
+  test('simultaneous retries plan against the first completed import', async () => {
+    const user = getTestUser()
+    const results = await Promise.all([
+      importReports(user, wideBody(sheet)),
+      importReports(user, wideBody(sheet)),
+    ])
+    expect(results.map((result) => 'data' in result && result.data.summary.entries_new)).toEqual([2, 0])
+    expect((await queryReports(user, {})).data).toHaveLength(1)
+  })
+
   test('a dry run writes nothing', async () => {
     const user = getTestUser()
     const result = await importReports(user, wideBody(sheet, true))

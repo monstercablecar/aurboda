@@ -466,6 +466,14 @@ describe('getCheckInAdherence', () => {
       { date: '2026-11-04', done: 1, unrecorded: 0, skipped: 0, upcoming: 1 },
     ])
     expect(adherence.totals).toEqual({ done: 3, unrecorded: 3, skipped: 1, upcoming: 1 })
+    const onDay = async (date: string) =>
+      unwrap(await getCheckInAdherence(deps, USER, form.id, { from: date, to: date }))
+    // Two slots filled retrospectively on the fourth belong only to the second.
+    expect(await onDay('2026-11-02')).toMatchObject({
+      answered_check_ins: 2,
+      questions: [{ answered: 2 }, { answered: 1 }, { answered: 1 }],
+    })
+    expect((await onDay('2026-11-04')).answered_check_ins).toBe(1)
     expect(adherence.answered_check_ins).toBe(3)
     expect(adherence.questions).toEqual([
       { answered: 3, key: 'vitamin_d', prompt: 'Vitamin D' },

@@ -399,6 +399,20 @@ describe('lifecycle', () => {
     expect(deps.forgetGrant).not.toHaveBeenCalled()
   })
 
+  test('replayed permissions do not announce another change', async () => {
+    const deps = makeDeps()
+    deps.updateGrantScopes.mockResolvedValueOnce(false)
+    const result = await receive(deps, { userPermissionsChange: [{ permissions: [], userId: GARMIN_USER }] })
+    await result.process!()
+    expect(deps.updateGrantScopes).toHaveBeenCalledWith('alice', [])
+    expect(deps.auditInfo).not.toHaveBeenCalledWith(
+      'alice',
+      'auth',
+      'Garmin: shared data changed',
+      expect.anything(),
+    )
+  })
+
   test('a permissions change is stored as the grant scopes and audited by name', async () => {
     const deps = makeDeps()
     const result = await receive(deps, {

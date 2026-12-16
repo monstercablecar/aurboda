@@ -220,6 +220,8 @@ most 366 days; default the 30 days up to the form's current day):
   window (`answered_check_ins`, scheduled or not) answered it with something other than 0 or no;
   for a routine, how often each item was taken.
 
+Scheduled answers count on the local day of their slot, even when filled in later. Unscheduled answers count on the local day they were recorded.
+
 Schedules are not versioned: past days are read against the form's **current** schedule, so a
 changed schedule changes how earlier days count. Slots before the form was created count only when
 a check-in took them. A form without a schedule has no slots, only its answer counts.
