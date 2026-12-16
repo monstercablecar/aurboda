@@ -35,3 +35,12 @@ The GitHub updater accepts HTTPS release URLs only from its own configured repos
 Release only from clean public source. Never build a public APK from a private deployment checkout, include private features or operational files, upload signing material as an artifact, or modify upstream/Docker publication guards as part of an APK release. The existing server deployment and its data are separate from this pipeline.
 
 Run `python3 -m unittest discover -s scripts -p 'fork_android_release_test.py'` and the Android suite before release. For a release rehearsal, use a disposable emulator; physical device permission, background synchronization and first-install migration remain separate checks.
+
+## Optional self-hosted updates
+
+For a separate, privately signed GitHub-flavor build, set `VERSION_JSON_URL` to
+`https://app.example.org/api/admin/android-updates/version.json`, replacing the example origin with your own HTTPS server. The existing public release workflow stays on GitHub. Store builds use their store. Keep the signing key, server configuration and APK outside the repository.
+
+Mount a directory read-only at `/opt/aurboda-updates` on the backend. Provide `aurboda.apk` and a `version.json` object with a positive integer `versionCode`, matching `versionName` such as `1.0.42` for code 42, lowercase hexadecimal `sha256`, and byte count `size` (at most 200 MiB). Replace the APK atomically before replacing the manifest. Only administrators can retrieve either file.
+
+Install the first compatible build from Settings → Android updates in a signed-in administrator browser. Use the same package and signing key and a higher version code for subsequent builds. The app checks when open and signed in to the configured origin, then every six hours while active. Failed checks retry after 30 minutes. It verifies the file size, digest, package, version and signer before offering installation. Android requires confirmation.

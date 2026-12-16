@@ -294,7 +294,7 @@ fun AurbodaApp(
     }
   }
 
-  SelfUpdate(ktorHttpClient)
+  SelfUpdate(ktorHttpClient, if (appState.currentScreen == AppScreen.Main) appState.credentials else null)
 
   when (appState.currentScreen) {
     AppScreen.Login -> {

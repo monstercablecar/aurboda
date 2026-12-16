@@ -10,6 +10,7 @@ import type {
 } from '../../state/api'
 
 import { AiConnectionsSettings } from '../../components/AiConnectionsSettings'
+import { AndroidUpdate } from '../../components/AndroidUpdate'
 import { AvatarSettings } from '../../components/AvatarSettings'
 import { ConnectedApps } from '../../components/ConnectedApps'
 import { CustomRemindersSettings } from '../../components/CustomRemindersSettings'
@@ -447,6 +448,7 @@ export function Settings() {
       </section>
 
       <ConnectedApps />
+      <AndroidUpdate />
       <DeleteAccountSettings />
     </div>
   )
