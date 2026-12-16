@@ -1,5 +1,4 @@
 import type {
-  AdministrationEvent,
   ConfirmRegimenBody,
   CreateAdministrationBody,
   CreateContextEventBody,
@@ -46,23 +45,6 @@ const isoWeekday = (localDate: string): number => {
 const inRange = (rule: ScheduleRule, localDate: string): boolean =>
   (!('start_date' in rule) || !rule.start_date || localDate >= rule.start_date) &&
   (!('end_date' in rule) || !rule.end_date || localDate <= rule.end_date)
-
-const timeZoneParts = (instant: Date, timezone: string): Record<string, number> =>
-  Object.fromEntries(
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    })
-      .formatToParts(instant)
-      .filter((part) => part.type !== 'literal')
-      .map((part) => [part.type, Number(part.value)]),
-  )
 
 export const localDateTimeToInstant = (localDate: string, localTime: string, timezone: string): Date => {
   return new Date(
@@ -242,21 +224,7 @@ const dueState = (statuses: string[], dueCount: number, future: boolean): DueSta
   return 'confirmed'
 }
 
-export const completionDate = (
-  event: AdministrationEvent,
-  item: Regimen['items'][number],
-  timezone: string,
-): string => {
-  const actual = new Date(event.administered_at)
-  const date = db.localDateForInstant(actual, timezone)
-  const scheduledHour = event.scheduled_at
-    ? timeZoneParts(new Date(event.scheduled_at), timezone).hour
-    : Number(item.scheduled_local_time?.split(':')[0] ?? -1)
-  if (scheduledHour >= 18 && timeZoneParts(actual, timezone).hour < 6) {
-    return new Date(dateNumber(date) - 86_400_000).toISOString().slice(0, 10)
-  }
-  return date
-}
+export { completionDate } from '../db/pharmacology.ts'
 
 export const getToday = async (
   user: string,
@@ -307,10 +275,7 @@ export const getToday = async (
     const regimenTimezone = regimen.reminder?.timezone ?? timezone
     const items = dueItems(regimen, localDate, regimenTimezone).map((item) => {
       const rule = item.schedule_override ?? regimen.schedule
-      const time =
-        rule.type === 'interval'
-          ? item.scheduled_local_time
-          : (item.scheduled_local_time ?? regimen.reminder?.scheduled_local_time)
+      const time = db.regimenItemTime(regimen, item)
       return {
         ...item,
         scheduled_local_time: time,
@@ -329,9 +294,8 @@ export const getToday = async (
           item &&
           !event.deleted_at &&
           event.status !== 'entered_in_error' &&
-          (regimen.reminder?.timezone && event.scheduled_at
-            ? db.localDateForInstant(new Date(event.scheduled_at), regimenTimezone)
-            : completionDate(event, item, regimenTimezone)) === localDate
+          db.regimenOutcomeDate(event, item, regimenTimezone, Boolean(regimen.reminder?.timezone)) ===
+            localDate
         )
       })
       .sort(

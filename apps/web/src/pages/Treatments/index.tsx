@@ -146,8 +146,15 @@ export function Treatments() {
   const view = viewForQuery(query.view, query.action)
   const [currentDate, setCurrentDate] = useState(localDateKey)
   useEffect(() => {
-    const timer = window.setInterval(() => setCurrentDate(localDateKey()), 60_000)
-    return () => window.clearInterval(timer)
+    const refreshDate = () => setCurrentDate(localDateKey())
+    const timer = window.setInterval(refreshDate, 60_000)
+    window.addEventListener('focus', refreshDate)
+    document.addEventListener('visibilitychange', refreshDate)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshDate)
+      document.removeEventListener('visibilitychange', refreshDate)
+    }
   }, [])
   const date = query.date || currentDate
   const [feedback, setFeedback] = useState<{ message: string; tone: 'success' | 'error' } | null>(null)
@@ -195,6 +202,7 @@ export function Treatments() {
               action: undefined,
               assessment: undefined,
               context: undefined,
+              date: query.action === 'confirm-yesterday' ? undefined : query.date,
               regimen: undefined,
               substance: undefined,
               treatment: undefined,
@@ -223,7 +231,9 @@ export function Treatments() {
         </div>
       )}
       <div class="treatments-view">
-        {view === 'today' && <TodayView date={date} notify={notify} timezone={timezone} />}
+        {view === 'today' && (
+          <TodayView date={date} notify={notify} showYesterday={date === currentDate} timezone={timezone} />
+        )}
         {view === 'journal' && <JournalView notify={notify} timezone={timezone} />}
         {view === 'library' && <LibraryView notify={notify} />}
         {view === 'insights' && <InsightsView notify={notify} timezone={timezone} />}

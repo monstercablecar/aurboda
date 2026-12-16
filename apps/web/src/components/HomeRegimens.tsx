@@ -2,7 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'preact/hooks'
 
 import { localDateKey, treatmentUrl } from '../pages/Treatments/model'
-import { fetchPharmacologyToday, fetchUserSettings } from '../state/api'
+import { regimenPlanQuery } from '../pages/Treatments/regimen-plan'
+import { YesterdayRegimens } from '../pages/Treatments/YesterdayRegimens'
+import { fetchUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { usePageVisibility } from './usePageVisibility'
 import './HomeRegimens.css'
@@ -41,8 +43,7 @@ export function HomeRegimens() {
 
   const plan = useQuery({
     enabled: loggedIn && visible,
-    queryFn: () => fetchPharmacologyToday({ date, timezone }),
-    queryKey: ['pharmacology', 'today', date, timezone],
+    ...regimenPlanQuery(date, timezone),
     refetchInterval: 60_000,
     refetchOnWindowFocus: 'always',
   })
@@ -51,6 +52,7 @@ export function HomeRegimens() {
   return (
     <section class="home-regimens" aria-labelledby="home-regimens-title">
       <h2 id="home-regimens-title">Regimens</h2>
+      <YesterdayRegimens date={date} timezone={timezone} />
       {plan.isLoading ? (
         <p role="status">Loading regimens…</p>
       ) : plan.isError ? (
