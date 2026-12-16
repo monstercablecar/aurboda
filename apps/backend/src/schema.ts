@@ -112,6 +112,7 @@ export const tableCreationOrder = [
   'time_series_indexes',
   'time_series_updated_at',
   'activity_type_definitions',
+  'activity_type_definitions_timers',
   'activity_type_definitions_indexes',
   'activity_type_definitions_seed',
   'activities',

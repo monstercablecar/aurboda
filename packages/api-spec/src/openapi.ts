@@ -24,7 +24,15 @@ import {
   recoveryRequestResponseSchema,
   verifyEmailBodySchema,
 } from './schemas/account-recovery.ts'
-import { activitiesResponseSchema } from './schemas/activities.ts'
+import {
+  activitiesResponseSchema,
+  runningActivitiesResponseSchema,
+  startActivityBodySchema,
+  stopActivityBodySchema,
+  addActivityResponseSchema,
+  updateActivityResponseSchema,
+  activityConflictErrorSchema,
+} from './schemas/activities.ts'
 import {
   activityTypeCatalogQuerySchema,
   activityTypeCatalogResponseSchema,
@@ -92,6 +100,7 @@ import {
   goalHistoryQuerySchema,
   goalHistoryResponseSchema,
   goalsProgressResponseSchema,
+  goalStreaksResponseSchema,
 } from './schemas/goals.ts'
 import { homeAssistantEntitiesResponseSchema } from './schemas/home-assistant.ts'
 import {
@@ -686,6 +695,81 @@ const openApiDocument = createDocument({
         },
         summary: 'Get public challenge standings',
         tags: ['Challenges'],
+      },
+    },
+    '/goals/streaks': {
+      get: {
+        security: [{ bearerAuth: [] }],
+        summary: 'Get goal streaks',
+        tags: ['Goals'],
+        responses: {
+          200: {
+            description: 'Successful response',
+            content: { 'application/json': { schema: goalStreaksResponseSchema } },
+          },
+        },
+      },
+    },
+    '/activities/running': {
+      get: {
+        security: [{ bearerAuth: [] }],
+        summary: 'List running activities',
+        tags: ['Activities'],
+        responses: {
+          200: {
+            description: 'Successful response',
+            content: { 'application/json': { schema: runningActivitiesResponseSchema } },
+          },
+        },
+      },
+    },
+    '/activities/start': {
+      post: {
+        security: [{ bearerAuth: [] }],
+        summary: 'Start an activity timer',
+        tags: ['Activities'],
+        requestBody: { content: { 'application/json': { schema: startActivityBodySchema } } },
+        responses: {
+          200: {
+            description: 'Successful response',
+            content: { 'application/json': { schema: addActivityResponseSchema } },
+          },
+          400: {
+            description: 'Invalid activity',
+            content: { 'application/json': { schema: errorResponseSchema } },
+          },
+          409: {
+            description: 'Activity conflict',
+            content: { 'application/json': { schema: activityConflictErrorSchema } },
+          },
+        },
+      },
+    },
+    '/activities/{id}/stop': {
+      post: {
+        security: [{ bearerAuth: [] }],
+        summary: 'Stop an activity timer',
+        tags: ['Activities'],
+        requestParams: { path: z.object({ id: z.string().uuid() }) },
+        requestBody: { content: { 'application/json': { schema: stopActivityBodySchema } } },
+        responses: {
+          200: {
+            description: 'Successful response',
+            content: { 'application/json': { schema: updateActivityResponseSchema } },
+          },
+          400: {
+            description: 'Invalid activity',
+            content: { 'application/json': { schema: errorResponseSchema } },
+          },
+          409: {
+            description: 'Activity conflict',
+            content: { 'application/json': { schema: activityConflictErrorSchema } },
+          },
+          404: {
+            description: 'Activity not found',
+            content: { 'application/json': { schema: errorResponseSchema } },
+          },
+        },
       },
     },
     '/activities': {

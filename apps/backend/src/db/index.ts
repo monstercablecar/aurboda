@@ -1,3 +1,4 @@
+export { getFirstMetricDay, getFirstActivityDay } from './first-day.ts'
 export type {
   Activity,
   ActivityUpdate,
@@ -183,6 +184,7 @@ export {
   fetchCategoryMap,
   getOverlappingActivities,
   getOverrideForActivity,
+  getRunningActivities,
   getSleepSessions,
   hardDeleteActivitiesByExternalIdPrefix,
   hardDeleteActivitiesBySource,
@@ -853,6 +855,7 @@ export {
   listNotifications,
   type ListNotificationsOptions,
   listOpenNotifications,
+  listUnreadNotificationsByType,
   markAllNotificationsRead,
   markNotificationRead,
   markNotificationsReadByType,

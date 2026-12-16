@@ -49,6 +49,8 @@ describe('isMutatingMcpTool', () => {
     'resend_post_updates',
     'hide_public_tag_post',
     'unhide_public_tag_post',
+    'start_activity',
+    'stop_activity',
   ])('%s mutates', (name) => {
     expect(isMutatingMcpTool(name)).toBe(true)
   })
@@ -63,6 +65,7 @@ describe('isMutatingMcpTool', () => {
     'preview_challenge',
     'match_routes',
     'export_article_markdown',
+    'list_running_activities',
   ])('%s reads', (name) => {
     expect(isMutatingMcpTool(name)).toBe(false)
   })

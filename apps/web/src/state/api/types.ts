@@ -12,6 +12,7 @@ import type {
   Report as ApiReport,
   DataSchemaDefinition,
   DeductionRuleMode,
+  Timer,
 } from '@aurboda/api-spec'
 
 // Frontend types with Date objects (converted from API string types)
@@ -29,6 +30,7 @@ export interface ActivityTypeDefinition {
   data_schema?: DataSchemaDefinition
   /** Snake-case name of the parent activity type, if this type is a child. */
   parent_type?: string
+  timers?: Timer[]
 }
 
 export interface DataFilter {
@@ -116,6 +118,11 @@ export interface Activity extends Omit<ApiActivity, 'start_time' | 'end_time'> {
    * tooltip line for hierarchy-collapsed bars.
    */
   collapsed_types?: { type: string; count: number }[]
+  /**
+   * Set only by the timeline on a running activity it draws up to now, whose `end_time` is then
+   * that display end and not a stored one.
+   */
+  running?: boolean
 }
 
 export interface ProductivityRecord extends Omit<ApiProductivityRecord, 'start_time' | 'end_time'> {

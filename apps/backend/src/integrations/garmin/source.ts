@@ -163,6 +163,8 @@ export const garminRoutedClient = ({
       (await usesKey(user, 'dailySummary'))
         ? personal.getDailySummary(user, date)
         : session.getDailySummary(user, date),
+    getHeartRateZones: async (user: string) =>
+      (await usesKey(user, 'heartRate')) ? personal.getHeartRateZones(user) : null,
     getHeartRate: async (user: string, date: Date) =>
       (await usesKey(user, 'heartRate'))
         ? personal.getHeartRate(user, date)

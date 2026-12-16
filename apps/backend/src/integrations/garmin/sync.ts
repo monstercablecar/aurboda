@@ -13,6 +13,8 @@ import {
 import { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
 import { importActivityExerciseSets } from './exercise-sets.ts'
 import { parseActivityFit } from './fit.ts'
+import { storeGarminHrZones } from './hr-zones-store.ts'
+import { garminHrZoneThresholds } from './hr-zones.ts'
 import {
   type GarminDataType,
   garminDataTypes,
@@ -105,6 +107,16 @@ const unsourcedResult = async (
   return null
 }
 
+const refreshZones = async (user: string, garmin: GarminClient, dataType: GarminDataType) => {
+  if (dataType === 'heartRate' && garmin.getHeartRateZones) {
+    try {
+      const zones = garminHrZoneThresholds(await garmin.getHeartRateZones(user))
+      if (zones) await storeGarminHrZones(user, zones)
+    } catch {
+      console.warn('Garmin zones unavailable. Keeping the last valid thresholds.')
+    }
+  }
+}
 export const syncGarminDataType = async (
   user: string,
   garmin: GarminClient,
@@ -139,6 +151,7 @@ export const syncGarminDataType = async (
 
     const { totalRecords, dayErrors } = await syncDateRange(user, garmin, dataType, startDate, now)
 
+    await refreshZones(user, garmin, dataType)
     const errorMessage = dayErrors > 0 ? `${dayErrors} day(s) had fetch errors` : undefined
     await upsertSyncState(user, {
       data_type: dataType,

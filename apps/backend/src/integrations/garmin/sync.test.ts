@@ -1,3 +1,5 @@
+import { storeGarminHrZones } from './hr-zones-store.ts'
+vi.mock('./hr-zones-store.ts', () => ({ storeGarminHrZones: vi.fn() }))
 import { subDays } from 'date-fns'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -71,6 +73,16 @@ const createMockGarmin = () => ({
   getActivityFile: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
   getBodyBattery: vi.fn().mockResolvedValue([]),
   getDailySummary: vi.fn().mockResolvedValue({}),
+  getHeartRateZones: vi.fn().mockResolvedValue([
+    {
+      sport: 'DEFAULT',
+      zone1Floor: 90,
+      zone2Floor: 110,
+      zone3Floor: 130,
+      zone4Floor: 150,
+      zone5Floor: 170,
+    },
+  ]),
   getHeartRate: vi.fn().mockResolvedValue({}),
   getHrv: vi.fn().mockResolvedValue({}),
   getIntensityMinutes: vi.fn().mockResolvedValue({}),
@@ -248,6 +260,8 @@ describe('syncGarminDataType', () => {
 
       expect(session.getSleep).toHaveBeenCalled()
       expect(personal.getSleep).not.toHaveBeenCalled()
+      expect(personal.getHeartRateZones).toHaveBeenCalledTimes(1)
+      expect(storeGarminHrZones).toHaveBeenCalledWith(user, { 1: 90, 2: 110, 3: 130, 4: 150, 5: 170 })
       expect(personal.getHeartRate).toHaveBeenCalled()
       expect(session.getHeartRate).not.toHaveBeenCalled()
     } finally {

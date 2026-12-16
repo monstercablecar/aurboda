@@ -242,6 +242,12 @@
   font-size: 0.9rem;
 }
 
+.goal-history-streak {
+  margin: -0.25rem 0 0.5rem;
+  font-size: 0.85rem;
+  color: var(--color-text-subtle);
+}
+
 .goal-history-status {
   color: #888;
   font-size: 0.9rem;

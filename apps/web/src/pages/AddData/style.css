@@ -193,6 +193,11 @@
   cursor: not-allowed;
 }
 
+.add-form-actions .btn-secondary {
+  padding: 0.5rem 1.5rem;
+  font-size: 0.9rem;
+}
+
 .add-form .form-hint {
   font-size: 0.8rem;
   color: #9ca3af;
@@ -388,4 +393,28 @@
 .add-form .add-strength-link {
   display: block;
   margin: 0 0 0.75rem;
+}
+
+.add-form .add-timer-label {
+  font-weight: 500;
+  font-size: 0.9rem;
+  color: var(--color-text-default);
+}
+
+.add-recent-types {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.add-recent-chip {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: 1.5rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.add-recent-chip[aria-pressed='true'] {
+  background: var(--color-primary);
+  color: white;
 }

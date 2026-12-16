@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { LegendCategory } from './legendCategories'
 import type { ChartItem, Orientation } from './types'
 
+import { RunningActivities } from '../../components/RunningActivities'
 import { updateUserSettings } from '../../state/api'
 import { packLanes } from '../../utils/lanePacking'
 import { CommentPanel, type CommentPanelState } from './CommentPanel'
@@ -1105,6 +1106,7 @@ export const Timeline = () => {
 
   return (
     <div class={`timeline-view${isFullscreen ? ' timeline-fullscreen' : ''}`}>
+      {!isFullscreen && <RunningActivities />}
       <TimelineControls
         orientation={orientation}
         setOrientation={setOrientation}

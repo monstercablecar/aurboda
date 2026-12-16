@@ -8,7 +8,12 @@ import { beforeEach, afterEach, expect, test, vi } from 'vitest'
 import { ImportCelebrationProvider } from '../../components/ImportCelebrationProvider'
 import { FitUpload } from './index'
 const upload = vi.hoisted(() => vi.fn())
-vi.mock('../../state/api', () => ({ uploadFitFile: upload }))
+vi.mock('../../state/api', () => ({
+  uploadFitFile: upload,
+  softDeleteActivity: vi.fn(),
+  startActivity: vi.fn(),
+  stopActivity: vi.fn(),
+}))
 vi.mock('../../components/ActivityTypePicker', () => ({ ActivityTypePicker: () => null }))
 vi.mock('../../components/MetricPicker', () => ({ MetricPicker: () => null }))
 let root: HTMLDivElement

@@ -58,6 +58,7 @@ export const MUTATING_MCP_TOOL_PREFIXES = [
   'share_',
   'skip_',
   'start_',
+  'stop_',
   'submit_',
   'test_reminder_',
   'sync_',

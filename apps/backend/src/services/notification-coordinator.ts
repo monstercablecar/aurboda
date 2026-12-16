@@ -112,7 +112,11 @@ export const deliverBrowserNotifications = async (
   }
   return sent
 }
-export const runNotificationTick = async (listUsers: () => Promise<string[]>, now = new Date()) => {
+export const runNotificationTick = async (
+  listUsers: () => Promise<string[]>,
+  now = new Date(),
+  extra: Array<(user: string) => Promise<unknown>> = [],
+) => {
   for (const user of await listUsers()) {
     for (const step of [
       () => deliverDueReminders(user, now),
@@ -121,6 +125,7 @@ export const runNotificationTick = async (listUsers: () => Promise<string[]>, no
       () => enqueuePeopleReminders(user, now),
       () => enqueueFormReminders(user),
       () => enqueueAdhdReminders(user, now),
+      ...extra.map((task) => () => task(user)),
       () => deliverBrowserNotifications(user, now),
     ]) {
       try {
@@ -136,7 +141,11 @@ export const runNotificationTick = async (listUsers: () => Promise<string[]>, no
     ).catch(() => {})
   }
 }
-export const createNotificationCoordinator = async (boss: PgBoss, listUsers: () => Promise<string[]>) => {
+export const createNotificationCoordinator = async (
+  boss: PgBoss,
+  listUsers: () => Promise<string[]>,
+  extra: Array<(user: string) => Promise<unknown>> = [],
+) => {
   setPeopleReminderSchedulerReady(false)
   setReminderSchedulerReady(false)
   setTreatmentCheckinSchedulerReady(false)
@@ -146,7 +155,7 @@ export const createNotificationCoordinator = async (boss: PgBoss, listUsers: () 
   await boss.createQueue('notification-coordinator')
   await boss.schedule('notification-coordinator', '* * * * *')
   await boss.work('notification-coordinator', { batchSize: 1, pollingIntervalSeconds: 10 }, async () =>
-    runNotificationTick(listUsers),
+    runNotificationTick(listUsers, new Date(), extra),
   )
   setPeopleReminderSchedulerReady(true)
   setReminderSchedulerReady(true)

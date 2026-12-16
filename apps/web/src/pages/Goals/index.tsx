@@ -6,8 +6,9 @@ import { type GoalHistoryRange, goalsUrl, parseRange } from '../../components/go
 import { goalLabel } from '../../components/goalFormat'
 import { GoalHistoryPanel } from '../../components/GoalHistoryPanel'
 import { goalFromQuery } from '../../components/goalPrefill'
-import { GoalProgressBar } from '../../components/GoalProgressBar'
 import { GoalsSettings } from '../../components/GoalsSettings'
+import { GoalStreakBar } from '../../components/GoalStreakBar'
+import { useGoalStreaks } from '../../components/useGoalStreaks'
 import { fetchGoalsProgress, fetchUserSettings, type Goal } from '../../state/api'
 import { auth } from '../../state/auth'
 import { newId } from '../../utils/uuid'
@@ -50,6 +51,11 @@ export function HealthGoals() {
     refetchInterval: 60000, // Refresh every minute
   })
 
+  const { data: goalStreaks } = useGoalStreaks({
+    enabled: !!isLoggedIn && !!userSettings?.goals?.length,
+    refetchInterval: 5 * 60_000,
+  })
+
   if (!isLoggedIn) {
     return (
       <div class="goals-page">
@@ -80,6 +86,7 @@ export function HealthGoals() {
   }
 
   const progressMap = new Map(goalsProgress?.map((p) => [p.id, p]) ?? [])
+  const completedDays = new Map(goalStreaks?.map((s) => [s.id, s.completed_days]) ?? [])
 
   const windowedGoals = goals.filter(isWindowed)
   const firstWindow = windowedGoals[0]?.window
@@ -120,7 +127,11 @@ export function HealthGoals() {
                   toggleGoal(goal.id)
                 }}
               >
-                <GoalProgressBar goal={progress} showWindow={!allSameWindow} />
+                <GoalStreakBar
+                  goal={progress}
+                  completedDays={completedDays.get(goal.id)}
+                  showWindow={!allSameWindow}
+                />
               </div>
               {isOpen && <GoalHistoryPanel goal={goal} range={range} onRangeChange={changeRange} />}
             </div>

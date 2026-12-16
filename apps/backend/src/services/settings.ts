@@ -103,11 +103,15 @@ const isStoredSettingsKey = (key: string): key is Exclude<keyof UpdateSettingsIn
   key !== 'goals' && key in updateSettingsInputSchema.shape
 
 /**
- * Priority: custom zones > age-based zones (from birth date) > default zones
+ * Priority: Garmin's zones when chosen and stored > custom zones > age-based zones (from birth date) > default zones
  */
 export const hrZonesFromSettings = (
   settings: UserSettings,
 ): { zones: HrZoneThresholds; source: HrZoneSource } => {
+  if (settings.hr_zone_source === 'garmin' && settings.garmin_hr_zones) {
+    return { source: 'garmin', zones: settings.garmin_hr_zones }
+  }
+
   if (settings.hr_zone_start) {
     return { source: 'custom', zones: settings.hr_zone_start }
   }
@@ -198,10 +202,13 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   feed_type_tag: true,
   food_sensitivity_map: true,
   garmin_disabled_data_types: true,
+  garmin_hr_zones: true,
+  goal_streak_reminders: true,
   hidden_pages: true,
   sidebar_order: true,
   home_assistant_entity_id: true,
   home_assistant_url: true,
+  hr_zone_source: true,
   item_icons: true,
   lastfm_username: true,
   maf_hr: true,
@@ -364,7 +371,7 @@ const buildErrorSettingsResponse = async (errorMessage: string): Promise<Setting
   }
 }
 
-const HR_SETTINGS_KEYS = ['hr_zone_start', 'birth_date', 'maf_hr'] as const
+const HR_SETTINGS_KEYS = ['hr_zone_start', 'hr_zone_source', 'birth_date', 'maf_hr'] as const
 
 export type HrSettingsChanged = (user: string) => void
 
@@ -457,9 +464,17 @@ const fireChangedHooks = (user: string, before: UserSettings, after: UserSetting
   if (displayNameOf(before) !== displayNameOf(after)) hooks.onProfileChanged?.(user)
 }
 
+/** Why an update the schema accepts is still refused: a broken dashboard, or Garmin zones chosen while none are stored. */
+const updateRefusal = async (user: string, data: UpdateSettingsInput): Promise<string | undefined> => {
+  if (data.hr_zone_source === 'garmin' && !(await getSettings(user)).garmin_hr_zones) {
+    return 'Garmin has not reported heart rate zones for this account'
+  }
+  return undefined
+}
+
 /**
  * `onHrSettingsChanged` fires when the update changes what the activity features depend on: the
- * effective HR zones (custom, or from the birth date) or the low-HR ceiling (`maf_hr`).
+ * effective HR zones (Garmin's when chosen, custom, or from the birth date) or the low-HR ceiling (`maf_hr`).
  * `onProfileChanged` fires when the update changes the display name.
  */
 export const validateAndUpdateSettings = async (
@@ -473,6 +488,8 @@ export const validateAndUpdateSettings = async (
     return buildErrorSettingsResponse(parsed.error.issues.map((e) => e.message).join('; '))
   }
 
+  const refusal = await updateRefusal(user, parsed.data)
+  if (refusal) return buildErrorSettingsResponse(refusal)
   if (parsed.data.goals !== undefined) {
     const newGoals = parsed.data.goals === null ? [] : parsed.data.goals
     await replaceGoals(user, newGoals)
