@@ -148,3 +148,53 @@ export const sleepDebtResponseSchema = createDataResponseSchema(sleepDebtSchema)
 })
 
 export type SleepDebtResponse = z.infer<typeof sleepDebtResponseSchema>
+
+export const sleepSourcePreferencesSchema = z
+  .object({
+    source_order: z.array(z.string().min(1).max(255)).max(32).default([]),
+    excluded_sources: z.array(z.string().min(1).max(255)).max(32).default([]),
+    allow_unlisted_fallback: z.boolean().default(true),
+    disagreement_minutes: z.number().min(0).max(240).default(30),
+  })
+  .meta({
+    id: 'SleepSourcePreferences',
+    description:
+      'Ordered sleep sources; empty order selects automatically by stable source identity. Exclusions affect derived analytics only. Fallback adds only wholly nonoverlapping sessions.',
+  })
+export type SleepSourcePreferences = z.infer<typeof sleepSourcePreferencesSchema>
+
+export const sleepComparisonQuerySchema = z
+  .object({ start: iso8601DateTimeSchema, end: iso8601DateTimeSchema })
+  .meta({ id: 'SleepComparisonQuery' })
+export type SleepComparisonQuery = z.infer<typeof sleepComparisonQuerySchema>
+export const sleepObservationSchema = z
+  .object({
+    id: z.string(),
+    source_key: z.string(),
+    activity_type: z.string(),
+    start_time: iso8601DateTimeSchema,
+    end_time: iso8601DateTimeSchema.nullable(),
+    total_sleep_minutes: z.number().nullable(),
+    time_in_bed_minutes: z.number().nullable(),
+    awake_minutes: z.number(),
+    unknown_minutes: z.number(),
+    conflicting_minutes: z.number(),
+    stages: z.array(sleepStageSegmentSchema),
+    included: z.boolean(),
+    reason: z.string(),
+    conflicts_with: z.array(z.string()),
+    meaningful_disagreement: z.boolean(),
+  })
+  .meta({ id: 'SleepObservation' })
+export const sleepComparisonSchema = z
+  .object({
+    preferences: sleepSourcePreferencesSchema,
+    sources: z.array(z.string()),
+    observations: z.array(sleepObservationSchema),
+  })
+  .meta({ id: 'SleepComparison' })
+export type SleepComparison = z.infer<typeof sleepComparisonSchema>
+export const sleepComparisonResponseSchema = createDataResponseSchema(sleepComparisonSchema).meta({
+  id: 'SleepComparisonResponse',
+})
+export type SleepComparisonResponse = z.infer<typeof sleepComparisonResponseSchema>

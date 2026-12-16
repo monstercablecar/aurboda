@@ -1,22 +1,20 @@
-# Docker images are tagged as:
-#   latest  - stable releases (from main branch)
-#   develop - development builds (from develop branch)
-# Change :latest to :develop below to use development builds.
-
 services:
   aurboda:
-    image: fiddur/aurboda:latest
+    build:
+      context: .
+      args:
+        BUILD_SHA: ${BUILD_SHA:-local}
     ports:
-      - '8080:80'
+      - '127.0.0.1:${APP_PORT:-8080}:80'
     environment:
       - PGHOST=postgres
       - PGPORT=5432
       - PGUSER=aurboda_service
-      - PGPASSWORD=REPLACE_DB_PASSWORD
-      - SESSION_SECRET=REPLACE_SESSION_SECRET
+      - PGPASSWORD=${DB_PASSWORD:?Run scripts/init-compose.sh first}
+      - SESSION_SECRET=${SESSION_SECRET:?Run scripts/init-compose.sh first}
       - ALLOW_SIGNUP=${ALLOW_SIGNUP:-true}
-      - WEB_HOST=http://localhost:8080
-      - API_BASE_URL=http://localhost:8080/api
+      - WEB_HOST=${APP_ORIGIN:-http://localhost:8080}
+      - API_BASE_URL=${APP_ORIGIN:-http://localhost:8080}/api
       - NODE_ENV=production
       - RESOURCES_STORAGE_DIR=/data/resources
       - RESOURCES_MAX_UPLOAD_BYTES=268435456
@@ -31,16 +29,16 @@ services:
     restart: unless-stopped
 
   postgres:
-    image: postgis/postgis:16-3.4-alpine
+    image: docker.io/postgis/postgis:16-3.4-alpine
     command: postgres -c max_connections=200
     environment:
       - POSTGRES_USER=aurboda_service
-      - POSTGRES_PASSWORD=REPLACE_DB_PASSWORD
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?Run scripts/init-compose.sh first}
       - POSTGRES_DB=postgres
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U aurboda_service']
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U aurboda_service -d postgres']
       interval: 5s
       timeout: 5s
       retries: 5

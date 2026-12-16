@@ -727,8 +727,14 @@ const summarizeActivities = async (
     rollUp('sleep', visibility.showSleep),
   ])
   return {
-    exercise: exercise && { count: exercise.count, total_minutes: exercise.total_minutes },
-    meditation: meditation && { count: meditation.count, total_minutes: meditation.total_minutes },
+    exercise:
+      exercise && exercise.total_minutes !== null
+        ? { count: exercise.count, total_minutes: exercise.total_minutes }
+        : null,
+    meditation:
+      meditation && meditation.total_minutes !== null
+        ? { count: meditation.count, total_minutes: meditation.total_minutes }
+        : null,
     sleep: sleep && {
       avg_hours: sleep.sleep ? sleep.sleep.avg_minutes / 60 : null,
       count: sleep.count,

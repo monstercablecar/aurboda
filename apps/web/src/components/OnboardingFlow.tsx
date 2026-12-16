@@ -164,13 +164,13 @@ function StepDescription({
             <li>
               Download and install the{' '}
               <a
-                href="https://github.com/fiddur/aurboda/releases/latest/download/aurboda.apk"
+                href="https://github.com/monstercablecar/aurboda/releases/latest/download/aurboda.apk"
                 onClick={
                   props.onNavigate
                     ? (e) => {
                         e.preventDefault()
                         props.onNavigate?.(
-                          'https://github.com/fiddur/aurboda/releases/latest/download/aurboda.apk',
+                          'https://github.com/monstercablecar/aurboda/releases/latest/download/aurboda.apk',
                         )
                       }
                     : undefined

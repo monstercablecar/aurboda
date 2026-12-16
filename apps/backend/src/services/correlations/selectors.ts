@@ -1,3 +1,4 @@
+import type { NutrientKey } from '../../db/index.ts'
 /**
  * A Selector describes any data dimension (tag/activity, metric, nutrition,
  * productivity) and resolves to a uniform shape: discrete event days (for the
@@ -8,8 +9,6 @@
  * align regardless of process/DB timezone (matching getDailyNutrientTotals).
  */
 
-import type { NutrientKey } from '../../db/index.ts'
-
 import {
   getEffectiveActivitiesInRange,
   getDailyNutrientTotals,
@@ -19,6 +18,7 @@ import {
   getProductivity,
   getTimeSeries,
 } from '../../db/index.ts'
+import { computeSleepMinutes } from '../sleep-duration.ts'
 import { sampleMean } from '../time-weighted-mean.ts'
 
 /** Comparison used to turn a numeric value into a discrete event. */
@@ -149,6 +149,7 @@ const fromDailyValues = (
 }
 
 /** Sum or count activity occurrences per day. */
+// eslint-disable-next-line complexity -- Explicit branches preserve sleep evidence, missingness and source precedence.
 const resolveActivity = async (
   user: string,
   selector: TagSelector | ActivitySelector,
@@ -161,10 +162,19 @@ const resolveActivity = async (
 
   for (const act of activities) {
     if (!matchesPattern(act.activity_type, selector.pattern)) continue
-    const day = toUtcDay(act.start_time)
+    if (
+      act.data?._sleep_reconciliation &&
+      measure === 'duration_min' &&
+      computeSleepMinutes(act.data) === undefined
+    ) {
+      continue
+    }
+    const day = toUtcDay(act.data?._sleep_reconciliation ? (act.end_time ?? act.start_time) : act.start_time)
     const increment =
       measure === 'duration_min' && act.end_time
-        ? (act.end_time.getTime() - act.start_time.getTime()) / 60_000
+        ? act.data?._sleep_reconciliation
+          ? computeSleepMinutes(act.data)!
+          : (act.end_time.getTime() - act.start_time.getTime()) / 60_000
         : measure === 'duration_min'
           ? 0
           : 1

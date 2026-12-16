@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.*
+import java.net.Proxy
 import java.security.MessageDigest
 import java.time.Instant
 
@@ -57,6 +58,7 @@ fun loadActivityWatchStatus(context: Context): ActivityWatchSyncResult {
 }
 
 fun activityWatchLocalClient() = HttpClient(Android) {
+  engine { proxy = Proxy.NO_PROXY }
   followRedirects = false
   install(HttpTimeout) { connectTimeoutMillis = 3000; socketTimeoutMillis = 15000; requestTimeoutMillis = 30000 }
 }

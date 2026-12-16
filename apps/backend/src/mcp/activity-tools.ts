@@ -1,4 +1,5 @@
 import {
+  sleepComparisonQuerySchema,
   addActivityBodySchema,
   deleteActivityParamsSchema,
   startActivityBodySchema,
@@ -18,6 +19,7 @@ import {
   restoreActivity,
   updateActivity,
 } from '../services/mutations.ts'
+import { compareSleep } from '../services/sleep-comparison.ts'
 import { backfillUserTracks, defaultTrackBackfillDeps } from '../services/track-backfill.ts'
 import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
 
@@ -26,6 +28,14 @@ export const registerActivityTools = (
   user: string,
   onActivityMutated?: ActivityNotifier,
 ) => {
+  server.tool(
+    'compare_sleep_sources',
+    'Compare original sleep observations with the source-aware canonical interpretation, including exclusions and uncertainty.',
+    { ...sleepComparisonQuerySchema.shape },
+    async ({ start, end }) =>
+      jsonResponse({ success: true, data: await compareSleep(user, new Date(start), new Date(end)) }),
+  )
+
   server.tool(
     'add_activity',
     'Add an activity session (exercise type like yoga/running/weightlifting, meditation, nap, rest, …). Pass the specific activity_type directly; structured fields go in `data`. activity_type may also be a built-in catalogue type not used yet (list_activity_type_catalog), which is added on first use.',

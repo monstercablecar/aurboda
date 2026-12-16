@@ -19,8 +19,8 @@ val defaultActivityTypes = listOf(
     ActivityTypeDefinition(name = "rest", displayName = "Rest", isBuiltin = true),
 )
 
-fun getCachedActivityTypes(context: Context): List<ActivityTypeDefinition> {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+fun getCachedActivityTypes(context: Context, account: SyncAccount): List<ActivityTypeDefinition> {
+    val prefs = account.preferences(context, PREFS_NAME)
     val json = prefs.getString(TYPES_KEY, null) ?: return defaultActivityTypes
     return try {
         appJson.decodeFromString<List<ActivityTypeDefinition>>(json)
@@ -30,14 +30,14 @@ fun getCachedActivityTypes(context: Context): List<ActivityTypeDefinition> {
     }
 }
 
-fun cacheActivityTypes(context: Context, types: List<ActivityTypeDefinition>) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+fun cacheActivityTypes(context: Context, account: SyncAccount, types: List<ActivityTypeDefinition>) {
+    val prefs = account.preferences(context, PREFS_NAME)
     prefs.edit().putString(TYPES_KEY, appJson.encodeToString(types)).apply()
     Log.d(TAG, "Cached ${types.size} activity types")
 }
 
-fun getCachedCustomMetrics(context: Context): List<CustomMetricDefinition> {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+fun getCachedCustomMetrics(context: Context, account: SyncAccount): List<CustomMetricDefinition> {
+    val prefs = account.preferences(context, PREFS_NAME)
     val json = prefs.getString(CUSTOM_METRICS_KEY, null) ?: return emptyList()
     return try {
         appJson.decodeFromString<List<CustomMetricDefinition>>(json)
@@ -47,14 +47,14 @@ fun getCachedCustomMetrics(context: Context): List<CustomMetricDefinition> {
     }
 }
 
-fun cacheCustomMetrics(context: Context, metrics: List<CustomMetricDefinition>) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+fun cacheCustomMetrics(context: Context, account: SyncAccount, metrics: List<CustomMetricDefinition>) {
+    val prefs = account.preferences(context, PREFS_NAME)
     prefs.edit().putString(CUSTOM_METRICS_KEY, appJson.encodeToString(metrics)).apply()
     Log.d(TAG, "Cached ${metrics.size} custom metrics")
 }
 
-fun getCachedActivityTypeCatalog(context: Context): List<CatalogActivityType> {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+fun getCachedActivityTypeCatalog(context: Context, account: SyncAccount): List<CatalogActivityType> {
+    val prefs = account.preferences(context, PREFS_NAME)
     val json = prefs.getString(ACTIVITY_TYPE_CATALOG_KEY, null) ?: return emptyList()
     return try {
         appJson.decodeFromString<List<CatalogActivityType>>(json)
@@ -64,14 +64,14 @@ fun getCachedActivityTypeCatalog(context: Context): List<CatalogActivityType> {
     }
 }
 
-fun cacheActivityTypeCatalog(context: Context, entries: List<CatalogActivityType>) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+fun cacheActivityTypeCatalog(context: Context, account: SyncAccount, entries: List<CatalogActivityType>) {
+    val prefs = account.preferences(context, PREFS_NAME)
     prefs.edit().putString(ACTIVITY_TYPE_CATALOG_KEY, appJson.encodeToString(entries)).apply()
     Log.d(TAG, "Cached ${entries.size} activity type catalogue entries")
 }
 
-fun getCachedMetricCatalog(context: Context): List<CatalogMetric> {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+fun getCachedMetricCatalog(context: Context, account: SyncAccount): List<CatalogMetric> {
+    val prefs = account.preferences(context, PREFS_NAME)
     val json = prefs.getString(METRIC_CATALOG_KEY, null) ?: return emptyList()
     return try {
         appJson.decodeFromString<List<CatalogMetric>>(json)
@@ -81,8 +81,8 @@ fun getCachedMetricCatalog(context: Context): List<CatalogMetric> {
     }
 }
 
-fun cacheMetricCatalog(context: Context, entries: List<CatalogMetric>) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+fun cacheMetricCatalog(context: Context, account: SyncAccount, entries: List<CatalogMetric>) {
+    val prefs = account.preferences(context, PREFS_NAME)
     prefs.edit().putString(METRIC_CATALOG_KEY, appJson.encodeToString(entries)).apply()
     Log.d(TAG, "Cached ${entries.size} metric catalogue entries")
 }

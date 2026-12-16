@@ -23,6 +23,7 @@ describe('getSleepDebt integration', () => {
     const end = new Date(`${wake}T06:00:00Z`)
     return insertActivity(getTestUser(), {
       activity_type: 'sleep',
+      data: { total_sleep_duration: hours * 3600 },
       end_time: end,
       external_id: `${source}-sleep-${wake}`,
       source,
@@ -30,7 +31,7 @@ describe('getSleepDebt integration', () => {
     })
   }
 
-  test('judges stored nights and naps, merged across sources, against the sleep need setting', async () => {
+  test('judges stored nights and naps, reconciled across sources, against the sleep need setting', async () => {
     const user = getTestUser()
     await upsertUserSettings(user, { sleep_need_minutes: 450 })
     await night('2026-03-01', 6)
@@ -38,6 +39,7 @@ describe('getSleepDebt integration', () => {
     await night('2026-03-02', 7)
     await insertActivity(user, {
       activity_type: 'nap',
+      data: { total_sleep_duration: 40 * 60 },
       end_time: new Date('2026-03-02T13:40:00Z'),
       external_id: 'oura-nap-2026-03-02',
       source: 'oura',

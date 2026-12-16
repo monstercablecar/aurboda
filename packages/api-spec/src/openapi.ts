@@ -243,9 +243,9 @@ import {
   topAppsResponseSchema,
 } from './schemas/productivity.ts'
 import {
-  accountEmailResponseSchema,
   passwordResetRequestBodySchema,
   passwordResetRequestsResponseSchema,
+  accountEmailResponseSchema,
   sendEmailVerificationResponseSchema,
   updateAccountEmailBodySchema,
 } from './schemas/profile.ts'
@@ -279,7 +279,13 @@ import {
   updateSegmentBodySchema,
 } from './schemas/segments.ts'
 import { updateSettingsInputSchema, userSettingsResponseSchema } from './schemas/settings.ts'
-import { latestSleepResponseSchema, sleepDebtQuerySchema, sleepDebtResponseSchema } from './schemas/sleep.ts'
+import {
+  sleepComparisonQuerySchema,
+  sleepComparisonResponseSchema,
+  latestSleepResponseSchema,
+  sleepDebtQuerySchema,
+  sleepDebtResponseSchema,
+} from './schemas/sleep.ts'
 import {
   dailyAggregatesBodySchema,
   healthConnectDeletionsBodySchema,
@@ -1475,6 +1481,22 @@ const openApiDocument = createDocument({
       },
     },
 
+    '/sleep/comparison': {
+      get: {
+        summary: 'Compare sleep sources',
+        description:
+          'Original sleep observations, canonical contribution decisions, normalized stages and uncertainty.',
+        requestParams: { query: sleepComparisonQuerySchema },
+        responses: {
+          200: {
+            description: 'Sleep source comparison',
+            content: { 'application/json': { schema: sleepComparisonResponseSchema } },
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        tags: ['Summary'],
+      },
+    },
     '/sleep-debt': {
       get: {
         description:

@@ -1,5 +1,8 @@
 /** Productivity routes live in productivity-router.ts. */
 import {
+  sleepComparisonQuerySchema,
+  type SleepComparisonQuery,
+  type SleepComparisonResponse,
   type ActivitiesQuery,
   activitiesQuerySchema,
   type ActivitiesResponse,
@@ -86,6 +89,7 @@ import {
 } from '../services/queries/index.ts'
 import { activitySegmentEfforts } from '../services/segments.ts'
 import { getUserTimezone } from '../services/settings.ts'
+import { compareSleep } from '../services/sleep-comparison.ts'
 import { serializeActivityTrack } from '../services/tracks.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { receiveUpload } from '../upload.ts'
@@ -252,6 +256,17 @@ export const createActivitiesRouter = (
   ) => Promise<number>,
 ): TypedRouter => {
   const router = typedRouter()
+  router.get<Record<string, never>, SleepComparisonResponse, unknown, SleepComparisonQuery>(
+    '/sleep/comparison',
+    authMiddleware,
+    validateQuery(sleepComparisonQuerySchema),
+    async (req, res) => {
+      res.json({
+        success: true,
+        data: await compareSleep(req.user!, new Date(req.query.start), new Date(req.query.end)),
+      })
+    },
+  )
 
   router.get<Record<string, never>, ActivitiesResponse, unknown, ActivitiesQuery>(
     '/activities',

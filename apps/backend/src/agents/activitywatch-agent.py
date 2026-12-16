@@ -8,6 +8,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 UTC = dt.timezone.utc
 
@@ -26,8 +27,11 @@ def request(url, key='', body=None):
     if key:
         headers['Authorization'] = 'Bearer ' + key
     req = urllib.request.Request(url, headers=headers, data=None if body is None else json.dumps(body).encode())
+    handlers = [NoRedirect]
+    if urllib.parse.urlparse(url).hostname in ('127.0.0.1', 'localhost', '::1'):
+        handlers.append(urllib.request.ProxyHandler({}))
     try:
-        with urllib.request.build_opener(NoRedirect).open(req, timeout=60) as response:
+        with urllib.request.build_opener(*handlers).open(req, timeout=60) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
         error.close()
@@ -94,7 +98,13 @@ def run():
         return
     try:
         statefile = directory / ('state-v2-' + scope + '.json')
-        state = json.loads(statefile.read_text()) if statefile.exists() else {}
+        try:
+            state = json.loads(statefile.read_text()) if statefile.exists() else {}
+            if not isinstance(state, dict) or any(not isinstance(value, dict) for value in state.values()):
+                raise ValueError('Invalid checkpoint shape')
+        except (ValueError, UnicodeError):
+            statefile.replace(statefile.with_name(statefile.name + '.corrupt-' + uuid.uuid4().hex))
+            state = {}
         def save():
             temporary = statefile.with_suffix('.tmp')
             fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

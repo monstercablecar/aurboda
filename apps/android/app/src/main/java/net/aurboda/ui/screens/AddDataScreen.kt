@@ -60,6 +60,7 @@ import net.aurboda.CatalogMetric
 import net.aurboda.CustomMetricDefinition
 import net.aurboda.DataFieldDefinition
 import net.aurboda.DataResult
+import net.aurboda.SyncAccount
 import net.aurboda.PendingActivityPayload
 import net.aurboda.PendingEntry
 import net.aurboda.PendingMetricPayload
@@ -130,6 +131,7 @@ private val builtinMetrics = listOf(
 
 @Composable
 fun AddDataScreen(
+    account: SyncAccount,
     apiUrl: String,
     authToken: String,
     modifier: Modifier = Modifier,
@@ -150,8 +152,8 @@ fun AddDataScreen(
         }
 
         when (selectedTab) {
-            0 -> AddActivityTab(apiUrl = apiUrl, authToken = authToken, onOpenWebPage = onOpenWebPage)
-            1 -> AddMetricTab(apiUrl = apiUrl, authToken = authToken)
+            0 -> AddActivityTab(account = account, apiUrl = apiUrl, authToken = authToken, onOpenWebPage = onOpenWebPage)
+            1 -> AddMetricTab(account = account, apiUrl = apiUrl, authToken = authToken)
         }
     }
 }
@@ -697,17 +699,18 @@ private fun SchemaDataFields(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PendingEntriesSection(
+    account: SyncAccount,
     apiUrl: String,
     authToken: String,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var entries by remember { mutableStateOf(getPendingEntries(context)) }
+    var entries by remember { mutableStateOf(getPendingEntries(context, account)) }
     var editingEntry by remember { mutableStateOf<PendingEntry?>(null) }
     var editingTimeMillis by remember { mutableLongStateOf(nowEpochMillis()) }
 
     LaunchedEffect(Unit) {
-        entries = getPendingEntries(context)
+        entries = getPendingEntries(context, account)
     }
 
     if (entries.isEmpty()) return
@@ -771,7 +774,7 @@ private fun PendingEntriesSection(
                     scope.launch {
                         val result = when (val data = entry.data) {
                             is PendingPayload.Activity -> {
-                                val body = data.payload.toAddActivityBody(getCachedActivityTypes(context))
+                                val body = data.payload.toAddActivityBody(getCachedActivityTypes(context, account))
                                 postActivity(httpClient, apiUrl, authToken, body)
                             }
                             is PendingPayload.Metric -> {
@@ -786,18 +789,18 @@ private fun PendingEntriesSection(
                         }
                         when (result) {
                             is DataResult.Success<*> -> {
-                                removePendingEntry(context, entry.id)
+                                removePendingEntry(context, account, entry.id)
                             }
                             is DataResult.Error -> {
-                                markPendingEntryFailed(context, entry.id, result.message)
+                                markPendingEntryFailed(context, account, entry.id, result.message)
                             }
                         }
-                        entries = getPendingEntries(context)
+                        entries = getPendingEntries(context, account)
                     }
                 }) { Text("Retry") }
                 OutlinedButton(onClick = {
-                    removePendingEntry(context, entry.id)
-                    entries = getPendingEntries(context)
+                    removePendingEntry(context, account, entry.id)
+                    entries = getPendingEntries(context, account)
                 }) { Text("Delete") }
             }
         }
@@ -832,8 +835,8 @@ private fun PendingEntriesSection(
                             last_error = null,
                         )
                     }
-                    updatePendingEntry(context, updated)
-                    entries = getPendingEntries(context)
+                    updatePendingEntry(context, account, updated)
+                    entries = getPendingEntries(context, account)
                     editingEntry = null
                 }) { Text("Save") }
             },
@@ -854,6 +857,7 @@ private fun PendingEntriesSection(
 
 @Composable
 private fun AddActivityTab(
+    account: SyncAccount,
     apiUrl: String,
     authToken: String,
     onOpenWebPage: (String) -> Unit = {},
@@ -862,8 +866,8 @@ private fun AddActivityTab(
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
-    var activityTypes by remember { mutableStateOf(getCachedActivityTypes(context)) }
-    var activityTypeCatalog by remember { mutableStateOf(getCachedActivityTypeCatalog(context)) }
+    var activityTypes by remember { mutableStateOf(getCachedActivityTypes(context, account)) }
+    var activityTypeCatalog by remember { mutableStateOf(getCachedActivityTypeCatalog(context, account)) }
     var selectedType by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var startTimeMillis by remember { mutableLongStateOf(nowEpochMillis()) }
@@ -886,14 +890,14 @@ private fun AddActivityTab(
         when (val result = fetchActivityTypes(httpClient, apiUrl, authToken)) {
             is DataResult.Success -> {
                 activityTypes = result.data
-                cacheActivityTypes(context, result.data)
+                cacheActivityTypes(context, account, result.data)
             }
             is DataResult.Error -> { /* use cached/defaults */ }
         }
         when (val result = fetchActivityTypeCatalog(httpClient, apiUrl, authToken)) {
             is DataResult.Success -> {
                 activityTypeCatalog = result.data
-                cacheActivityTypeCatalog(context, result.data)
+                cacheActivityTypeCatalog(context, account, result.data)
             }
             is DataResult.Error -> { /* use cached */ }
         }
@@ -995,7 +999,7 @@ private fun AddActivityTab(
             maxLines = 5,
         )
 
-        val pendingCount = pendingEntryCount(context)
+        val pendingCount = pendingEntryCount(context, account)
         if (pendingCount > 0) {
             Text(
                 text = "$pendingCount pending entries waiting to sync",
@@ -1047,7 +1051,7 @@ private fun AddActivityTab(
                     ),
                     created_at = epochMillisToIso(nowEpochMillis()),
                 )
-                addPendingEntry(context, pendingEntry)
+                addPendingEntry(context, account, pendingEntry)
                 val adoptsCatalogType = activityTypes.none { it.name == selectedType } &&
                     activityTypeCatalog.any { it.name == selectedType }
 
@@ -1056,7 +1060,7 @@ private fun AddActivityTab(
                     submitting = false
                     when (result) {
                         is DataResult.Success -> {
-                            removePendingEntry(context, pendingEntry.id)
+                            removePendingEntry(context, account, pendingEntry.id)
                             if (adoptsCatalogType) loadActivityTypes()
                             message = "Activity added!"
                             isError = false
@@ -1069,7 +1073,7 @@ private fun AddActivityTab(
                             structuredData = emptyMap()
                         }
                         is DataResult.Error -> {
-                            markPendingEntryFailed(context, pendingEntry.id, result.message)
+                            markPendingEntryFailed(context, account, pendingEntry.id, result.message)
                             message = "Error: ${result.message}"
                             isError = true
                         }
@@ -1082,12 +1086,13 @@ private fun AddActivityTab(
             Text(if (submitting) "Adding..." else "Add Activity")
         }
 
-        PendingEntriesSection(apiUrl = apiUrl, authToken = authToken)
+        PendingEntriesSection(account = account, apiUrl = apiUrl, authToken = authToken)
     }
 }
 
 @Composable
 private fun AddMetricTab(
+    account: SyncAccount,
     apiUrl: String,
     authToken: String,
 ) {
@@ -1095,8 +1100,8 @@ private fun AddMetricTab(
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
-    var customMetrics by remember { mutableStateOf(getCachedCustomMetrics(context)) }
-    var metricCatalog by remember { mutableStateOf(getCachedMetricCatalog(context)) }
+    var customMetrics by remember { mutableStateOf(getCachedCustomMetrics(context, account)) }
+    var metricCatalog by remember { mutableStateOf(getCachedMetricCatalog(context, account)) }
     var selectedMetric by remember { mutableStateOf("") }
     var chosenUnit by remember { mutableStateOf<String?>(null) }
     var value by remember { mutableStateOf("") }
@@ -1116,14 +1121,14 @@ private fun AddMetricTab(
         when (val result = fetchCustomMetrics(httpClient, apiUrl, authToken)) {
             is DataResult.Success -> {
                 customMetrics = result.data
-                cacheCustomMetrics(context, result.data)
+                cacheCustomMetrics(context, account, result.data)
             }
             is DataResult.Error -> { /* use cached */ }
         }
         when (val result = fetchMetricCatalog(httpClient, apiUrl, authToken)) {
             is DataResult.Success -> {
                 metricCatalog = result.data
-                cacheMetricCatalog(context, result.data)
+                cacheMetricCatalog(context, account, result.data)
             }
             is DataResult.Error -> { /* use cached */ }
         }
@@ -1200,7 +1205,7 @@ private fun AddMetricTab(
             )
         }
 
-        val pendingCount = pendingEntryCount(context)
+        val pendingCount = pendingEntryCount(context, account)
         if (pendingCount > 0) {
             Text(
                 text = "$pendingCount pending entries waiting to sync",
@@ -1245,7 +1250,7 @@ private fun AddMetricTab(
                     ),
                     created_at = epochMillisToIso(nowEpochMillis()),
                 )
-                addPendingEntry(context, pendingEntry)
+                addPendingEntry(context, account, pendingEntry)
                 val adoptsCatalogMetric = catalogEntry?.inUse == false
 
                 scope.launch {
@@ -1253,7 +1258,7 @@ private fun AddMetricTab(
                     submitting = false
                     when (result) {
                         is DataResult.Success -> {
-                            removePendingEntry(context, pendingEntry.id)
+                            removePendingEntry(context, account, pendingEntry.id)
                             if (adoptsCatalogMetric) loadMetrics()
                             message = "Metric recorded!"
                             isError = false
@@ -1261,7 +1266,7 @@ private fun AddMetricTab(
                             timeMillis = nowEpochMillis()
                         }
                         is DataResult.Error -> {
-                            markPendingEntryFailed(context, pendingEntry.id, result.message)
+                            markPendingEntryFailed(context, account, pendingEntry.id, result.message)
                             message = "Error: ${result.message}"
                             isError = true
                         }
@@ -1274,6 +1279,6 @@ private fun AddMetricTab(
             Text(if (submitting) "Adding..." else "Add Metric")
         }
 
-        PendingEntriesSection(apiUrl = apiUrl, authToken = authToken)
+        PendingEntriesSection(account = account, apiUrl = apiUrl, authToken = authToken)
     }
 }

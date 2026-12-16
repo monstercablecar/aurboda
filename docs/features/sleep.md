@@ -118,12 +118,12 @@ The Sleep page works with any sleep source, but Oura provides the richest data (
 
 - Sleep components (deep, REM, restfulness, timing) are **Oura-specific**. They don't appear for Garmin-only or Health Connect-only users.
 - The **sleep need** is the one you set; Aurboda does not estimate it from your recovery data. Sleep debt does not look at sleep stages (no separate deep or REM debt).
-- Sleep duration uses the calculated "asleep" time when available (excluding awake periods). When stage data is missing, it falls back to total time in bed.
+- Sleep duration uses the calculated "asleep" time when available (excluding awake periods). When stage data is missing, a reported vendor asleep total may be used; otherwise estimated sleep is unknown. Time in bed is shown separately.
 - There is no sleep **timing consistency** analysis (e.g., tracking bedtime regularity over time), though the Oura "Timing" sub-score partially covers this.
 
 ## Sleep workspace and naps
 
-Sleep is available in the main web navigation and Android More menu (embedded `/sleep`). It reuses the existing activity, metric and note APIs; no new storage or migrations are required. Local/public server updates serve the same web page. Android menu changes require an updated Android app.
+Sleep is available in the main web navigation and Android More menu (embedded `/sleep`). It reuses the existing activity, metric and note APIs; the source reconciliation extension adds a per-user revision history table. Local/public server updates serve the same web page. Android menu changes require an updated Android app.
 
 The workspace includes responsive score/duration charts, links to CPAP, Timeline and data sources, and a session history with links to stages, source records, notes and corrections. A single score/session can be charted. Periods include today and the preceding N−1 local calendar days; sleep sessions are assigned to their wake-up day. Incomplete sessions have no calculated duration. Actual asleep time takes precedence over session length when supplied by the API. Duration averages are per completed sleep session, not a count of nights or a sleep-debt estimate. Missing days are not zero sleep.
 
@@ -132,3 +132,33 @@ Imported and manually recorded `nap` activities appear separately from overnight
 **Optional sleep check-in** lets you select a session, describe how rested you feel, record awakenings, and add optional context. At least one answer or note is needed to save. Answers are stored as an ordinary comment on that session, viewable/editable in its notes; they do not modify imported device scores or act as a clinical questionnaire. These comments follow existing activity-note access and export rules. No separate questionnaire database or local persistent draft is created.
 
 A failed save preserves the form and displays an error. Session changes discard the page state using the existing session boundary; awaited save continuations are fenced against account changes. Period fetch failures have an explicit retry control.
+
+## Source-aware reconciliation (local extension)
+
+Sleep and nap observations are interpreted together at read time. Original activity rows, Health Connect metadata, timestamps, raw records, and manual override links remain separate. `Settings > Data Sources > Sleep interpretation` supports an ordered primary/fallback list, automatic selection, exclusions, and a disagreement threshold. Automatic uses the stable source key order; it makes no accuracy ranking. Manual entries and explicit corrections take precedence. All preferences are stored in the owning user's database and included in database exports.
+
+The reconciler selects complete sessions in source order. An overlapping lower-priority observation is withheld in full, including its uncovered tails: those tails may be an algorithm disagreement rather than additional sleep. Wholly separate blocks and naps can be supplied by fallback sources. Adjacent sessions do not merge just because their dates match. This intentionally conservative policy does not perform sensor fusion. Provider external IDs or Health Connect record IDs establish transport identity; timestamp resemblance alone does not.
+
+Valid stages are clipped to the selected session. Duplicate intervals count once. Awake/out-of-bed takes precedence over contradictory asleep classifications within that observation; contradictory sleep stages become generic asleep with uncertain stage. Gaps remain unclassified. Stage totals, session span, known zero sleep and unknown sleep are distinct. A manual entry without stages is a user-reported duration, not a device measurement. Display rounding does not change stored timestamps.
+
+The comparison panel lists individual estimates, original-record/correction links, inclusion decisions, awake/unknown intervals and stage timelines. The configurable threshold (default 30 minutes) flags differences in reported asleep duration or either session boundary. It never establishes duplicate identity or a confidence score. Use the existing activity editor for persistent manual corrections; resync cannot replace an override.
+
+REST `GET /sleep/comparison?start=...&end=...` and MCP `compare_sleep_sources` call the same service. Existing activity and raw-record diagnostics remain available. Sleep/nap activity queries, daily summaries, sleep debt, sleep duration charts/trends/goals and continuous activity-duration correlations use the shared interpretation. Sleep debt retains its documented nap-credit formula; it is not a raw sleep-duration total. Sleep trend missing dates are skipped rather than interpreted as no sleep. Charts attribute sleep to the end date in the requested timezone. Vendor sleep/recovery scores remain vendor measurements and are not reconciled or averaged into a new score.
+
+Sleep revisions are captured in `sleep_record_revisions`, including changed payloads and Health Connect deletion evidence, from installation onward. Earlier overwritten revisions cannot be recovered. Plain Health Connect sleep rows adopt stable record IDs on their next sync, preserving their UUID and override links. Deletion soft-deletes the matching HC identity rather than another app's same-time session. Garmin provider identity mappings are reused; direct Garmin sleep is retained when its downstream HC copy arrives. Unrecognized Garmin identifiers remain competing observations rather than falsely asserted transport duplicates.
+
+### Other metrics
+
+This change deliberately does not generalize sleep interval rules to other physiological quantities:
+
+| Metric             | Required semantics before extending reconciliation                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Steps / calories   | Nonoverlapping interval totals and aggregate provenance; never add competing cumulative totals                      |
+| Heart rate         | Independent sensor observations, sampling density and time-weighted aggregation; timestamp equality is not identity |
+| HRV                | Preserve method (e.g. RMSSD), window, units and measurement context                                                 |
+| SpO2 / respiration | Preserve spot versus overnight samples and device context                                                           |
+| Exercise           | Reuse provider identity and manual overrides; do not infer identical sessions solely from overlap                   |
+| Weight             | Preserve independent readings and units; use explicit device record identity for retransmissions                    |
+| Recovery scores    | Vendor-specific scales and algorithms remain separate                                                               |
+
+The existing time-series pipeline already distinguishes cumulative aggregate sources and uses time-weighted heart-rate queries, but ordinary HC scalar samples still share a generic source key. Extending those semantics requires a separate metric-specific change.

@@ -122,7 +122,7 @@ def preflight(cfg, wait=False):
             [f'https://github.com/{REPOSITORY}', f'https://github.com/{REPOSITORY}.git'],
             'Release checkout must come from the public fork')
     release_state(cfg, commit)
-    deadline = time.monotonic() + (1800 if wait else 0)
+    deadline = time.monotonic() + (5400 if wait else 0)
     while True:
         checks = api(f'repos/{REPOSITORY}/commits/{commit}/check-runs?per_page=100')['check_runs']
         if checks_ready(checks):
@@ -176,12 +176,17 @@ def audit_apk(path, cfg, commit):
     validate_apk_report(certificates, badging, cfg)
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
-        require(not any(n.lower().endswith(('.jks', '.keystore', '.env', 'local.properties')) for n in names),
+        require(not any(n.lower().endswith(('.jks', '.keystore', '.env', 'local.properties', '.pem', '.p12', '.sqlite', '.db', '.dump', '.bak', '.apk')) for n in names),
                 'Private build material found in APK')
+        require(len(names) == len(set(names)), 'Duplicate APK entries')
+        require(not any('/.env.' in '/' + n.lower() or n.startswith(('shared_prefs/', 'databases/')) for n in names),
+                'Runtime state found in APK')
         dex_parts = []
         credential = re.compile(rb'(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\r\n]+[A-Za-z0-9+/=\r\n]{64,})')
         for name in names:
             content = archive.read(name)
+            require(not re.search(rb'https?://[^/\s"<>]{1,255}/api/admin/android-updates/version\.json', content),
+                    'Private update origin found in APK')
             require(credential.search(content) is None, 'Potential embedded credential found in APK')
             if re.fullmatch(r'classes\d*\.dex', name):
                 dex_parts.append(content)
@@ -200,7 +205,7 @@ def prepare_assets(cfg, directory, commit):
     version, tag = identity(cfg)
     manifest = {'versionCode': cfg['version_code'], 'versionName': version,
                 'downloadUrl': f'https://github.com/{REPOSITORY}/releases/download/{tag}/aurboda.apk',
-                'releaseNotes': 'Native Android Usage Access, Health Connect, and manual ActivityWatch import.'}
+                'releaseNotes': 'Health Connect sync recovery, Android Usage Access and verified updates from this fork.'}
     metadata = {'repository': REPOSITORY, 'commit': commit, 'package': 'net.aurboda',
                 'versionCode': cfg['version_code'], 'certificateSha256': cfg['certificate_sha256'],
                 'apkSha256': digest(apk), 'updateManifestUrl': CHANNEL}

@@ -33,6 +33,7 @@ import {
   getTimeSeriesMultiMetric,
 } from '../../db/index.ts'
 import { getScreentimeCategories } from '../../db/screentime-categories.ts'
+import { dayKey } from '../day-keys.ts'
 import { getPlaceVisits, type PlaceVisit } from '../locations.ts'
 import { toMetricEntityId } from '../metric-entity-id.ts'
 import { toNoteReplyData } from '../notes.ts'
@@ -321,9 +322,9 @@ export async function getDailySummary(
     end = range.end
   } else {
     start = new Date(date)
-    start.setHours(0, 0, 0, 0)
+    start.setUTCHours(0, 0, 0, 0)
     end = new Date(date)
-    end.setHours(23, 59, 59, 999)
+    end.setUTCHours(23, 59, 59, 999)
   }
 
   // Build category map for cross-source merge (cheap query, run before parallel block)
@@ -537,29 +538,30 @@ export async function getDailySummary(
 
   const stressZones: StressZoneSecs | null = stressData.length > 0 ? computeStressZoneSecs(stressData) : null
 
-  const sleepSessionSummaries: SleepSessionSummary[] = sleepSessions.map((s) => {
-    const timeInBed = s.end_time
-      ? Math.round((s.end_time.getTime() - s.start_time.getTime()) / 1000 / 60)
-      : undefined
-    const totalSleep = computeSleepMinutes(s.data)
+  const sleepSessionSummaries: SleepSessionSummary[] = sleepSessions
+    .filter((s) => !!s.end_time && s.end_time >= start && s.end_time <= end)
+    .map((s) => {
+      const timeInBed = s.end_time
+        ? Math.round((s.end_time.getTime() - s.start_time.getTime()) / 1000 / 60)
+        : undefined
+      const totalSleep = computeSleepMinutes(s.data)
 
-    const sleepDate = s.end_time
-      ? s.end_time.toISOString().split('T')[0]
-      : s.start_time.toISOString().split('T')[0]
+      const wakeTime = s.end_time ?? s.start_time
+      const sleepDate = tz ? dayKey(wakeTime, tz) : wakeTime.toISOString().split('T')[0]
 
-    const sleepLocation = findSleepLocation(s.start_time, s.end_time ?? end, placeVisits)
+      const sleepLocation = findSleepLocation(s.start_time, s.end_time ?? end, placeVisits)
 
-    return {
-      duration: totalSleep ?? timeInBed,
-      end_time: s.end_time?.toISOString(),
-      sleep_date: sleepDate,
-      sleep_location: sleepLocation,
-      sleep_stages: computeSleepStageSummary(s.data),
-      start_time: s.start_time.toISOString(),
-      time_in_bed: timeInBed,
-      total_sleep: totalSleep,
-    }
-  })
+      return {
+        duration: s.data?._sleep_reconciliation ? totalSleep : (totalSleep ?? timeInBed),
+        end_time: s.end_time?.toISOString(),
+        sleep_date: sleepDate,
+        sleep_location: sleepLocation,
+        sleep_stages: computeSleepStageSummary(s.data),
+        start_time: s.start_time.toISOString(),
+        time_in_bed: timeInBed,
+        total_sleep: totalSleep,
+      }
+    })
 
   // Filter notes: only include orphaned notes — ones not already shown under
   // an activity or a meal in this day's lists.

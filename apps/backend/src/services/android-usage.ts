@@ -5,7 +5,11 @@ import type { ProductivityRecord } from '../db/types.ts'
 import { query, withUserTransaction } from '../db/connection.ts'
 import { getScreentimeCategories } from '../db/index.ts'
 import { insertProductivity } from '../db/productivity.ts'
-import { rebuildScreentimeSpans } from './rebuild-screentime-spans.ts'
+import {
+  auditScreentimeRebuild,
+  lockScreentimeSpans,
+  rebuildScreentimeSpansInTransaction,
+} from './rebuild-screentime-spans.ts'
 import { categorizeRecords, compileRules } from './screentime-categories.ts'
 
 export const importAndroidUsage = async (user: string, body: SyncAndroidUsageBody) => {
@@ -20,9 +24,10 @@ export const importAndroidUsage = async (user: string, body: SyncAndroidUsageBod
       duration_sec: Math.round((Date.parse(session.end) - Date.parse(session.start)) / 1000),
       is_mobile: true,
     }))
-  const categories = await getScreentimeCategories(user)
-  categorizeRecords(records, compileRules(categories))
-  await withUserTransaction(user, async (tx) => {
+  const spans = await withUserTransaction(user, async (tx) => {
+    await lockScreentimeSpans(tx)
+    const categories = await getScreentimeCategories(tx)
+    categorizeRecords(records, compileRules(categories))
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('android_usage_projection'))")
     for (const session of body.sessions) {
       await tx.query(
@@ -48,8 +53,9 @@ export const importAndroidUsage = async (user: string, body: SyncAndroidUsageBod
       }
     }
     if (records.length > 0) await insertProductivity(user, records, tx)
+    return rebuildScreentimeSpansInTransaction(tx)
   })
-  await rebuildScreentimeSpans(user)
+  await auditScreentimeRebuild(user, spans)
   return { success: true, batch_id: body.batch_id, records_stored: body.sessions.length }
 }
 

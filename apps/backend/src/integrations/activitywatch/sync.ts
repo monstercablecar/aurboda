@@ -9,8 +9,14 @@ import type { ActivityWatchEvent, ActivityWatchSyncResult } from '@aurboda/api-s
 import type { ProductivityRecord } from '../../db/types.ts'
 
 import { storeActivityWatch } from '../../db/activitywatch.ts'
+import { withUserTransaction } from '../../db/connection.ts'
 import { getScreentimeCategories, upsertSyncState } from '../../db/index.ts'
-import { rebuildScreentimeSpans } from '../../services/rebuild-screentime-spans.ts'
+import {
+  auditScreentimeRebuild,
+  type RebuildScreentimeSpansResult,
+  lockScreentimeSpans,
+  rebuildScreentimeSpansInTransaction,
+} from '../../services/rebuild-screentime-spans.ts'
 import { categorizeRecords, compileRules } from '../../services/screentime-categories.ts'
 
 /**
@@ -44,31 +50,45 @@ export const processActivityWatchEvents = async (
       }
     })
 
-    const categories = await getScreentimeCategories(user)
-    if (categories.length > 0) {
-      const compiledRules = compileRules(categories)
-      categorizeRecords(records, compiledRules)
-    }
+    let spans: RebuildScreentimeSpansResult | undefined
+    const result = await withUserTransaction<ActivityWatchSyncResult>(user, async (tx) => {
+      await lockScreentimeSpans(tx)
+      const categories = await getScreentimeCategories(tx)
+      if (categories.length > 0) {
+        const compiledRules = compileRules(categories)
+        categorizeRecords(records, compiledRules)
+      }
 
-    const coverage = await storeActivityWatch(user, events, records, deviceName, isMobile, preserveExisting)
+      const coverage = await storeActivityWatch(
+        user,
+        events,
+        records,
+        deviceName,
+        isMobile,
+        preserveExisting,
+        tx,
+      )
 
-    // Rebuild from persisted records so pagination/replays cannot leave extra spans.
-    await rebuildScreentimeSpans(user)
+      // Rebuild from persisted records so pagination/replays cannot leave extra spans.
+      spans = await rebuildScreentimeSpansInTransaction(tx)
 
-    const dataType = deviceName ? `productivity:${deviceName}` : 'productivity'
-    await upsertSyncState(user, {
-      data_type: dataType,
-      last_sync_time: new Date(),
-      provider: 'activitywatch',
-      status: 'idle',
+      const dataType = deviceName ? `productivity:${deviceName}` : 'productivity'
+      await upsertSyncState(tx, {
+        data_type: dataType,
+        last_sync_time: new Date(),
+        provider: 'activitywatch',
+        status: 'idle',
+      })
+
+      return {
+        device_name: deviceName,
+        records_stored: records.length,
+        status: 'success',
+        ...coverage,
+      }
     })
-
-    return {
-      device_name: deviceName,
-      records_stored: records.length,
-      status: 'success',
-      ...coverage,
-    }
+    if (spans) await auditScreentimeRebuild(user, spans)
+    return result
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     return {

@@ -19,9 +19,11 @@ interface SleepStage {
  */
 export const computeSleepMinutes = (data: Record<string, unknown> | undefined): number | undefined => {
   if (!data) return undefined
+  const reconciled = data._sleep_reconciliation as { total_sleep_minutes: number | null } | undefined
+  if (reconciled) return reconciled.total_sleep_minutes === null ? undefined : reconciled.total_sleep_minutes
 
   const stages = data.stages
-  if (Array.isArray(stages)) {
+  if (Array.isArray(stages) && stages.length > 0) {
     let ms = 0
     for (const stage of stages as SleepStage[]) {
       if (
@@ -32,7 +34,7 @@ export const computeSleepMinutes = (data: Record<string, unknown> | undefined): 
         ms += new Date(stage.endTime).getTime() - new Date(stage.startTime).getTime()
       }
     }
-    return ms > 0 ? Math.round(ms / 60000) : undefined
+    return ms >= 0 ? Math.round(ms / 60000) : undefined
   }
 
   // Oura total_sleep_duration format (in seconds)

@@ -98,7 +98,7 @@ export const toCountedSleeps = (
   tz: string,
 ): CountedSleep[] =>
   activities.flatMap((a) => {
-    if (!a.end_time) return []
+    if (!a.end_time || (a.data?._sleep_reconciliation && computeSleepMinutes(a.data) === undefined)) return []
     const kind = a.activity_type === 'sleep' ? 'night' : napTypes.has(a.activity_type) ? 'nap' : undefined
     if (!kind) return []
     return [

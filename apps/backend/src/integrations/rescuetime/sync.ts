@@ -2,17 +2,20 @@ import { addMinutes, isBefore, isFuture, subDays } from 'date-fns'
 
 import type { ProductivityRecord } from '../../db/types.ts'
 
+import { withUserTransaction } from '../../db/connection.ts'
 import {
   getScreentimeCategories,
   getSyncState,
-  insertActivities,
   insertProductivity,
   type SyncState,
   upsertSyncState,
 } from '../../db/index.ts'
-import { buildScreentimeActivitySpans, spansToActivities } from '../../services/screentime-activities.ts'
+import {
+  auditScreentimeRebuild,
+  lockScreentimeSpans,
+  rebuildScreentimeSpansInTransaction,
+} from '../../services/rebuild-screentime-spans.ts'
 import { categorizeRecords, compileRules } from '../../services/screentime-categories.ts'
-import { ensureAllCategoriesHaveTypes } from '../../services/screentime-category-sync.ts'
 import { rescuetimeClient } from './client.ts'
 
 /** Default start date for historical sync (30 days back) */
@@ -36,6 +39,24 @@ export interface SyncResult {
   status: 'success' | 'skipped' | 'error' | 'rate_limited'
   error?: string
   retry_after?: Date
+}
+
+export const storeRescueTimeRecords = async (user: string, records: ProductivityRecord[], end: Date) => {
+  const spans = await withUserTransaction(user, async (tx) => {
+    await lockScreentimeSpans(tx)
+    const categories = await getScreentimeCategories(tx)
+    categorizeRecords(records, compileRules(categories))
+    await insertProductivity(user, records, tx)
+    const result = await rebuildScreentimeSpansInTransaction(tx)
+    await upsertSyncState(tx, {
+      data_type: 'productivity',
+      provider: 'rescuetime',
+      status: 'idle',
+      last_sync_time: end,
+    })
+    return result
+  })
+  await auditScreentimeRebuild(user, spans)
 }
 
 export const syncRescueTimeData = async (
@@ -86,32 +107,7 @@ export const syncRescueTimeData = async (
       start_time: r.startTime,
     }))
 
-    if (productivityRecords.length > 0) {
-      const categories = await getScreentimeCategories(user)
-      if (categories.length > 0) {
-        const compiledRules = compileRules(categories)
-        categorizeRecords(productivityRecords, compiledRules)
-      }
-      await insertProductivity(user, productivityRecords)
-
-      // Also create merged-span activities so screentime participates in the
-      // unified activity pipeline (charts, queries, deduction rules).
-      if (categories.length > 0) {
-        // Ensure each category has its derived activity_type linked. Lazy
-        // backfill: pre-link migration users hit this path on their first
-        // sync after deploy and get their types created in depth order.
-        await ensureAllCategoriesHaveTypes(user, categories)
-        const spans = buildScreentimeActivitySpans(productivityRecords, categories)
-        if (spans.length > 0) await insertActivities(user, spansToActivities(spans))
-      }
-    }
-
-    await upsertSyncState(user, {
-      data_type: dataType,
-      last_sync_time: end,
-      provider: 'rescuetime',
-      status: 'idle',
-    })
+    await storeRescueTimeRecords(user, productivityRecords, end)
 
     return {
       records_processed: productivityRecords.length,

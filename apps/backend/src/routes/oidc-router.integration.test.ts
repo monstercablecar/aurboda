@@ -280,6 +280,11 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
         suggested_username: 'ada_lovelace',
       })
 
+      const missingEmail = await supertest(app)
+        .post('/auth/oidc/signup')
+        .send({ code: toSignup.code, username: 'ada', verifier: toSignup.verifier })
+      expect(missingEmail.status).toBe(400)
+
       const signup = await supertest(app).post('/auth/oidc/signup').send({
         email: 'ada.lovelace@example.com',
         code: toSignup.code,
@@ -287,7 +292,9 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
         verifier: toSignup.verifier,
       })
       expect(signup.body).toEqual({ is_admin: false, success: true, token: 'session-ada', username: 'ada' })
-      expect(createAccount).toHaveBeenCalledWith(expect.objectContaining({ username: 'ada' }))
+      expect(createAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ username: 'ada', email: 'ada.lovelace@example.com' }),
+      )
 
       const links = await supertest(app).get('/account/oidc/links').set('Authorization', 'Bearer session-ada')
       expect(links.body).toMatchObject({

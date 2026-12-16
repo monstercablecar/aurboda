@@ -1,3 +1,4 @@
+import type { Queryable } from '../pool.ts'
 /**
  * Persisted supersession: materialize winner/loser relationships into the
  * `superseded_by` column so chart/trend queries can exclude duplicates with a
@@ -71,7 +72,7 @@ const diffSupersessionChanges = (
  *
  * Chart and trend queries exclude rows with `superseded_by IS NOT NULL`.
  */
-export const materializeSuperseded = async (user: string, aroundTime: Date): Promise<void> => {
+export const materializeSuperseded = async (user: string | Queryable, aroundTime: Date): Promise<void> => {
   // Biased forward (12h back, 24h ahead) so syncs arriving after the physical
   // activity still find their earlier counterparts from other sources, and a
   // session crossing midnight UTC is covered from either boundary.

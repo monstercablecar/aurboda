@@ -1,3 +1,5 @@
+> **Installing this fork?** Follow the [portable installation guide](portable-install.md). The instructions below refer to upstream images.
+
 # Docker Setup
 
 Aurboda is free software (AGPL-3.0), so you can run your own server instead of using a hosted one

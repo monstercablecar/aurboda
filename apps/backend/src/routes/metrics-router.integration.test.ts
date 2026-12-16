@@ -168,6 +168,7 @@ describe('GET /sleep-debt', () => {
     const user = getTestUser()
     await insertActivity(user, {
       activity_type: 'sleep',
+      data: { total_sleep_duration: 6 * 60 * 60 },
       end_time: new Date('2026-11-03T06:00:00Z'),
       external_id: 'oura-sleep-2026-11-03',
       source: 'oura',

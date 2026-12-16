@@ -1,3 +1,4 @@
+import type { ScreentimeCategory } from '../db/index.ts'
 /**
  * Mirror screentime categories into `activity_type_definitions`.
  *
@@ -15,8 +16,7 @@
  * (Sport > Tennis and Hobby > Tennis both → `tennis`); the
  * `activity_type_name` column is therefore intentionally non-unique.
  */
-
-import type { ScreentimeCategory } from '../db/index.ts'
+import type { Queryable } from '../db/pool.ts'
 
 import { query } from '../db/connection.ts'
 import { auditInfo, auditWarn } from './audit-log.ts'
@@ -44,7 +44,7 @@ interface ExistingTypeNames {
   nonBuiltin: Set<string>
 }
 
-const loadExistingTypeNames = async (user: string): Promise<ExistingTypeNames> => {
+const loadExistingTypeNames = async (user: string | Queryable): Promise<ExistingTypeNames> => {
   const result = await query<{ name: string; is_builtin: boolean }>(
     user,
     `SELECT name, is_builtin FROM activity_type_definitions`,
@@ -59,7 +59,7 @@ const loadExistingTypeNames = async (user: string): Promise<ExistingTypeNames> =
 }
 
 const persistSlugOnCategory = async (
-  user: string,
+  user: string | Queryable,
   categoryId: string,
   slug: string,
   ownsType: boolean,
@@ -79,7 +79,7 @@ const persistSlugOnCategory = async (
  * inserted, false if a concurrent writer beat us to it.
  */
 const insertDerivedType = async (
-  user: string,
+  user: string | Queryable,
   slug: string,
   displayName: string,
   color: string | undefined,
@@ -110,7 +110,7 @@ const insertDerivedType = async (
  * the non-builtin set so subsequent same-batch categories see it.
  */
 export const ensureCategoryHasType = async (
-  user: string,
+  user: string | Queryable,
   category: ScreentimeCategory,
   allCategories: ScreentimeCategory[],
   existing?: ExistingTypeNames,
@@ -136,21 +136,25 @@ export const ensureCategoryHasType = async (
     ownsType = false
     // Audit-log convergence so users can debug why their category color/name
     // didn't take effect on the type def.
-    auditInfo(user, 'data', 'Screentime category linked to existing activity type', {
-      category_id: category.id,
-      category_path: category.name.join(' > '),
-      slug,
-    })
+    if (typeof user === 'string') {
+      auditInfo(user, 'data', 'Screentime category linked to existing activity type', {
+        category_id: category.id,
+        category_path: category.name.join(' > '),
+        slug,
+      })
+    }
   } else {
     const inserted = await insertDerivedType(user, slug, leaf, category.color, parentSlug)
     if (!inserted) {
       // Concurrent writer minted this slug first. The slug exists; we link
       // (and disclaim ownership of parent_type since the racer owns it).
       ownsType = false
-      auditWarn(user, 'data', 'Concurrent insert beat us; linking to type minted by sibling sync', {
-        category_id: category.id,
-        slug,
-      })
+      if (typeof user === 'string') {
+        auditWarn(user, 'data', 'Concurrent insert beat us; linking to type minted by sibling sync', {
+          category_id: category.id,
+          slug,
+        })
+      }
     } else {
       ownsType = true
     }
@@ -170,7 +174,7 @@ export const ensureCategoryHasType = async (
  * is loaded once and threaded through to avoid an N+1 lookup.
  */
 export const ensureAllCategoriesHaveTypes = async (
-  user: string,
+  user: string | Queryable,
   categories: ScreentimeCategory[],
 ): Promise<void> => {
   if (categories.length === 0) return
@@ -229,10 +233,12 @@ export const recomputeCategoryParentType = async (
   if (!category.activity_type_name) return // not yet linked — nothing to recompute
   const owned = await isTypeSolelyOwnedByCategory(user, category)
   if (!owned) {
-    auditInfo(user, 'data', 'Skipped parent_type update on shared activity type', {
-      category_id: category.id,
-      slug: category.activity_type_name,
-    })
+    if (typeof user === 'string') {
+      auditInfo(user, 'data', 'Skipped parent_type update on shared activity type', {
+        category_id: category.id,
+        slug: category.activity_type_name,
+      })
+    }
     return
   }
   const parent = findParentCategory(category, allCategories)

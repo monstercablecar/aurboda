@@ -326,3 +326,325 @@ test('equal projection collisions select the same bucket generation in either im
   await processActivityWatchEvents(user, [older, newer], 'phone', true)
   expect((await getProductivity(user, new Date('2025-01-01'), new Date('2025-01-02')))[0].title).toBe('older')
 })
+
+test('a failed sync-state write rolls back observations, projections, spans and category types', async () => {
+  const user = getTestUser()
+  const { insertScreentimeCategory } = await import('../../db/screentime-categories.ts')
+  await insertScreentimeCategory(user, {
+    name: ['Work'],
+    rule_type: 'regex',
+    rule_regex: 'Synthetic',
+    sort_order: 0,
+  })
+  await query(
+    user,
+    `CREATE FUNCTION reject_aw_state() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'synthetic late failure'; END $$;
+    CREATE TRIGGER reject_aw_state BEFORE INSERT ON sync_state FOR EACH ROW EXECUTE FUNCTION reject_aw_state()`,
+  )
+  try {
+    expect((await processActivityWatchEvents(user, [event('1')], 'phone')).status).toBe('error')
+    for (const table of ['activitywatch_observations', 'productivity', 'activities', 'sync_state']) {
+      expect((await query(user, `SELECT count(*)::int AS n FROM ${table}`)).rows[0].n).toBe(0)
+    }
+    expect(
+      (await query(user, `SELECT activity_type_name FROM screentime_categories`)).rows[0].activity_type_name,
+    ).toBeNull()
+  } finally {
+    await query(user, 'DROP TRIGGER reject_aw_state ON sync_state; DROP FUNCTION reject_aw_state()')
+  }
+  expect((await processActivityWatchEvents(user, [event('1')], 'phone')).status).toBe('success')
+})
+
+test('a maximum-length device name can advance its checkpoint', async () => {
+  const user = getTestUser()
+  const name = 'd'.repeat(100)
+  const { createTableStatements } = await import('../../schema.ts')
+  await query(user, 'ALTER TABLE sync_state ALTER COLUMN data_type TYPE VARCHAR(100)')
+  await query(user, createTableStatements.sync_state_device_names)
+  await query(user, createTableStatements.sync_state_device_names)
+  expect(await processActivityWatchEvents(user, [event('1')], name)).toMatchObject({
+    status: 'success',
+    records_stored: 1,
+  })
+  expect(
+    (await query(user, `SELECT data_type FROM sync_state WHERE provider='activitywatch'`)).rows[0].data_type,
+  ).toBe('productivity:' + name)
+})
+
+test('concurrent native and ActivityWatch imports retain one canonical timeline allocation', async () => {
+  const user = getTestUser()
+  const { insertScreentimeCategory } = await import('../../db/screentime-categories.ts')
+  const { importAndroidUsage } = await import('../../services/android-usage.ts')
+  await insertScreentimeCategory(user, {
+    name: ['Work'],
+    rule_type: 'regex',
+    rule_regex: 'Synthetic',
+    sort_order: 0,
+  })
+  const aw = () =>
+    processActivityWatchEvents(
+      user,
+      [event('1', { timestamp: '2025-01-01T12:00:00Z', duration: 120 })],
+      'phone',
+    )
+  const native = () =>
+    importAndroidUsage(user, {
+      device_id: '11111111-1111-4111-8111-111111111111',
+      batch_id: '22222222-2222-4222-8222-222222222222',
+      sessions: [
+        {
+          package_name: 'Synthetic app',
+          start: '2025-01-01T12:00:00Z',
+          end: '2025-01-01T12:02:00Z',
+          end_reason: 2,
+          parser_version: 1,
+        },
+      ],
+    })
+  await Promise.all([aw(), native()])
+  const live = () =>
+    query(
+      user,
+      `SELECT id, source, extract(epoch FROM end_time-start_time)::float AS seconds FROM activities WHERE deleted_at IS NULL AND data ? 'category_path' ORDER BY id`,
+    )
+  const before = (await live()).rows
+  expect(before.reduce((total, row) => total + row.seconds, 0)).toBe(120)
+  await Promise.all([native(), aw()])
+  expect((await live()).rows).toEqual(before)
+})
+
+test('a user-deleted derived span stays deleted after replay and heartbeat extension', async () => {
+  const user = getTestUser()
+  const { insertScreentimeCategory } = await import('../../db/screentime-categories.ts')
+  await insertScreentimeCategory(user, {
+    name: ['Work'],
+    rule_type: 'regex',
+    rule_regex: 'Synthetic',
+    sort_order: 0,
+  })
+  const input = event('1', { timestamp: '2025-01-01T12:00:00Z', duration: 120 })
+  await processActivityWatchEvents(user, [input], 'phone')
+  const row = (
+    await query(user, `SELECT id FROM activities WHERE source='activitywatch' AND deleted_at IS NULL`)
+  ).rows[0]
+  await query(user, 'UPDATE activities SET deleted_at=clock_timestamp() WHERE id=$1', [row.id])
+  await processActivityWatchEvents(user, [{ ...input, duration: 240 }], 'phone')
+  expect(
+    (await query(user, 'SELECT deleted_at FROM activities WHERE id=$1', [row.id])).rows[0].deleted_at,
+  ).not.toBeNull()
+  const live = (
+    await query(
+      user,
+      `SELECT start_time,end_time FROM activities WHERE source='activitywatch' AND deleted_at IS NULL`,
+    )
+  ).rows
+  expect(live).toHaveLength(1)
+  expect(live[0].start_time.toISOString()).toBe('2025-01-01T12:02:00.000Z')
+  expect(live[0].end_time.toISOString()).toBe('2025-01-01T12:04:00.000Z')
+})
+
+test('nested same-title observations retain their independent identities', async () => {
+  const user = getTestUser()
+  const result = await processActivityWatchEvents(
+    user,
+    [
+      event('outer', { timestamp: '2025-01-01T12:00:00Z', duration: 240, title: 'Same' }),
+      event('inner', { timestamp: '2025-01-01T12:01:00Z', duration: 60, title: 'Same' }),
+    ],
+    'phone',
+  )
+  expect(result).toMatchObject({ status: 'success', events_total: 2, records_stored: 2 })
+  expect(
+    (await query(user, `SELECT count(*)::int AS n FROM productivity WHERE deleted_at IS NULL`)).rows[0].n,
+  ).toBe(2)
+})
+
+test('a noted span and its identity survive corrections, while new uncovered time is derived', async () => {
+  const user = getTestUser()
+  const { insertScreentimeCategory } = await import('../../db/screentime-categories.ts')
+  const { insertNote } = await import('../../db/notes.ts')
+  await insertScreentimeCategory(user, {
+    name: ['Work'],
+    rule_type: 'regex',
+    rule_regex: 'Synthetic',
+    sort_order: 0,
+  })
+  const input = event('1', { timestamp: '2025-01-01T12:00:00Z', duration: 120 })
+  await processActivityWatchEvents(user, [input], 'phone')
+  const row = (
+    await query(user, `SELECT * FROM activities WHERE source='activitywatch' AND deleted_at IS NULL`)
+  ).rows[0]
+  const note = await insertNote(user, 'activity', row.id, 'Synthetic personal annotation')
+  await processActivityWatchEvents(user, [{ ...input, duration: 240 }], 'phone')
+  const kept = (await query(user, 'SELECT * FROM activities WHERE id=$1', [row.id])).rows[0]
+  expect(kept.start_time).toEqual(row.start_time)
+  expect(kept.end_time).toEqual(row.end_time)
+  expect(kept.deleted_at).toBeNull()
+  expect((await query(user, 'SELECT entity_id,content FROM notes WHERE id=$1', [note.id])).rows[0]).toEqual({
+    entity_id: row.id,
+    content: 'Synthetic personal annotation',
+  })
+  const live = (
+    await query(
+      user,
+      `SELECT extract(epoch FROM end_time-start_time)::float AS seconds FROM activities WHERE source='activitywatch' AND deleted_at IS NULL`,
+    )
+  ).rows
+  expect(live.reduce((sum, span) => sum + span.seconds, 0)).toBe(240)
+})
+
+test('unmarked legacy retirements do not hide the live replacement category', async () => {
+  const user = getTestUser()
+  const { insertScreentimeCategory, updateScreentimeCategory } =
+    await import('../../db/screentime-categories.ts')
+  const { recategorizeAll } = await import('../../services/screentime-categories.ts')
+  const { rebuildScreentimeSpans } = await import('../../services/rebuild-screentime-spans.ts')
+  const work = await insertScreentimeCategory(user, {
+    name: ['Work'],
+    rule_type: 'regex',
+    rule_regex: 'Synthetic',
+    sort_order: 0,
+  })
+  await processActivityWatchEvents(
+    user,
+    [event('1', { timestamp: '2025-01-01T12:00:00Z', duration: 120 })],
+    'phone',
+  )
+  const retired = (
+    await query(user, `SELECT id FROM activities WHERE deleted_at IS NULL AND data ? 'category_path'`)
+  ).rows[0].id
+  await updateScreentimeCategory(user, work.id, { rule_regex: 'never match' })
+  await insertScreentimeCategory(user, {
+    name: ['Study'],
+    rule_type: 'regex',
+    rule_regex: 'Synthetic',
+    sort_order: 0,
+  })
+  await recategorizeAll(user)
+  await query(user, `UPDATE activities SET data=data-'screentime_retired_at' WHERE id=$1`, [retired])
+  const live = () =>
+    query(
+      user,
+      `SELECT id,start_time,end_time FROM activities WHERE deleted_at IS NULL AND data ? 'category_path' ORDER BY id`,
+    )
+  const before = (await live()).rows
+  expect(before).toHaveLength(1)
+  for (let i = 0; i < 2; i++) {
+    await rebuildScreentimeSpans(user)
+    expect((await live()).rows).toEqual(before)
+  }
+  expect(
+    (await query(user, 'SELECT deleted_at FROM activities WHERE id=$1', [retired])).rows[0].deleted_at,
+  ).not.toBeNull()
+})
+
+test('an unmarked legacy retirement cannot truncate a live replacement with a moved start', async () => {
+  const user = getTestUser()
+  const { insertScreentimeCategory } = await import('../../db/screentime-categories.ts')
+  await insertScreentimeCategory(user, {
+    name: ['Work'],
+    rule_type: 'regex',
+    rule_regex: 'Synthetic',
+    sort_order: 0,
+  })
+  await processActivityWatchEvents(
+    user,
+    [event('1', { timestamp: '2025-01-01T12:01:00Z', duration: 120 })],
+    'phone',
+  )
+  const corrected = event('1', { timestamp: '2025-01-01T12:00:00Z', duration: 180 })
+  await processActivityWatchEvents(user, [corrected], 'phone')
+  await query(user, `UPDATE activities SET data=data-'screentime_retired_at' WHERE deleted_at IS NOT NULL`)
+  const live = () =>
+    query(
+      user,
+      `SELECT id,start_time,end_time FROM activities WHERE deleted_at IS NULL AND data ? 'category_path' ORDER BY id`,
+    )
+  const before = (await live()).rows
+  for (let i = 0; i < 2; i++) {
+    await processActivityWatchEvents(user, [corrected], 'phone')
+    expect((await live()).rows).toEqual(before)
+  }
+})
+
+test.each([
+  'aw,native,rescue',
+  'aw,rescue,native',
+  'native,aw,rescue',
+  'native,rescue,aw',
+  'rescue,aw,native',
+  'rescue,native,aw',
+])(
+  'three-source arrival order %s and first-access backfill retain one allocation and notes',
+  async (order) => {
+    const user = getTestUser()
+    const { insertScreentimeCategory } = await import('../../db/screentime-categories.ts')
+    const { importAndroidUsage } = await import('../../services/android-usage.ts')
+    const { storeRescueTimeRecords } = await import('../rescuetime/sync.ts')
+    const { backfillScreentimeActivities } = await import('../../services/backfill-screentime-activities.ts')
+    const { insertNote } = await import('../../db/notes.ts')
+    await insertScreentimeCategory(user, {
+      name: ['Work'],
+      rule_type: 'regex',
+      rule_regex: 'Synthetic',
+      sort_order: 0,
+    })
+    const start = new Date('2025-01-01T12:00:00Z'),
+      end = new Date('2025-01-01T12:02:00Z')
+    const writers: Record<string, () => Promise<unknown>> = {
+      aw: () =>
+        processActivityWatchEvents(
+          user,
+          [event('1', { timestamp: start.toISOString(), duration: 120 })],
+          'phone',
+        ),
+      native: () =>
+        importAndroidUsage(user, {
+          device_id: '11111111-1111-4111-8111-111111111111',
+          batch_id: '22222222-2222-4222-8222-222222222222',
+          sessions: [
+            {
+              package_name: 'Synthetic app',
+              start: start.toISOString(),
+              end: end.toISOString(),
+              end_reason: 2,
+              parser_version: 1,
+            },
+          ],
+        }),
+      rescue: () =>
+        storeRescueTimeRecords(
+          user,
+          [
+            {
+              source: 'rescuetime',
+              activity: 'Synthetic app',
+              start_time: start,
+              end_time: end,
+              duration_sec: 120,
+            },
+          ],
+          end,
+        ),
+    }
+    for (const key of order.split(',')) await writers[key]()
+    const live = () =>
+      query(
+        user,
+        `SELECT id,source,start_time,end_time FROM activities WHERE deleted_at IS NULL AND data ? 'category_path' ORDER BY id`,
+      )
+    const before = (await live()).rows
+    expect(before).toHaveLength(1)
+    expect(before[0].end_time.getTime() - before[0].start_time.getTime()).toBe(120000)
+    await insertNote(user, 'activity', before[0].id, 'Synthetic note')
+    await backfillScreentimeActivities(user)
+    expect((await live()).rows).toEqual(before)
+    expect(await backfillScreentimeActivities(user)).toMatchObject({
+      skipped: true,
+      reason: 'already_completed',
+    })
+    for (const key of order.split(',').reverse()) await writers[key]()
+    expect((await live()).rows).toEqual(before)
+  },
+)

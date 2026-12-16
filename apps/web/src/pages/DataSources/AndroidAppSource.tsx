@@ -97,13 +97,13 @@ export function AndroidAppSource() {
 
         <div class="links-row">
           <a
-            href="https://github.com/fiddur/aurboda/releases/latest/download/aurboda.apk"
+            href="https://github.com/monstercablecar/aurboda/releases/latest/download/aurboda.apk"
             class="external-link"
           >
             Download Android APK
           </a>
           <a
-            href="https://github.com/fiddur/aurboda/blob/develop/docs/health-connect.md"
+            href="https://github.com/monstercablecar/aurboda/blob/feat/foghouse-customizations/docs/health-connect.md"
             target="_blank"
             rel="noopener noreferrer"
             class="doc-link"
@@ -119,7 +119,7 @@ export function AndroidAppSource() {
               <li>Download and install the Aurboda APK on your Android phone.</li>
               <li>
                 Set Server URL to <strong>{serverOrigin}</strong>, then sign in with your existing Aurboda
-                account. The public APK may default to the upstream server, so enter this address yourself.
+                account. Enter this server address in the app before signing in.
               </li>
               <li>
                 Open Sync and grant Health Connect read permissions. Allow background access and battery

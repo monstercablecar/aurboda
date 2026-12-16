@@ -16,7 +16,7 @@ const PHONE = '(max-width: 640px)'
 const DARK = '(prefers-color-scheme: dark)'
 const GITHUB = 'https://github.com/fiddur/aurboda'
 const DISCUSSIONS = `${GITHUB}/discussions`
-const APK_URL = 'https://github.com/fiddur/aurboda/releases/latest/download/aurboda.apk'
+const APK_URL = 'https://github.com/monstercablecar/aurboda/releases/latest/download/aurboda.apk'
 
 interface ShotFile {
   name: string

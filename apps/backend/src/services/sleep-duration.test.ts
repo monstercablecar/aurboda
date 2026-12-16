@@ -37,14 +37,14 @@ describe('computeSleepMinutes', () => {
       expect(computeSleepMinutes(data)).toBe(300)
     })
 
-    test('returns undefined when all stages are awake', () => {
+    test('returns known zero when all stages are awake', () => {
       const data = {
         stages: [
           { endTime: '2025-01-21T01:00:00Z', stage: 1, startTime: '2025-01-21T00:00:00Z' },
           { endTime: '2025-01-21T02:00:00Z', stage: 3, startTime: '2025-01-21T01:00:00Z' },
         ],
       }
-      expect(computeSleepMinutes(data)).toBeUndefined()
+      expect(computeSleepMinutes(data)).toBe(0)
     })
 
     test('handles stages with only deep and REM', () => {

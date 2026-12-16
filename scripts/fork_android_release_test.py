@@ -111,7 +111,9 @@ class ReleaseControls(unittest.TestCase):
         badge = "package: name='net.aurboda' versionCode='1000001' versionName='1.0.1000001'"
         good = {'classes.dex': (release.CHANNEL + self.commit).encode()}
         cases = [good, {'classes.dex': self.commit.encode()}, {'classes.dex': release.CHANNEL.encode()},
-                 {**good, 'assets/config.json': ('ghp_' + 'A' * 36).encode()}, {**good, 'secret.jks': b'private'}]
+                 {**good, 'assets/config.json': ('ghp_' + 'A' * 36).encode()}, {**good, 'secret.jks': b'private'},
+                 {**good, 'assets/account.db': b'synthetic'}, {**good, 'assets/.env.production': b'synthetic'},
+                 {**good, 'classes2.dex': b'https://server.example/api/admin/android-updates/version.json'}]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'test.apk'
             for index, contents in enumerate(cases):

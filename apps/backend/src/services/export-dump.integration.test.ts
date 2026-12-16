@@ -118,6 +118,7 @@ const savedTables = [
   'people_feedback',
   'people_metric_points',
   'user_settings',
+  'sleep_record_revisions',
   'activities',
   'notes',
   'time_series',
@@ -487,6 +488,11 @@ describe('database export', () => {
     await db.query(
       `INSERT INTO locations (source, time, location)
        VALUES ('owntracks', '2026-11-01T09:30:00Z', ST_SetSRID(ST_MakePoint(18.07, 59.33), 4326)::geography)`,
+    )
+    await db.query(
+      `INSERT INTO raw_records(source,record_type,external_id,recorded_at,data)
+       VALUES ('health_connect','SleepSessionRecord','synthetic-sleep','2026-11-01T01:00:00Z',
+         '{"startTime":"2026-11-01T01:00:00Z","endTime":"2026-11-01T03:00:00Z","metadata":{"id":"synthetic-sleep"}}'::jsonb)`,
     )
     await seedSavedFeatures(db, source)
     const form = await addCheckInForm(checkInDeps, source, {
