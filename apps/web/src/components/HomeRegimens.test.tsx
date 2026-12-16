@@ -307,3 +307,16 @@ it('marks an interval missed at noon on the regimen’s day when no scheduled in
     expect.objectContaining({ administered_at: '2026-11-24T03:00:00.000Z', scheduled_at: undefined }),
   )
 })
+
+it('removes yesterday’s prompt when a schedule edit takes that day off, even if today is due', async () => {
+  yesterday.due_regimens = [due('Alternating', { incomplete_item_ids: ['one'] })]
+  await mount()
+  expect(root.querySelector('.yesterday-regimen')?.textContent).toContain('Alternating')
+  yesterday = { ...yesterday, due_regimens: [] }
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['pharmacology'] })
+  })
+  await flush()
+  expect(root.querySelector('.yesterday-regimen')).toBeNull()
+  expect(api.confirmRegimen).not.toHaveBeenCalled()
+})

@@ -136,3 +136,53 @@ test('recording at the before reminder across midnight suppresses the follow-up'
   expect(await deliverRegimenReminders(user, new Date('2026-11-30T07:15:00Z'))).toBe(0)
   expect((await rows())[0].read_at).not.toBeNull()
 })
+
+test.each([
+  {
+    name: 'weekdays only',
+    schedule: { type: 'weekdays' as const, weekdays: [1, 2, 3, 4, 5] },
+    expected: [true, false, false, true],
+  },
+  {
+    name: 'weekends only',
+    schedule: { type: 'weekdays' as const, weekdays: [6, 7] },
+    expected: [false, true, true, false],
+  },
+  {
+    name: 'every other day across Sunday and month end',
+    schedule: { type: 'every_n_days' as const, anchor_date: '2024-11-30', interval_days: 2 },
+    expected: [false, true, false, true],
+  },
+  {
+    name: 'individual Friday and Sunday toggles',
+    schedule: { type: 'weekdays' as const, weekdays: [5, 7] },
+    expected: [true, false, true, false],
+  },
+])('$name filters both reminder offsets and yesterday’s unrecorded plan', async ({ schedule, expected }) => {
+  const { r } = await setup()
+  await updateRegimen(user, r.id, { schedule })
+  for (const [index, date] of ['2024-11-29', '2024-11-30', '2024-12-01', '2024-12-02'].entries()) {
+    for (const time of ['14:50', '15:10']) {
+      expect(await deliverRegimenReminders(user, new Date(`${date}T${time}:00Z`))).toBe(
+        Number(expected[index]),
+      )
+    }
+    const plan = await getToday(user, 'America/Denver', date)
+    expect(plan.due_regimens.map((entry) => entry.regimen.id)).toEqual(expected[index] ? [r.id] : [])
+    expect(plan.due_regimens.flatMap((entry) => entry.incomplete_item_ids)).toEqual(
+      expected[index] ? [r.items[0].id] : [],
+    )
+    expect(plan.incomplete_items).toHaveLength(Number(expected[index]))
+  }
+})
+
+test('turning off a day withdraws an existing reminder and clears the missed-dose candidate', async () => {
+  const { r } = await setup()
+  const before = new Date('2024-12-01T14:50:00Z')
+  expect(await deliverRegimenReminders(user, before)).toBe(1)
+  await updateRegimen(user, r.id, { schedule: { type: 'weekdays', weekdays: [1, 2, 3, 4, 5, 6] } })
+  expect(await deliverRegimenReminders(user, new Date('2024-12-01T14:51:00Z'))).toBe(0)
+  expect((await rows())[0]).toMatchObject({ push: false, read_at: expect.anything() })
+  expect(await deliverRegimenReminders(user, new Date('2024-12-01T15:10:00Z'))).toBe(0)
+  expect((await getToday(user, 'America/Denver', '2024-12-01')).due_regimens).toEqual([])
+})
