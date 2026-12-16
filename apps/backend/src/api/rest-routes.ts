@@ -68,6 +68,7 @@ import { createAdhdRouter } from '../routes/adhd-router.ts'
 import { createAdminOidcRouter } from '../routes/admin-oidc-router.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
 import { createAgentsRouter } from '../routes/agents-router.ts'
+import { androidUpdates } from '../routes/android-updates.ts'
 import { createAuditLogRouter } from '../routes/audit-log-router.ts'
 import { createAutoshareRulesRouter } from '../routes/autoshare-rules-router.ts'
 import { createBrowserPushRouter } from '../routes/browser-push-router.ts'
@@ -309,6 +310,7 @@ export const mountRestRouters = ({
   wellKnown,
   userDb,
 }: RestRoutesDeps): void => {
+  httpd.use('/admin/android-updates', androidUpdates(authMiddleware, adminMiddleware))
   httpd.use('/feedback', createFeedbackRouter(authMiddleware, centralDb))
   httpd.use('/adhd', createAdhdRouter(authMiddleware))
   httpd.use(createMetricsRouter(authMiddleware, syncProvider))

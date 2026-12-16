@@ -23,7 +23,13 @@ private const val VERSION_JSON_URL = BuildConfig.VERSION_JSON_URL
  */
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @Composable
-fun SelfUpdate(httpClient: HttpClient) {
+fun SelfUpdate(httpClient: HttpClient, credentials: net.aurboda.CredentialsManager.Credentials?) {
+  if (VERSION_JSON_URL.endsWith(PRIVATE_PATH)) {
+    if (credentials != null && isPrivateServer(credentials.serverUrl, VERSION_JSON_URL)) {
+      androidx.compose.runtime.key(credentials.authToken) { PrivateUpdate(credentials) }
+    }
+    return
+  }
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
 
