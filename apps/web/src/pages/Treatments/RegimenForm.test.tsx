@@ -106,6 +106,17 @@ describe('regimen day selection', () => {
     expect(api.create.mock.calls[0][0].schedule).toEqual({ type: 'weekdays', weekdays: [1, 2, 3, 4, 5] })
     expect(api.create.mock.calls[0][0].items[0].schedule_override).toBeNull()
   })
+  test('saves alternating days starting on the selected date', async () => {
+    mount(existing())
+    click('Every other day', editor())
+    change(editor().querySelector<HTMLInputElement>('input[type="date"]')!, '2026-12-19')
+    await submit()
+    expect(api.update.mock.calls[0][1].schedule).toEqual({
+      type: 'every_n_days',
+      interval_days: 2,
+      anchor_date: '2026-12-19',
+    })
+  })
   test('individual day toggles change a daily regimen into a custom schedule', async () => {
     mount(existing())
     for (const day of ['Tue', 'Thu', 'Sat', 'Sun']) click(day, editor())

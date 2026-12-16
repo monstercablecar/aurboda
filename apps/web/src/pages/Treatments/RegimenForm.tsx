@@ -149,6 +149,13 @@ function ScheduleEditor({
                 {label}
               </button>
             ))}
+            <button
+              type="button"
+              class="btn-secondary compact-button"
+              onClick={() => patch({ type: 'every_n_days', intervalDays: '2', anchorDate: draft.startDate })}
+            >
+              Every other day
+            </button>
           </div>
           <div class="choice-chips weekday-chips">
             {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((label, index) => {
@@ -190,7 +197,8 @@ function ScheduleEditor({
             />
           </label>
           <label class="field">
-            <span>Anchor date</span>
+            <span>First day taken</span>
+            {draft.intervalDays === '2' && <small>Every other day starting on this date.</small>}
             <input
               required
               type="date"
