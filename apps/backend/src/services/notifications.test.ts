@@ -248,7 +248,7 @@ describe('listNotificationTypeSettings', () => {
     ).toBe(true)
   })
 
-  test('lists the groups in order (feed, data sources, admin, reminders), each in registry order', () => {
+  test('lists the groups in order (feed, data sources, goals, admin, reminders), each in registry order', () => {
     expect(listNotificationTypeSettings(true, []).map((setting) => setting.type)).toEqual([
       'feed_follow_request',
       'feed_new_follower',
@@ -260,6 +260,7 @@ describe('listNotificationTypeSettings', () => {
       'feed_post',
       'autoshare_pending',
       'garmin_key_expiring',
+      'goal_streak',
       'admin_signup',
       'admin_password_reset',
       'adhd_prompt',

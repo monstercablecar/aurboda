@@ -78,6 +78,8 @@ export interface AddMetricResult {
 }
 
 export interface AddActivityInput {
+  /** Client-chosen id: a create retried with it answers the activity already stored under it. */
+  id?: string
   activity_type: ActivityType
   start_time: Date
   end_time?: Date
@@ -89,6 +91,7 @@ export interface AddActivityInput {
 }
 
 export interface AddActivityResult {
+  error_code?: 'activity_deleted'
   success: boolean
   id?: string
   activity_type?: ActivityType
@@ -371,12 +374,31 @@ const resolveItemValues = async <T extends Record<string, unknown> | undefined>(
 export const isInProgress = (data: Record<string, unknown> | null | undefined): boolean =>
   data?.in_progress === true
 
+/** A create retried with a client-chosen id answers the activity stored under it, or refuses a deleted one. */
+const answerForStoredId = async (user: string, id: string): Promise<AddActivityResult | undefined> => {
+  const stored = await dbGetActivityById(user, id, true)
+  if (!stored) return undefined
+  if (stored.deleted_at) {
+    return { error: 'An activity with this id was deleted', error_code: 'activity_deleted', success: false }
+  }
+  return {
+    activity_type: stored.activity_type,
+    end_time: stored.end_time?.toISOString(),
+    id: stored.id!,
+    start_time: stored.start_time.toISOString(),
+    success: true,
+    title: stored.title ?? undefined,
+  }
+}
+
 // eslint-disable-next-line complexity -- notification callbacks add branches
 export async function addActivity(
   user: string,
   input: AddActivityInput,
   onMutated?: ActivityNotifier,
 ): Promise<AddActivityResult> {
+  const retried = input.id ? await answerForStoredId(user, input.id) : undefined
+  if (retried) return retried
   const writeTarget = await resolveWriteTarget(user, input.activity_type)
   if (!writeTarget) return { error: unknownActivityTypeError(input.activity_type), success: false }
 
@@ -428,7 +450,7 @@ export async function addActivity(
     activity_type: input.activity_type,
     data,
     end_time: input.end_time,
-    id: randomUUID(),
+    id: input.id ?? randomUUID(),
     source: 'aurboda',
     start_time: input.start_time,
     title: input.title,

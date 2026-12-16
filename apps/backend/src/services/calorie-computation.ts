@@ -1,3 +1,4 @@
+import type { BiologicalSex } from '@aurboda/api-spec'
 /**
  * Triggered after HR data is ingested (from Health Connect, Oura, Garmin).
  * Computes per-minute calories using the zone-METs model (calibrated HR zones
@@ -8,8 +9,6 @@
  * For minutes without HR coverage in a covered day, a BMR/min floor point is
  * written so the daily sum naturally equals BMR + active.
  */
-
-import type { BiologicalSex } from '@aurboda/api-spec'
 
 import type { TimeSeriesPoint, UserSettings } from '../db/types.ts'
 
@@ -30,7 +29,7 @@ import {
   type ZoneMetsCaloriePoint,
   type ZoneMetsContext,
 } from './calories.ts'
-import { calculateDefaultHrZones, getSettings } from './settings.ts'
+import { hrZonesFromSettings, getSettings } from './settings.ts'
 
 const calculateAge = (birthDate: string): number => {
   const birth = new Date(birthDate)
@@ -169,16 +168,17 @@ const resolveBmr = async (
 /**
  * Resolve the zone-METs context for a user from already-loaded settings.
  * Picks the most-recent observed HR max (settings.training_load.observed_hr_max)
- * with a 220-age fallback. Defers to `getEffectiveHrZones` for the
- * custom → age-based → default zones priority, then applies one more
- * post-hoc fallback if the resolved zones look unusable for this user
+ * with a 220-age fallback and the zones `hrZonesFromSettings` picks, then applies
+ * one more post-hoc fallback if those zones look unusable for this user
  * (e.g. zone-1 start at or below resting HR).
  */
-const resolveZoneMetsContext = (settings: UserSettings, age: number, restingHr: number): ZoneMetsContext => {
+export const resolveZoneMetsContext = (
+  settings: UserSettings,
+  age: number,
+  restingHr: number,
+): ZoneMetsContext => {
   const observedMax = settings.training_load?.observed_hr_max ?? 220 - age
-  // Mirror getEffectiveHrZones' priority without going back to the DB:
-  // custom (settings.hr_zone_start) → age-based (from birth_date) → default.
-  let zones = settings.hr_zone_start ?? calculateDefaultHrZones(settings.birth_date ?? null)
+  let { zones } = hrZonesFromSettings(settings)
   if (zones[1] <= restingHr) zones = defaultHrZoneThresholds(restingHr, observedMax)
   return { observed_hr_max: observedMax, resting_hr: restingHr, zones }
 }

@@ -5,6 +5,7 @@ import type {
   DataSchemaDefinition,
   StoredActivityTypeCatalog,
   StoredActivityTypeCatalogEntry,
+  TimerInput,
 } from '@aurboda/api-spec'
 
 import {
@@ -127,6 +128,7 @@ export const updateActivityTypeDefinition = async (
     aliases?: string[]
     show_on_timeline?: boolean
     data_schema?: DataSchemaDefinition | null
+    timers?: TimerInput[]
   },
 ): Promise<ActivityTypeDefinitionResult> => {
   const existing = await dbGet(user, name)

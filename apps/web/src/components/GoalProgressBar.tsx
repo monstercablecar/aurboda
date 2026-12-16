@@ -1,14 +1,55 @@
+import type { GoalStreak } from '@aurboda/api-spec'
+
 import type { GoalProgress } from '../state/api'
 
 import { goalFormat } from './goalFormat'
+import { type StreakLine, streakLine } from './goalStreak'
 
 interface GoalProgressBarProps {
   goal: GoalProgress
   showWindow?: boolean
   compact?: boolean
+  streak?: GoalStreak
+  best?: number
 }
 
-export function GoalProgressBar({ goal, showWindow, compact }: GoalProgressBarProps) {
+const GoalStreakText = ({ line }: { line: StreakLine }) => (
+  <span class={`goal-streak ${line.tone}`}>
+    <span class="goal-streak-dot" aria-hidden="true" />
+    <span class="goal-streak-lead">{line.lead}</span>
+    {line.rest && <span class="goal-streak-rest">{line.rest}</span>}
+  </span>
+)
+
+interface GoalTargetsProps {
+  min?: number
+  max?: number
+  format: (value: number) => string
+  line?: StreakLine
+}
+
+const GoalTargets = ({ min, max, format, line }: GoalTargetsProps) => (
+  <>
+    <div class="goal-targets">
+      {min != null && <span class="target-label">Min: {format(min)}</span>}
+      {max != null && <span class="target-label">Max: {format(max)}</span>}
+      {line && <GoalStreakText line={line} />}
+    </div>
+    {line?.best && <div class="goal-streak-best">{line.best}</div>}
+  </>
+)
+
+const visibleLine = (
+  goal: GoalProgress,
+  streak: GoalStreak | undefined,
+  best: number | undefined,
+  compact: boolean | undefined,
+): StreakLine | undefined => {
+  if (!streak || (compact && streak.state !== 'open')) return undefined
+  return streakLine(goal, streak, compact ? undefined : best)
+}
+
+export function GoalProgressBar({ goal, showWindow, compact, streak, best }: GoalProgressBarProps) {
   const { current, max, min } = goal
 
   const { format, label, losingTomorrow, windowLabel } = goalFormat(goal)
@@ -33,6 +74,7 @@ export function GoalProgressBar({ goal, showWindow, compact }: GoalProgressBarPr
   }
 
   const barColor = getBarColor()
+  const line = visibleLine(goal, streak, best, compact)
 
   return (
     <div class="goal-progress">
@@ -56,10 +98,7 @@ export function GoalProgressBar({ goal, showWindow, compact }: GoalProgressBarPr
         </div>
       )}
 
-      <div class="goal-targets">
-        {min != null && <span class="target-label">Min: {format(min)}</span>}
-        {max != null && <span class="target-label">Max: {format(max)}</span>}
-      </div>
+      <GoalTargets min={min} max={max} format={format} line={line} />
     </div>
   )
 }

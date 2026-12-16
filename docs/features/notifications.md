@@ -153,3 +153,7 @@ deleted.
 ## Custom reminders (fork addition)
 
 Settings includes a compact custom reminder editor below Notifications, using this same private delivery system. See [custom reminders](reminders.md) for scheduling, phone-delivery limits, tests and optional calendar copies.
+
+## Goal streaks
+
+In Settings, open Notifications and choose Goals to set a morning plan and a last call in your local time. The defaults are 07:00 and 18:00. You can turn either time off. When a goal needs action and has reached a milestone, the reminder includes the milestone so you receive one notification for that goal in that slot. A separate milestone can still appear for a different goal. The last call marks the morning reminder read.

@@ -328,6 +328,7 @@ describe('POST /activity-types', () => {
         is_builtin: false,
         name: 'sauna',
         show_on_timeline: true,
+        timers: [],
       },
       success: true,
     })
@@ -354,6 +355,7 @@ describe('POST /activity-types', () => {
         name: input.name,
         parent_type: input.parent_type,
         show_on_timeline: input.show_on_timeline ?? true,
+        timers: [],
       },
       success: true,
     }))
@@ -383,6 +385,7 @@ describe('POST /activity-types', () => {
         is_builtin: false,
         name: 'sauna',
         show_on_timeline: true,
+        timers: [],
       },
       success: true,
     })
@@ -481,6 +484,7 @@ describe('POST /activity-types/:name/catalog-fields', () => {
       is_builtin: false,
       name: 'sauna',
       show_on_timeline: true,
+      timers: [],
     }
     vi.mocked(service.addCatalogFieldsToActivityType).mockResolvedValue({ data, success: true })
 

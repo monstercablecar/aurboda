@@ -2150,6 +2150,7 @@ describe('MCP Server', () => {
         is_builtin: false,
         name: 'beer',
         show_on_timeline: true,
+        timers: [],
       }
       vi.mocked(db.insertActivityTypeDefinition).mockResolvedValueOnce(created)
 

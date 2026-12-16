@@ -12,9 +12,18 @@ const requiredText: Partial<Record<WidgetType, readonly string[]>> = {
   trend_chart: ['pattern'],
 }
 
+const requiredLists: Partial<Record<WidgetType, readonly string[]>> = {
+  activity_timer: ['activity_types'],
+}
+
 /** The `min(1)` text fields of a widget's config schema that are still blank, which saving the dashboard would reject. */
-export const blankRequiredFields = (type: WidgetType, config: Record<string, unknown>): string[] =>
-  (requiredText[type] ?? []).filter((key) => {
+export const blankRequiredFields = (type: WidgetType, config: Record<string, unknown>): string[] => [
+  ...(requiredText[type] ?? []).filter((key) => {
     const value = config[key]
     return typeof value !== 'string' || !value.trim()
-  })
+  }),
+  ...(requiredLists[type] ?? []).filter((key) => {
+    const value = config[key]
+    return !Array.isArray(value) || value.length === 0
+  }),
+]

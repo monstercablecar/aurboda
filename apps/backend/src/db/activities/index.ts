@@ -61,6 +61,7 @@ export {
   getNonSleepActivitiesMerged,
   getOverlappingActivities,
   getOverrideForActivity,
+  getRunningActivities,
   getScreentimeActivities,
   getSleepSessions,
 } from './queries.ts'

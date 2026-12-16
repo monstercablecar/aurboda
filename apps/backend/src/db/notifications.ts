@@ -309,3 +309,17 @@ export const markCheckInDueNotificationsRead = async (
   )
   return result.rowCount ?? 0
 }
+
+export const listUnreadNotificationsByType = async (
+  user: string,
+  type: string,
+): Promise<NotificationRecord[]> => {
+  const result = await query<NotificationRecord>(
+    user,
+    `SELECT ${NOTIFICATION_COLUMNS} FROM notifications
+     WHERE type = $1 AND read_at IS NULL
+     ORDER BY created_at, id`,
+    [type],
+  )
+  return result.rows
+}

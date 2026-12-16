@@ -18,6 +18,9 @@ import {
 import { dropBlankListRows } from '../../components/listFieldRows'
 import { stillUploading } from '../../components/MarkdownEditor/image-upload'
 import { PrivateActivityPeople } from '../../components/PrivateActivityPeople'
+import { invalidateRunningViews } from '../../components/RunningActivities/queries'
+import { RunningBanner } from '../../components/RunningActivities/RunningBanner'
+import { isRunningActivity } from '../../components/RunningActivities/runningModel'
 import {
   categoricalFields,
   categoricalItemFields,
@@ -25,6 +28,8 @@ import {
   fieldLabel,
   itemPath,
 } from '../../components/sessions/sessionView'
+import { timerRunner } from '../../components/TimerPlayer/runner'
+import { activityTimer } from '../../components/TimerPlayer/timerLabels'
 import {
   fetchActivityById,
   fetchActivitySessions,
@@ -36,8 +41,10 @@ import {
   fetchMetricTimeSeries,
   fetchProductivityById,
   fetchScreentimeCategories,
+  apiErrorMessage,
   resyncActivityDetail,
   softDeleteActivity,
+  stopActivity,
   updateActivity,
 } from '../../state/api'
 import { toDisplayName } from '../../utils/displayName'
@@ -718,6 +725,12 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
     onSuccess: () => invalidate(),
   })
 
+  const timerMutation = useMutation<unknown, Error, 'discard' | 'stop'>({
+    mutationFn: (kind) => (kind === 'stop' ? stopActivity(rawEntityId) : softDeleteActivity(rawEntityId)),
+    onMutate: () => timerRunner.release(rawEntityId),
+    onSuccess: () => Promise.all([invalidate(), invalidateRunningViews(queryClient)]),
+  })
+
   const saveMutation = useMutation<{ id: string | undefined } | null, Error, ActivityDraft | void>({
     // eslint-disable-next-line complexity -- linear field-by-field diff against orig draft
     mutationFn: async (edited) => {
@@ -819,6 +832,7 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
   const showSiblings = !isEditing && !activity.deleted_at
   const isStrength = activity.activity_type === 'strength_training' && !activity.deleted_at
   const strengthInProgress = isStrength && activity.data?.in_progress === true
+  const timerRunning = !isStrength && !activity.deleted_at && isRunningActivity(activity)
   const canEditSets =
     isStrength &&
     !strengthInProgress &&
@@ -845,6 +859,20 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
             Continue
           </a>
         </div>
+      )}
+      {timerRunning && (
+        <RunningBanner
+          start={activity.start_time}
+          timer={activityTimer(activity, typeDefinitions ?? [])}
+          pending={timerMutation.isPending ? timerMutation.variables : undefined}
+          error={
+            timerMutation.isError
+              ? apiErrorMessage(timerMutation.error, 'Could not update the timer')
+              : undefined
+          }
+          onStop={() => timerMutation.mutate('stop')}
+          onDiscard={() => timerMutation.mutate('discard')}
+        />
       )}
       <EntityActions
         entityType="activity"

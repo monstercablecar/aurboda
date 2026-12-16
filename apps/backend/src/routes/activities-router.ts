@@ -4,6 +4,7 @@ import {
   activitiesQuerySchema,
   type ActivitiesResponse,
   type ActivityComputedMetrics,
+  type ActivityConflictError,
   type ActivityDetailResponse,
   type ActivityFullDetailQuery,
   activityFullDetailQuerySchema,
@@ -28,11 +29,17 @@ import {
   recentActivitiesQuerySchema,
   type RecentActivitiesResponse,
   type ResyncActivityDetailResponse,
+  type RunningActivitiesResponse,
+  type StartActivityBody,
+  startActivityBodySchema,
+  type StopActivityBody,
+  stopActivityBodySchema,
   type UpdateActivityBody,
   updateActivityBodySchema,
   type UpdateActivityResponse,
 } from '@aurboda/api-spec'
 import multer from 'multer'
+import { z } from 'zod'
 
 import type { ActivitySpan } from '../integrations/gps-precedence.ts'
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
@@ -52,8 +59,10 @@ import {
 } from '../db/index.ts'
 import { httpError } from '../http-error.ts'
 import { firstActivityFeatures } from '../services/activity-features.ts'
+import { listRunningActivities, startActivity, stopActivity } from '../services/activity-timers.ts'
 import { parseFitBuffer } from '../services/fit-parser.ts'
 import {
+  type AddActivityResult,
   addActivity,
   deleteActivity,
   mergeActivities,
@@ -83,6 +92,37 @@ import { receiveUpload } from '../upload.ts'
 import { validateBody, validateQuery } from '../validation.ts'
 
 type ActivityRow = Awaited<ReturnType<typeof getActivityById>> & {}
+
+type AddedActivityAnswer =
+  | { status: 200; body: AddActivityResponse }
+  | {
+      status: 400 | 409
+      body: ActivityConflictError | { error?: string; success: false }
+    }
+
+/** The status and body `POST /activities` and `POST /activities/start` answer an add with. */
+const addedActivityAnswer = (result: AddActivityResult): AddedActivityAnswer => {
+  if (result.success) {
+    return {
+      body: {
+        data: {
+          activity_type: result.activity_type!,
+          end_time: result.end_time,
+          id: result.id!,
+          start_time: result.start_time!,
+          title: result.title,
+        },
+        success: true,
+      },
+      status: 200,
+    }
+  }
+  const { error_code, ...refusal } = result
+  if (error_code === 'activity_deleted') {
+    return { body: { error: result.error ?? 'Activity deleted', error_code, success: false }, status: 409 }
+  }
+  return { body: { error: refusal.error, success: false }, status: 400 }
+}
 
 /** The route of the first of `ids` that has one: a merged activity's sources may be routed individually. */
 const routeSummary = async (user: string, ids: string[]): Promise<ActivityRouteSummary | undefined> => {
@@ -270,12 +310,20 @@ export const createActivitiesRouter = (
     },
   )
 
-  router.post<Record<string, never>, AddActivityResponse, AddActivityBody>(
+  router.get<Record<string, never>, RunningActivitiesResponse>(
+    '/activities/running',
+    authMiddleware,
+    async (req, res) => {
+      res.json({ data: await listRunningActivities(req.user!), success: true })
+    },
+  )
+
+  router.post<Record<string, never>, AddActivityResponse | ActivityConflictError, AddActivityBody>(
     '/activities',
     authMiddleware,
     validateBody(addActivityBodySchema),
     async (req, res) => {
-      const { activity_type, start_time, end_time, title, notes, merge_span, data: bodyData } = req.body
+      const { activity_type, start_time, end_time, id, title, notes, merge_span, data: bodyData } = req.body
       const user = req.user!
 
       const startDate = new Date(start_time)
@@ -287,6 +335,7 @@ export const createActivitiesRouter = (
           activity_type,
           data: bodyData,
           end_time: endDate,
+          id,
           merge_span,
           notes,
           start_time: startDate,
@@ -295,20 +344,33 @@ export const createActivitiesRouter = (
         onActivityMutated,
       )
 
-      if (!result.success) {
-        return res.status(400).json({ error: result.error, success: false })
-      }
+      const { body, status } = addedActivityAnswer(result)
+      res.status(status).json(body)
+    },
+  )
 
-      res.json({
-        data: {
-          activity_type: result.activity_type!,
-          end_time: result.end_time!,
-          id: result.id!,
-          start_time: result.start_time!,
-          title: result.title,
+  router.post<Record<string, never>, AddActivityResponse | ActivityConflictError, StartActivityBody>(
+    '/activities/start',
+    authMiddleware,
+    validateBody(startActivityBodySchema),
+    async (req, res) => {
+      const { activity_type, data, id, notes, start_time, timer_id, title } = req.body
+      const result = await startActivity(
+        req.user!,
+        {
+          activity_type,
+          data,
+          id,
+          notes,
+          start_time: start_time ? new Date(start_time) : undefined,
+          timer_id,
+          title,
         },
-        success: true,
-      })
+        onActivityMutated,
+      )
+
+      const { body, status } = addedActivityAnswer(result)
+      res.status(status).json(body)
     },
   )
 
@@ -667,6 +729,32 @@ export const createActivitiesRouter = (
       }
 
       res.json({ success: true })
+    },
+  )
+
+  router.post<{ id: string }, UpdateActivityResponse | ActivityConflictError, StopActivityBody>(
+    '/activities/:id/stop',
+    authMiddleware,
+    validateBody(stopActivityBodySchema),
+    async (req, res) => {
+      if (!z.uuid().safeParse(req.params.id).success) {
+        return res.status(404).json({ error: 'Activity not found', success: false })
+      }
+      const { data, end_time } = req.body
+      const result = await stopActivity(
+        req.user!,
+        req.params.id,
+        { data, end_time: end_time ? new Date(end_time) : undefined },
+        onActivityMutated,
+      )
+
+      if (result.success) return res.json({ data: result.activity, success: true })
+      if (result.error_code) {
+        return res
+          .status(result.status)
+          .json({ error: result.error, error_code: result.error_code, success: false })
+      }
+      res.status(result.status).json({ error: result.error, success: false })
     },
   )
 

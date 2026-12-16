@@ -194,6 +194,7 @@ describe('garminRoutedClient', () => {
     getActivityDetail: vi.fn(async () => label),
     getActivityExerciseSets: vi.fn(async () => label),
     getActivityFile: vi.fn(async () => label),
+    getHeartRateZones: vi.fn(async () => label),
     getHrv: vi.fn(async () => label),
     getSleep: vi.fn(async () => label),
     getStress: vi.fn(async () => label),
@@ -209,6 +210,7 @@ describe('garminRoutedClient', () => {
     })
     const day = new Date('2026-11-12')
 
+    expect(await garmin.getHeartRateZones('alice')).toBe('personal')
     expect(await garmin.getHrv('alice', day)).toBe('personal')
     expect(await garmin.getSleep('alice', day)).toBe('session')
     expect(await garmin.getActivities('alice', 0, 20)).toEqual(['personal'])
@@ -219,6 +221,16 @@ describe('garminRoutedClient', () => {
     expect(await garmin.sourceFor('alice', 'stress')).toBe('session')
   })
 
+  test('zones never use a session or a missing personal key', async () => {
+    const personal = fakeClient('personal')
+    const garmin = garminRoutedClient({
+      getConnections: async () => connections({ session: true }),
+      personal: personal as never,
+      session: fakeClient('session') as never,
+    })
+    expect(await garmin.getHeartRateZones('alice')).toBeNull()
+    expect(personal.getHeartRateZones).not.toHaveBeenCalled()
+  })
   test('sourceFor is null for a type a key alone cannot serve', async () => {
     const garmin = garminRoutedClient({
       getConnections: async () => connections({ key: true }),

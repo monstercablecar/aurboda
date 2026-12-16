@@ -327,6 +327,7 @@ export const garminPersonalClient = (overrides: Partial<GarminPersonalClientDeps
     getDailySummary: (user: string, date: Date): Promise<GarminDailySummary | null> =>
       dailySummary(user, date),
 
+    getHeartRateZones: (user: string) => get<unknown>(user, '/biometric-service/heartRateZones/v2'),
     getHeartRate: (user: string, date: Date): Promise<unknown> =>
       get<unknown>(user, '/wellness-service/wellness/dailyHeartRate', { date: fmt(date) }),
 

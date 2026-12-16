@@ -26,6 +26,7 @@ export const notificationTypes = [
   'feed_post',
   'autoshare_pending',
   'garmin_key_expiring',
+  'goal_streak',
 ] as const
 
 export type NotificationType = (typeof notificationTypes)[number]
@@ -39,7 +40,7 @@ export const notificationTypeSchema = z.enum(notificationTypes).meta({
 export const isNotificationType = (value: string): value is NotificationType =>
   (notificationTypes as readonly string[]).includes(value)
 
-export const notificationGroups = ['feed', 'data_sources', 'admin', 'reminders'] as const
+export const notificationGroups = ['feed', 'data_sources', 'goals', 'admin', 'reminders'] as const
 
 export type NotificationGroup = (typeof notificationGroups)[number]
 
@@ -48,6 +49,7 @@ export const notificationGroupLabels: Record<NotificationGroup, string> = {
   admin: 'Admin',
   data_sources: 'Data sources',
   feed: 'Feed',
+  goals: 'Goals',
 }
 
 export interface NotificationTypeInfo {
@@ -168,6 +170,12 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'Your Garmin Personal API key is about to expire, has expired, or was refused by Garmin',
     group: 'data_sources',
     label: 'Garmin key renewal',
+  },
+  goal_streak: {
+    admin_only: false,
+    description: 'A streak on one of your goals needs something today, or reached a milestone',
+    group: 'goals',
+    label: 'Goal streaks',
   },
 }
 

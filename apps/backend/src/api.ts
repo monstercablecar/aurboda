@@ -69,6 +69,7 @@ import {
 } from './db/index.ts'
 import { errorResponseBody, httpError, isHttpError } from './http-error.ts'
 import { garminClient } from './integrations/garmin/client.ts'
+import { setGarminFollowedZonesChanged } from './integrations/garmin/hr-zones-store.ts'
 import { defaultGarminKeyReminderDeps, remindGarminKey } from './integrations/garmin/key-reminder.ts'
 import { garminOAuthClient } from './integrations/garmin/oauth-client.ts'
 import { garminPersonalClient } from './integrations/garmin/personal-client.ts'
@@ -104,6 +105,7 @@ import { createAccountGate, gateSyncProvider, safeIsReadOnly, safeRefusal } from
 import { backfillAccounts, createAccountPlans, readBillingSettings } from './services/account-plan.ts'
 import { createAccountRecovery } from './services/account-recovery.ts'
 import { createAccount, isUsernameTaken } from './services/account-signup.ts'
+import { stopOverdueTimers } from './services/activity-timers.ts'
 import {
   deliverFeedArticlePost,
   deliverFeedArticleUpdate,
@@ -194,6 +196,10 @@ import {
   unfollowTag,
 } from './services/following.ts'
 import { createGeocodeQueue } from './services/geocode-queue.ts'
+import {
+  defaultGoalStreakNotificationDeps,
+  raiseGoalStreakNotifications,
+} from './services/goal-streak-notifications.ts'
 import { createInvitationAuth } from './services/invitation.ts'
 import { getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
 import { createLoginMethodCounter } from './services/login-methods.ts'
@@ -1107,6 +1113,7 @@ const main = async () => {
       console.error('Failed to initialize source enrichment queue:', error)
     }
   }
+  setGarminFollowedZonesChanged(onHrSettingsChanged)
   if (!sourceEnrichQueue) {
     console.warn(
       '⚠️ Source enrichment disabled (no job queue) - Health Connect arrivals wait for the next poll',
@@ -1131,7 +1138,11 @@ const main = async () => {
 
   if (boss) {
     try {
-      await createNotificationCoordinator(boss, () => listUserNames(userDb))
+      const streaks = defaultGoalStreakNotificationDeps()
+      await createNotificationCoordinator(boss, () => listUserNames(userDb), [
+        (user) => stopOverdueTimers(user, activityNotifier),
+        (user) => raiseGoalStreakNotifications(streaks, user),
+      ])
     } catch {
       console.warn('Notification scheduler unavailable; reminder setup is not ready.')
     }

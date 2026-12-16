@@ -883,6 +883,7 @@ describe('resolveDashboardData: day_overview', () => {
     is_builtin: true,
     name,
     show_on_timeline: true,
+    timers: [],
     ...extra,
   })
   const now = new Date('2026-03-15T10:00:00.000Z')
@@ -1166,6 +1167,21 @@ describe('resolveDashboardData: recent_activities', () => {
     const result = await resolvePeriodDashboard('alice', monthly, '2026-02', now, 'owner')
 
     expect(result.widget_data['recent']).toEqual({ data: rows, type: 'recent_activities' })
+  })
+})
+
+describe('resolveDashboardData: activity_timer', () => {
+  const timer: DashboardWidget = {
+    config: { activity_types: ['meditation', 'reading'] },
+    id: 'timer',
+    type: 'activity_timer',
+  }
+
+  test('neither a visitor nor the owner gets an entry for it', async () => {
+    const now = new Date('2026-03-15T10:00:00.000Z')
+
+    expect(await resolveDashboardData('alice', board(timer), { now })).toEqual({})
+    expect(await resolveDashboardData('alice', board(timer), { now, viewer: 'owner' })).toEqual({})
   })
 })
 

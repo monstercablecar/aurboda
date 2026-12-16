@@ -6,6 +6,7 @@ import { dashboardConfigSchema } from './dashboard.ts'
 import { hashtagInputSchema } from './feed.ts'
 import { goalsSchema } from './goals.ts'
 import { displayNameInputSchema } from './profile.ts'
+import { reminderTimeOfDayRe } from './reminders.ts'
 import { reportImportMappingSchema } from './reports.ts'
 import { defaultSleepNeedMinutes, sleepNeedMinutesSchema } from './sleep.ts'
 import { garminDataTypeSchema } from './sync.ts'
@@ -28,6 +29,13 @@ export const hrZoneThresholdsSchema = z
   .meta({ id: 'HrZoneThresholds' })
 
 export type HrZoneThresholds = z.infer<typeof hrZoneThresholdsSchema>
+
+export const hrZoneSourceChoiceSchema = hrZoneSourceSchema.extract(['garmin']).meta({
+  description: 'A zone source chosen over the custom, age-based and default ones: garmin',
+  id: 'HrZoneSourceChoice',
+})
+
+export type HrZoneSourceChoice = z.infer<typeof hrZoneSourceChoiceSchema>
 
 export const biologicalSexSchema = z.enum(['male', 'female']).meta({
   description: 'Biological sex (used for calorie calculation formulas)',
@@ -274,6 +282,43 @@ const sidebarOrderSchema = z
       'Ordered top-level menu path keys and group keys; unknown keys are retained for future pages',
   })
 
+const streakReminderTimeSchema = z
+  .string()
+  .regex(reminderTimeOfDayRe, 'Must be HH:MM in five-minute steps')
+  .nullable()
+
+export const goalStreakRemindersSchema = z
+  .object({
+    last_call: streakReminderTimeSchema.meta({
+      description:
+        'Local time (HH:MM, five-minute steps) of the last call for the streaks still short today, or null for none',
+      example: '18:00',
+    }),
+    morning: streakReminderTimeSchema.meta({
+      description:
+        'Local time (HH:MM, five-minute steps) of the morning plan listing the streaks open today, or null for none',
+      example: '07:00',
+    }),
+  })
+  .meta({
+    description:
+      "When the goal streak notifications come, in the user's time zone: the morning plan and the last call",
+    id: 'GoalStreakReminders',
+  })
+
+export type GoalStreakReminders = z.infer<typeof goalStreakRemindersSchema>
+
+export const defaultGoalStreakReminders = {
+  last_call: '18:00',
+  morning: '07:00',
+} as const satisfies GoalStreakReminders
+
+/** Only on the update: a pair stored in reverse order before this check must still read. */
+const goalStreakRemindersInputSchema = goalStreakRemindersSchema.refine(
+  ({ last_call, morning }) => morning === null || last_call === null || morning < last_call,
+  { message: 'The morning plan must be earlier than the last call' },
+)
+
 export const updateSettingsInputSchema = z
   .object({
     birth_date: birthDateSchema.nullable().optional().meta({
@@ -292,6 +337,10 @@ export const updateSettingsInputSchema = z
     goals: goalsSchema.nullable().optional().meta({
       description: 'Goals (set to null to reset to defaults, empty array to clear all)',
     }),
+    goal_streak_reminders: goalStreakRemindersInputSchema.nullable().optional().meta({
+      description:
+        'When the goal streak notifications come: `morning` and `last_call` local times, each null for none, `morning` earlier than `last_call` when both are set (set to null to reset to 07:00 and 18:00)',
+    }),
     sidebar_order: sidebarOrderSchema.nullable().optional().meta({
       description: 'Top-level menu order (null or [] restores the default order)',
     }),
@@ -300,6 +349,10 @@ export const updateSettingsInputSchema = z
     }),
     hr_zone_start: hrZoneThresholdsSchema.nullable().optional().meta({
       description: 'Custom HR zone thresholds (set to null to clear)',
+    }),
+    hr_zone_source: hrZoneSourceChoiceSchema.nullable().optional().meta({
+      description:
+        'Follow the heart rate zones Garmin reports (`garmin`; only when `garmin_hr_zones` is set), or null to use your custom zones, else age-based or default ones. Your custom zones are kept either way.',
     }),
     item_icons: itemIconsSchema.nullable().optional().meta({
       description:
@@ -490,12 +543,24 @@ export const userSettingsResponseSchema = baseResponseSchema
       .array(garminDataTypeSchema)
       .default([])
       .meta({ description: 'Garmin data types currently disabled for sync' }),
+    garmin_hr_zones: hrZoneThresholdsSchema.nullable().default(null).meta({
+      description:
+        'The zones Garmin last reported for your account (Personal API key), or null; offered as a source only when set',
+    }),
+    goal_streak_reminders: goalStreakRemindersSchema.default({ ...defaultGoalStreakReminders }).meta({
+      description: 'When the goal streak notifications come: the morning plan and the last call, local times',
+    }),
     goals: goalsSchema.meta({ description: 'User goals for tracking metrics' }),
     hidden_pages: hiddenPagesSchema.default([]),
     sidebar_order: sidebarOrderSchema.default([]),
     hr_zone_start: hrZoneThresholdsSchema.meta({ description: 'Effective HR zone thresholds' }),
     hr_zone_start_source: hrZoneSourceSchema.default('default').meta({
-      description: 'Source of HR zone thresholds',
+      description:
+        "Where the effective HR zone thresholds come from: Garmin's zones when you chose them and Garmin reported some, else your custom zones, else age-based from your birth date, else the default",
+    }),
+    hr_zone_source: hrZoneSourceChoiceSchema.nullable().default(null).meta({
+      description:
+        "The zone source you chose: `garmin` to follow Garmin's zones, or null for your custom zones, else age-based or default ones",
     }),
     item_icons: itemIconsSchema.default({}).meta({
       description:
