@@ -6,6 +6,8 @@ Download the APK from [fork releases](https://github.com/monstercablecar/aurboda
 
 ## First installation and existing app data
 
+**Before upgrading**, open the old app on the original server and account, sync pending Add entries and confirm that they arrived. Earlier builds did not record which account owned those entries. This version leaves unassigned entries on the device and never uploads them automatically. The first Health Connect sync for each server and account starts with a fresh seven-day read.
+
 The fork certificate differs from the official upstream, debug and earlier separate companion certificates. Android cannot install this first fork APK over one of those installations as an ordinary update. It does not create a second Aurboda package. Do not uninstall or clear a working installation merely to test compatibility: replacing it can remove local settings, sign-in state and pending uploads. Already synchronized server records remain on the server, and Health Connect has its own store and permissions. No automatic migration of another app's private queue is claimed.
 
 Once this fork-signed app is installed, later fork releases retain its package and certificate and can update it in place. Native Usage Access must be granted separately in Android settings, followed by enabling collection in **Usage → Setup**. A server or web update cannot add a native Android permission to an older APK.
@@ -14,7 +16,7 @@ Once this fork-signed app is installed, later fork releases retain its package a
 
 Change only the intended release request in `.github/fork-android-release.json` as part of a reviewed PR into `feat/foghouse-customizations`. Increment `version_code` above every published fork APK, keeping it within Android's 1–2100000000 range. The initial fork code is 1000001. The pinned `certificate_sha256` must not change for routine updates.
 
-Merging a changed request explicitly triggers `.github/workflows/fork-android.yml`. Ordinary application commits do not publish an APK. This deliberate request-file trigger works without changing the fork's inherited default branch. A manual dispatch is also supported when GitHub exposes the workflow, but only for the customization branch. Pull requests and other repositories/branches cannot enter the release jobs.
+Merging a changed request explicitly triggers `.github/workflows/fork-android.yml`. Ordinary application commits do not publish an APK. The release request targets the customization branch. A manual dispatch is also supported when GitHub exposes the workflow, but only for the customization branch. Pull requests and other repositories/branches cannot enter the release jobs.
 
 The workflow:
 

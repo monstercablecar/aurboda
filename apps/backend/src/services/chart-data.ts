@@ -12,7 +12,7 @@ import {
 } from '@aurboda/api-spec'
 
 import { buildBucketExpr } from '../db/bucket-expr.ts'
-import { expandActivityTypes, getBucketStarts, getHrZoneSecs, getSourceFilter, query } from '../db/index.ts'
+import { expandActivityTypes, getBucketStarts, getHrZoneSecs, getSourceFilter } from '../db/index.ts'
 import { sampleRowsSql } from '../db/time-weighted.ts'
 import { combineMeasures, listItems, parseFieldPath } from './activity-measures.ts'
 import {
@@ -32,6 +32,7 @@ import {
 } from './queries/activity-measure-series.ts'
 import { categoryPathMatchSql } from './screentime-sql.ts'
 import { getEffectiveHrZones } from './settings.ts'
+import { querySleepAware as query } from './sleep-analytics.ts'
 
 export { buildBucketExpr }
 
@@ -81,10 +82,12 @@ const queryActivitiesByType = async (
       ORDER BY 1`,
     [...bucket.params, types, start, end],
   )
-  return result.rows.map((row) => ({
-    bucket_start: row.bucket_start.toISOString(),
-    value: Number(row.value),
-  }))
+  return result.rows
+    .filter((row) => row.value !== null)
+    .map((row) => ({
+      bucket_start: row.bucket_start.toISOString(),
+      value: Number(row.value),
+    }))
 }
 
 const queryActivitiesByTypePattern = async (
@@ -109,10 +112,12 @@ const queryActivitiesByTypePattern = async (
       ORDER BY 1`,
     [...bucket.params, pattern, start, end],
   )
-  return result.rows.map((row) => ({
-    bucket_start: row.bucket_start.toISOString(),
-    value: Number(row.value),
-  }))
+  return result.rows
+    .filter((row) => row.value !== null)
+    .map((row) => ({
+      bucket_start: row.bucket_start.toISOString(),
+      value: Number(row.value),
+    }))
 }
 
 const metricAggFns: Record<ChartDataAggregation, string> = {
@@ -177,10 +182,12 @@ const queryMetricBuckets = async (
       ORDER BY 1`,
     params,
   )
-  return result.rows.map((row) => ({
-    bucket_start: row.bucket_start.toISOString(),
-    value: Number(row.value),
-  }))
+  return result.rows
+    .filter((row) => row.value !== null)
+    .map((row) => ({
+      bucket_start: row.bucket_start.toISOString(),
+      value: Number(row.value),
+    }))
 }
 
 /**
@@ -238,10 +245,12 @@ const queryProductivityCategoryBuckets = async (
       ORDER BY 1`,
     [...bucket.params, categoryPath, start, end],
   )
-  return result.rows.map((row) => ({
-    bucket_start: row.bucket_start.toISOString(),
-    value: Number(row.value),
-  }))
+  return result.rows
+    .filter((row) => row.value !== null)
+    .map((row) => ({
+      bucket_start: row.bucket_start.toISOString(),
+      value: Number(row.value),
+    }))
 }
 
 const queryActivityTypeBuckets = async (
@@ -269,10 +278,12 @@ const queryActivityTypeBuckets = async (
       ORDER BY 1`,
     [...bucket.params, types, start, end],
   )
-  return result.rows.map((row) => ({
-    bucket_start: row.bucket_start.toISOString(),
-    value: Number(row.value),
-  }))
+  return result.rows
+    .filter((row) => row.value !== null)
+    .map((row) => ({
+      bucket_start: row.bucket_start.toISOString(),
+      value: Number(row.value),
+    }))
 }
 
 /**
@@ -318,6 +329,7 @@ const queryActivityTypeBreakdown = async (
   const seriesSet = new Set<string>()
   const bucketMap = new Map<string, Record<string, number>>()
   for (const row of result.rows) {
+    if (row.value === null) continue
     const bucketStart = (row.bucket_start as Date).toISOString()
     const keyParts = fields.map((_, i) => row[`field_${i}`] as string)
     const seriesKey = keyParts.join(' / ')

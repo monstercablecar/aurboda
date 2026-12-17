@@ -44,3 +44,15 @@ Thumbs.db
 # Local agent worktrees and documentation symlink (not application build inputs)
 .letta
 tryouts/CLAUDE.md
+
+**/.env
+**/.env.*
+**/*.jks
+**/*.keystore
+**/local.properties
+**/*.apk
+**/*.dump
+**/node_modules
+packages/api-spec/generated
+packages/api-spec/dist
+apps/web/dist

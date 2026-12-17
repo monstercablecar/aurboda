@@ -8,7 +8,7 @@ import { goalsSchema } from './goals.ts'
 import { displayNameInputSchema } from './profile.ts'
 import { reminderTimeOfDayRe } from './reminders.ts'
 import { reportImportMappingSchema } from './reports.ts'
-import { defaultSleepNeedMinutes, sleepNeedMinutesSchema } from './sleep.ts'
+import { sleepSourcePreferencesSchema, defaultSleepNeedMinutes, sleepNeedMinutesSchema } from './sleep.ts'
 import { garminDataTypeSchema } from './sync.ts'
 import { trainingLoadSettingsSchema } from './training-load.ts'
 import { workSettingsSchema } from './work.ts'
@@ -403,6 +403,7 @@ export const updateSettingsInputSchema = z
     sex: biologicalSexSchema.nullable().optional().meta({
       description: 'Biological sex for calorie calculation (set to null to clear)',
     }),
+    sleep_sources: sleepSourcePreferencesSchema.nullable().optional(),
     sleep_need_minutes: sleepNeedMinutesSchema.nullable().optional().meta({
       description:
         'How much sleep you need per night, in minutes (180–720); sleep debt is judged against it (set to null to reset to the default, 480)',
@@ -639,6 +640,12 @@ export const userSettingsResponseSchema = baseResponseSchema
     weather_enabled: z.boolean().default(false).meta({
       description:
         'Whether the hourly weather where you were is fetched from Open-Meteo (coordinates rounded to 0.1°)',
+    }),
+    sleep_sources: sleepSourcePreferencesSchema.default({
+      source_order: [],
+      excluded_sources: [],
+      allow_unlisted_fallback: true,
+      disagreement_minutes: 30,
     }),
     sleep_need_minutes: sleepNeedMinutesSchema.default(defaultSleepNeedMinutes).meta({
       description: 'How much sleep you need per night, in minutes; sleep debt is judged against it',

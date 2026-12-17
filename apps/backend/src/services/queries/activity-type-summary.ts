@@ -8,6 +8,7 @@ import type {
 import type { MergedActivity } from '../../db/types.ts'
 
 import { expandActivityTypes, getActivities, getActivityTypeDefinition } from '../../db/index.ts'
+import { computeSleepMinutes } from '../sleep-duration.ts'
 import { itemPath, matchesFilter, matchesItemFilter } from './activity-sessions.ts'
 import { computeSleepStageSummary } from './daily-summary.ts'
 import { buildCategoryMap } from './types.ts'
@@ -27,7 +28,11 @@ const round = (v: number, digits: number): number => {
 }
 
 const durationMinutes = (a: MergedActivity): number =>
-  a.end_time ? (a.end_time.getTime() - a.start_time.getTime()) / 60000 : 0
+  a.data?._sleep_reconciliation
+    ? (computeSleepMinutes(a.data) ?? 0)
+    : a.end_time
+      ? (a.end_time.getTime() - a.start_time.getTime()) / 60000
+      : 0
 
 const distanceMetres = (a: MergedActivity): number | undefined => {
   const v = a.data?.distance
@@ -77,9 +82,12 @@ const averageStages = (nights: MergedActivity[]): SleepStageSummary | null => {
 
 const sleepFigures = (nights: MergedActivity[]): ActivityTypeSleepSummary | null => {
   if (nights.length === 0) return null
-  const minutes = nights.map(durationMinutes)
+  const minutes = nights
+    .filter((a) => !a.data?._sleep_reconciliation || computeSleepMinutes(a.data) !== undefined)
+    .map(durationMinutes)
+  if (!minutes.length) return null
   return {
-    avg_minutes: round(sum(minutes) / nights.length, 1),
+    avg_minutes: round(sum(minutes) / minutes.length, 1),
     avg_stages: averageStages(nights),
     best_night_minutes: round(Math.max(...minutes), 1),
   }
@@ -119,6 +127,13 @@ export const getActivityTypeSummary = async (
     count: activities.length,
     ...distanceFigures(activities),
     sleep: types.includes('sleep') ? sleepFigures(activities) : null,
-    total_minutes: round(sum(activities.map(durationMinutes)), 1),
+    total_minutes:
+      activities.length > 0 &&
+      activities.every((a) => a.data?._sleep_reconciliation && computeSleepMinutes(a.data) === undefined)
+        ? null
+        : round(sum(activities.map(durationMinutes)), 1),
+    unknown_sleep_sessions: activities.filter(
+      (a) => a.data?._sleep_reconciliation && computeSleepMinutes(a.data) === undefined,
+    ).length,
   }
 }

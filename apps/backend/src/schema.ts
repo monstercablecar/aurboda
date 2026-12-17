@@ -24,6 +24,7 @@ import { privateLinkTables } from './schema/private-links.ts'
 import { productivityTables } from './schema/productivity.ts'
 import { reminderTables } from './schema/reminders.ts'
 import { reportsTables } from './schema/reports.ts'
+import { sleepRevisionTables } from './schema/sleep-revisions.ts'
 import { socialTables } from './schema/social.ts'
 import { systemTables } from './schema/system.ts'
 import { tracksTables } from './schema/tracks.ts'
@@ -61,6 +62,7 @@ export const SCHEMA_VERSION = 1
  * Assembled from per-domain SQL modules under `schema/`.
  */
 export const createTableStatements: Record<string, string> = {
+  ...sleepRevisionTables,
   ...checkInsTables,
   ...adhdTables,
   ...journalTables,
@@ -108,6 +110,7 @@ export const tableCreationOrder = [
   'browser_push_subscriptions',
   'raw_records',
   'raw_records_indexes',
+  'sleep_record_revisions',
   'time_series',
   'time_series_indexes',
   'time_series_updated_at',
@@ -119,6 +122,7 @@ export const tableCreationOrder = [
   'activities_created_at',
   'activities_updated_at',
   'activities_indexes',
+  'sleep_activity_revision_guard',
   'check_in_metric_outputs',
   'check_in_activity_outputs',
   ...Object.keys(privateLinkTables),
@@ -191,6 +195,7 @@ export const tableCreationOrder = [
   'oauth_tokens',
   'oauth_tokens_refused_at',
   'sync_state',
+  'sync_state_device_names',
   'uploaded_icons',
   'custom_metrics',
   'custom_metrics_indexes',

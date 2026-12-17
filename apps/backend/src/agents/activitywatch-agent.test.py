@@ -16,6 +16,22 @@ agent = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(agent)
 
 class ImportTest(unittest.TestCase):
+    def test_local_credentials_never_follow_environment_proxy(self):
+        received = []
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_): pass
+            def do_GET(self):
+                received.append(self.headers.get('Authorization'))
+                self.send_response(200); self.end_headers(); self.wfile.write(b'{}')
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with patch.dict(os.environ, {'http_proxy': 'http://127.0.0.1:1', 'HTTP_PROXY': 'http://127.0.0.1:1', 'no_proxy': '', 'NO_PROXY': ''}):
+                self.assertEqual(agent.request(f'http://127.0.0.1:{server.server_port}/', 'synthetic-local-key'), {})
+            self.assertEqual(received, ['Bearer synthetic-local-key'])
+        finally:
+            server.shutdown(); server.server_close()
+
     def test_history_resume_incremental_devices_and_credentials(self):
         events = [dict(id=i, timestamp=agent.iso(agent.dt.datetime(2025, 1, 1, tzinfo=agent.UTC)+agent.dt.timedelta(seconds=i)), duration=1.25, data={'app':'Synthetic app', 'category':'Work'}) for i in range(1301)]
         original = json.dumps(events)
@@ -63,6 +79,13 @@ class ImportTest(unittest.TestCase):
                 events.append(dict(id=1301,timestamp='2026-11-26T12:00:00Z',duration=10.125,data={'app':'New app'}))
                 agent.run()
                 self.assertEqual(len(stored),2604)
+                checkpoint = next(Path(directory).glob('state-v2-*.json'))
+                checkpoint.write_text('{broken checkpoint')
+                agent.run()
+                self.assertEqual(len(stored),2604)
+                archived = list(Path(directory).glob('*.corrupt-*'))
+                self.assertEqual(len(archived),1)
+                self.assertEqual(archived[0].read_text(),'{broken checkpoint')
                 requests['unauthorized']=True
                 before={p.name:p.read_bytes() for p in Path(directory).glob('*.json')}
                 with self.assertRaises(RuntimeError): agent.run()

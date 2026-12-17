@@ -6,6 +6,7 @@ import { fetchDataSourcesOverview } from '../../state/api'
 import { auth } from '../../state/auth'
 import { overlapMessage, sourcesByGroup } from './overview'
 import { SyncIntervalField } from './shared'
+import { SleepSources } from './SleepSources'
 import './style.css'
 
 const kindLabel = (overview: DataSourcesOverview, id: DataKindOverview['id']): string =>
@@ -112,6 +113,8 @@ export function DataSources() {
           data is usually enough.
         </p>
       </div>
+
+      <SleepSources />
 
       {overviewQuery.isLoading && <div class="loading">Checking your data sources...</div>}
       {overviewQuery.isError && <p class="field-description warning">Could not load your data sources.</p>}

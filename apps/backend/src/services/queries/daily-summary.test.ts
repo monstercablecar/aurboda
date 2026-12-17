@@ -497,7 +497,21 @@ describe('getDailySummary', () => {
     expect(result.sleep_sessions[0].sleep_date).toBe('2024-03-08')
   })
 
-  test('multiple sleep sessions appear in sleep_sessions', async () => {
+  test('uses the requested timezone for the wake date', async () => {
+    vi.mocked(db.getSleepSessions).mockResolvedValue([
+      {
+        activity_type: 'sleep',
+        source: 'manual',
+        start_time: new Date('2024-03-09T00:00:00Z'),
+        end_time: new Date('2024-03-09T06:30:00Z'),
+      },
+    ])
+    const result = await getDailySummary('testuser', new Date('2024-03-08'), undefined, 'America/Denver')
+    expect(result.sleep_sessions).toHaveLength(1)
+    expect(result.sleep_sessions[0].sleep_date).toBe('2024-03-08')
+  })
+
+  test('credits overnight sleep only to its wake date', async () => {
     vi.mocked(db.getTimeSeries).mockResolvedValue([])
     vi.mocked(db.getSleepSessions).mockResolvedValue([
       // Morning sleep — woke up on Mar 8
@@ -523,9 +537,8 @@ describe('getDailySummary', () => {
 
     const result = await getDailySummary('testuser', new Date('2024-03-08'))
 
-    expect(result.sleep_sessions).toHaveLength(2)
+    expect(result.sleep_sessions).toHaveLength(1)
     expect(result.sleep_sessions[0].sleep_date).toBe('2024-03-08')
-    expect(result.sleep_sessions[1].sleep_date).toBe('2024-03-09')
   })
 
   test('returns empty sleep_sessions when no sleep data', async () => {

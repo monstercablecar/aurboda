@@ -255,4 +255,145 @@ class BackgroundSyncTest {
     assertEquals("network", status.lastError)
     assertEquals(priorSuccess, status.lastSuccess)
   }
+
+  @Test
+  fun `recordBackgroundSyncResult rate limited keeps lastSuccess and stores no error`() {
+    val priorSuccessAt = java.time.Instant.parse("2026-05-06T11:00:00Z")
+    recordBackgroundSyncResult(context, BackgroundSyncResult.Success, priorSuccessAt, durationMs = 3000)
+
+    recordBackgroundSyncResult(
+      context,
+      BackgroundSyncResult.RateLimited,
+      java.time.Instant.parse("2026-05-06T11:15:00Z"),
+      durationMs = 2000,
+      error = "API call quota exceeded",
+    )
+
+    val status = loadBackgroundSyncStatus(context)
+    assertEquals(BackgroundSyncResult.RateLimited, status.lastResult)
+    assertEquals(priorSuccessAt, status.lastSuccess)
+    assertNull(status.lastError)
+  }
+
+  @Test
+  fun `clearStaleRateLimitStatus clears a quota error`() {
+    recordBackgroundSyncResult(
+      context,
+      BackgroundSyncResult.Retry,
+      java.time.Instant.parse("2026-05-06T11:15:00Z"),
+      durationMs = 4000,
+      error = "API call quota exceeded",
+    )
+
+    clearStaleRateLimitStatus(context)
+
+    val status = loadBackgroundSyncStatus(context)
+    assertEquals(BackgroundSyncResult.Skipped, status.lastResult)
+    assertNull(status.lastError)
+  }
+
+  @Test
+  fun `clearStaleRateLimitStatus leaves other errors alone`() {
+    recordBackgroundSyncResult(
+      context,
+      BackgroundSyncResult.Retry,
+      java.time.Instant.parse("2026-05-06T11:15:00Z"),
+      durationMs = 4000,
+      error = "network",
+    )
+
+    clearStaleRateLimitStatus(context)
+
+    val status = loadBackgroundSyncStatus(context)
+    assertEquals(BackgroundSyncResult.Retry, status.lastResult)
+    assertEquals("network", status.lastError)
+  }
+
+  @Test
+  fun `the Health Connect sync store keeps its state in the app prefs`() {
+    val store = healthConnectSyncStore(context, owner())
+    val today = java.time.LocalDate.of(2026, 12, 10)
+    val retryAt = java.time.Instant.parse("2026-12-10T12:02:00Z")
+
+    store.saveToken("token-1")
+    store.saveFullRefresh(FullRefreshStamp(today, "Europe/Stockholm"))
+    store.savePause(HealthConnectPause(retryAt, 1))
+    store.countRequest(today, background = true)
+    store.countRequest(today, background = false)
+
+    val reopened = healthConnectSyncStore(context, owner())
+    assertEquals("token-1", reopened.loadToken())
+    assertEquals(FullRefreshStamp(today, "Europe/Stockholm"), reopened.lastFullRefresh())
+    assertEquals(HealthConnectPause(retryAt, 1), reopened.pause())
+    assertEquals(HealthConnectRequestCount(today, foreground = 1, background = 1), reopened.requestCount())
+
+    reopened.markTokenCreated("token-2")
+    reopened.clearPause()
+    assertEquals("token-2", store.loadToken())
+    assertNull(store.lastFullRefresh())
+    assertNull(store.pause())
+  }
+
+  private fun owner(server: String = "https://one.example", name: String = "alice", token: String = "first") =
+    SyncAccount(CredentialsManager.Credentials(server, name, token))
+
+  @Test
+  fun `changing servers starts fresh but shares platform quotas`() {
+    val day = java.time.LocalDate.of(2026, 12, 10)
+    val a = healthConnectSyncStore(context, owner())
+    a.saveToken("checkpoint")
+    a.savePendingDays(setOf(day))
+    a.saveFullRefresh(FullRefreshStamp(day, "UTC"))
+    a.countRequest(day, background = true)
+    a.savePause(HealthConnectPause(java.time.Instant.ofEpochMilli(5000), 1))
+    val b = healthConnectSyncStore(context, owner(server = "https://two.example"))
+    assertNull(b.loadToken())
+    assertNull(b.lastFullRefresh())
+    assertTrue(b.pendingDays().isEmpty())
+    assertEquals(a.pause(), b.pause())
+    assertEquals(a.requestCount(), b.requestCount())
+    assertEquals("checkpoint", healthConnectSyncStore(context, owner("https://one.example/", token = "new")).loadToken())
+  }
+
+  @Test
+  fun `account switch isolates permission invalidation and late writes`() {
+    val a = owner()
+    val b = owner(name = "bob")
+    val steps = listOf(androidx.health.connect.client.records.StepsRecord::class)
+    invalidateTokenIfGrantedTypesChanged(context, a, steps)
+    val old = healthConnectSyncStore(context, a)
+    old.saveToken("first")
+    val current = healthConnectSyncStore(context, b)
+    assertNull(current.loadToken())
+    invalidateTokenIfGrantedTypesChanged(context, b, steps)
+    current.saveToken("second")
+    old.saveToken("late")
+    invalidateTokenIfGrantedTypesChanged(context, a, emptyList())
+    assertNull(old.loadToken())
+    invalidateTokenIfGrantedTypesChanged(context, b, steps)
+    assertEquals("second", current.loadToken())
+  }
+
+  @Test
+  fun `unowned checkpoints and queues are never claimed by the next user`() {
+    context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit()
+      .putString("healthConnectChangesToken", "legacy").apply()
+    val legacy = context.getSharedPreferences("PendingDataStore", Context.MODE_PRIVATE)
+    val legacyJson = """[{"id":"legacy","created_at":"2026-01-01","data":{"type":"metric","payload":{"metric":"steps","value":2.0,"time":"2026-01-01"}}}]"""
+    legacy.edit().putString("pending_entries", legacyJson).apply()
+    val a = owner()
+    assertNull(healthConnectSyncStore(context, a).loadToken())
+    assertTrue(getPendingEntries(context, a).isEmpty())
+    val entry = PendingEntry(data = PendingPayload.Metric(PendingMetricPayload("steps", 1.0, "2026-01-01T00:00:00Z")),
+      created_at = "2026-01-01T00:00:00Z")
+    addPendingEntry(context, a, entry)
+    cacheActivityTypes(context, a, emptyList())
+    for (b in listOf(owner(name = "bob"), owner(server = "https://two.example"))) {
+      assertTrue(getPendingEntries(context, b).isEmpty())
+      assertEquals(defaultActivityTypes, getCachedActivityTypes(context, b))
+      removePendingEntry(context, b, entry.id)
+    }
+    assertEquals(listOf(entry), getPendingEntries(context, owner(token = "rotated")))
+    assertEquals(legacyJson, legacy.getString("pending_entries", null))
+  }
 }

@@ -86,7 +86,7 @@ export const computeTotalSleepMinutes = (
   stageMinutes: SleepStageMinutes | undefined,
 ): number | undefined => {
   const fromData = computeSleepMinutes(data)
-  if (fromData !== undefined) return fromData
+  if (fromData !== undefined || data?._sleep_reconciliation) return fromData
   if (!stageMinutes) return undefined
   const total = stageMinutes.deep + stageMinutes.light + stageMinutes.rem
   return total > 0 ? total : undefined

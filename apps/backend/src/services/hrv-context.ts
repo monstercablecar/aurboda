@@ -75,7 +75,13 @@ export const getHrvContextWindows = async (
 
   return {
     activityWindows: activitiesToWindows(exerciseActivities),
-    sleepWindows: activitiesToWindows(sleepSessions),
+    sleepWindows: sleepSessions.flatMap((a) =>
+      a.data?._sleep_reconciliation
+        ? (a.data.stages as { startTime: string; endTime: string; stage: number }[])
+            .filter((s) => [2, 4, 5, 6].includes(s.stage))
+            .map((s) => ({ start: new Date(s.startTime), end: new Date(s.endTime) }))
+        : activitiesToWindows([a]),
+    ),
   }
 }
 

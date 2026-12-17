@@ -1,9 +1,3 @@
-/**
- * EMA gives more weight to recent data while still smoothing over a configurable period.
- * The half-life parameter controls how quickly the weight decays - after half-life days,
- * an event's weight drops to 50%.
- */
-
 import {
   type ActivityMeasure,
   activityMeasureUnits,
@@ -20,7 +14,13 @@ import {
   type TrendSourceType,
 } from '@aurboda/api-spec'
 
-import { getSourceFilter, inWindowsSql, query, windowParams } from '../db/index.ts'
+import { getSourceFilter, inWindowsSql, windowParams } from '../db/index.ts'
+import { loadReconciledSleep } from '../db/sleep.ts'
+/**
+ * EMA gives more weight to recent data while still smoothing over a configurable period.
+ * The half-life parameter controls how quickly the weight decays - after half-life days,
+ * an event's weight drops to 50%.
+ */
 import { sampleRowsSql } from '../db/time-weighted.ts'
 import { dayEndInTz, dayKey, dayKeysEndingAt, dayStartInTz } from './day-keys.ts'
 import {
@@ -36,6 +36,8 @@ import {
   queryMeasuredActivities,
 } from './queries/activity-measure-series.ts'
 import { categoryPathMatchSql, subcategoryLikePattern } from './screentime-sql.ts'
+import { querySleepAware as query } from './sleep-analytics.ts'
+import { computeSleepMinutes } from './sleep-duration.ts'
 
 /**
  * Natural log of 2, used for EMA decay calculation.
@@ -516,12 +518,17 @@ const DAY_MS = 86_400_000
  * weight_i = exp(-LN2 * daysAgo / halfLife) over at most the 90 days ending that day. Days before `firstDay` are
  * not part of the series: they have no weight and no point. Only points from `displayStartIdx` on are returned.
  */
+// eslint-disable-next-line complexity -- Explicit branches preserve sleep evidence, missingness and source precedence.
 export const computeEma = (
   dailyValues: Map<string, number>,
   days: string[],
   halfLifeDays: number,
   multiplier: number,
-  { displayStartIdx = 0, firstDay = days[0] }: { displayStartIdx?: number; firstDay?: string } = {},
+  {
+    displayStartIdx = 0,
+    firstDay = days[0],
+    skipMissing = false,
+  }: { displayStartIdx?: number; firstDay?: string; skipMissing?: boolean } = {},
 ): TrendHistoryPoint[] => {
   const firstIdx = days.findIndex((day) => day >= firstDay)
   if (firstIdx === -1) return []
@@ -534,14 +541,18 @@ export const computeEma = (
     const currentDay = Date.parse(days[i])
 
     for (let j = i; j >= firstIdx && i - j < 90; j--) {
+      if (skipMissing && !dailyValues.has(days[j])) continue
       const daysAgo = (currentDay - Date.parse(days[j])) / DAY_MS
       const weight = Math.exp((-LN2 * daysAgo) / halfLifeDays)
       weightedSum += (dailyValues.get(days[j]) ?? 0) * weight
       weightSum += weight
     }
 
-    if (i >= displayStartIdx) {
-      history.push({ date: days[i], value: (multiplier * weightedSum) / Math.max(weightSum, floor) })
+    if (i >= displayStartIdx && (!skipMissing || weightSum > 0)) {
+      history.push({
+        date: days[i],
+        value: (multiplier * weightedSum) / (skipMissing ? weightSum : Math.max(weightSum, floor)),
+      })
     }
   }
 
@@ -720,6 +731,7 @@ const displayUnits: Record<TrendDisplayPeriod, string> = {
   weekly: 'per week',
 }
 
+// eslint-disable-next-line complexity -- Explicit branches preserve sleep evidence, missingness and source precedence.
 const getActivityTypeTrend = async (
   user: string,
   input: GetTrendInput & { aggregation: 'count' | 'mean' | 'sum' },
@@ -728,6 +740,51 @@ const getActivityTypeTrend = async (
   displayPeriod: TrendDisplayPeriod,
   tz: string,
 ): Promise<TrendResult> => {
+  if (['sleep', 'nap'].includes(input.pattern)) {
+    const until = input.end ? new Date(input.end) : new Date()
+    const days = dayKeysEndingAt(
+      until,
+      lookbackDays + warmupLength(halfLifeDays, displayPeriodMultipliers[displayPeriod]) + 1,
+      tz,
+    )
+    const groups = new Map<string, Map<string, number>>()
+    for (const a of (await loadReconciledSleep(user)).sessions) {
+      if (!a.end_time || a.end_time > until || (input.pattern === 'nap' && a.activity_type !== 'nap')) {
+        continue
+      }
+      const minutes = computeSleepMinutes(a.data)
+      if (minutes === undefined && input.aggregation !== 'count') continue
+      const key = input.breakdown_fields?.map((f) => String(a.data?.[f] ?? '(none)')).join(' / ') ?? ''
+      const daily = groups.getOrInsertComputed(key, () => new Map<string, number>())
+      const day = dayKey(a.end_time, tz)
+      daily.set(day, (daily.get(day) ?? 0) + (input.aggregation === 'count' ? 1 : minutes! / 60))
+    }
+    const histories = Object.fromEntries(
+      [...groups].map(([key, daily]) => [
+        key,
+        computeEma(daily, days, halfLifeDays, displayPeriodMultipliers[displayPeriod], {
+          displayStartIdx: days.length - 1 - lookbackDays,
+          skipMissing: true,
+        }),
+      ]),
+    )
+    const history = input.breakdown_fields?.length ? [] : (histories[''] ?? [])
+    return {
+      aggregation: input.aggregation,
+      current_value: history.at(-1)?.value ?? 0,
+      display_period: displayPeriod,
+      display_unit:
+        input.aggregation === 'count' ? displayUnits[displayPeriod] : `hours ${displayUnits[displayPeriod]}`,
+      half_life_days: halfLifeDays,
+      history,
+      lookback_days: lookbackDays,
+      pattern: input.pattern,
+      source_type: 'activity_type',
+      ...(input.breakdown_fields?.length
+        ? { breakdown_histories: histories, breakdown_series: Object.keys(histories).sort() }
+        : {}),
+    }
+  }
   const effectiveAggregation = input.aggregation === 'mean' ? 'sum' : input.aggregation
   const displayUnit =
     effectiveAggregation === 'count' ? displayUnits[displayPeriod] : `hours ${displayUnits[displayPeriod]}`

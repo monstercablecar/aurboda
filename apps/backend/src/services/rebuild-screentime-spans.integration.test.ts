@@ -174,7 +174,11 @@ describe('rebuildScreentimeSpans', () => {
       user,
       span(dev.activity_type_name!, `activitywatch_${START_MS}_${dev.activity_type_name}`, 'Work > Dev'),
     )
-    await query(user, `UPDATE activities SET deleted_at = NOW() WHERE id = $1`, [v2Id])
+    await query(
+      user,
+      `UPDATE activities SET deleted_at = NOW(), data=data || jsonb_build_object('screentime_retired_at', extract(epoch FROM NOW())::text) WHERE id = $1`,
+      [v2Id],
+    )
     return { v1Id, v2Id }
   }
 

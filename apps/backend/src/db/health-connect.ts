@@ -93,6 +93,7 @@ import { insertTimeSeries } from './time-series.ts'
  * identity so its own sync enriches this row rather than duplicating it.
  * Returns the arrival to enrich, if any.
  */
+// eslint-disable-next-line complexity -- Explicit branches preserve sleep evidence, missingness and source precedence.
 const storeHealthConnectActivity = async (
   user: string,
   recordType: string,
@@ -106,15 +107,58 @@ const storeHealthConnectActivity = async (
   const endTime = data.endTime ? new Date(data.endTime as string) : undefined
   const identity = resolveHealthConnectIdentity(recordType, data)
   if (identity) await adoptForIdentity(user, identity, activityType, startTime)
-  const activityId = await insertActivity(user, {
-    activity_type: activityType,
-    data: { ...stripExerciseTypeFromData(data), ...singleLiftSets(data), ...identity?.data },
-    end_time: endTime,
-    external_id: identity?.external_id,
-    source: identity?.source ?? 'health_connect',
-    start_time: startTime,
-    title: data.title as string | undefined,
-  })
+  if (recordType === 'SleepSessionRecord' && identity?.provider === 'garmin') {
+    const direct = await query(
+      user,
+      `SELECT id,data FROM activities WHERE source='garmin' AND external_id=$1
+      AND (data ? 'deep_sleep_seconds' OR data ? 'light_sleep_seconds')`,
+      [identity.external_id],
+    )
+    // Both raw payloads remain available, but a downstream transport copy cannot replace direct sleep.
+    if (direct.rows.length) {
+      if (
+        (!Array.isArray(direct.rows[0].data?.stages) || !direct.rows[0].data.stages.length) &&
+        Array.isArray(data.stages) &&
+        data.stages.length
+      ) {
+        await query(
+          user,
+          `UPDATE activities SET data=data || jsonb_build_object('stages',$2::jsonb,'_sleep_stage_transport','health_connect') WHERE id=$1 AND (data->'stages' IS NULL OR data->'stages'='[]'::jsonb)`,
+          [direct.rows[0].id, JSON.stringify(data.stages)],
+        )
+      }
+      return [toArrival(identity)]
+    }
+  }
+  const hcId =
+    recordType === 'SleepSessionRecord' && !identity
+      ? (data.metadata as Record<string, unknown>)?.id
+      : undefined
+  const sleepExternalId = typeof hcId === 'string' ? `hc-sleep-${hcId}` : undefined
+  if (sleepExternalId) {
+    // Adopt by record identity, never timestamp: keep existing override links and deleted tombstones.
+    await query(
+      user,
+      `UPDATE activities SET external_id=$1 WHERE id=(SELECT a.id FROM activities a WHERE a.source='health_connect'
+      AND a.external_id IS NULL AND a.data->'metadata'->>'id'=$2
+      AND NOT EXISTS(SELECT 1 FROM activities WHERE source='health_connect' AND external_id=$1)
+      ORDER BY EXISTS(SELECT 1 FROM activity_override_targets WHERE target_id=a.id) DESC, a.id LIMIT 1)`,
+      [sleepExternalId, hcId],
+    )
+  }
+  const activityId = await insertActivity(
+    user,
+    {
+      activity_type: activityType,
+      data: { ...stripExerciseTypeFromData(data), ...singleLiftSets(data), ...identity?.data },
+      end_time: endTime,
+      external_id: identity?.external_id ?? sleepExternalId,
+      source: identity?.source ?? 'health_connect',
+      start_time: startTime,
+      title: data.title as string | undefined,
+    },
+    identity ? { onConflict: 'fill_in' } : undefined,
+  )
   // HC sends `notes` as a single string. Persist it as a synced note row
   // (source='health_connect') so it round-trips cleanly: outbound HC sync
   // only includes user-authored (source IS NULL) notes, so this row never
@@ -141,6 +185,15 @@ export const processHealthConnectData = async (
     source: 'health_connect',
   })
 
+  if (recordType === 'SleepSessionRecord' && externalId) {
+    // The revision trigger retains a newer payload when an older update arrives late.
+    const stored = await query(
+      user,
+      `SELECT data FROM raw_records WHERE source='health_connect' AND record_type=$1 AND external_id=$2`,
+      [recordType, externalId],
+    )
+    if (stored.rows[0]) data = stored.rows[0].data
+  }
   const metric = healthConnectMetricMapping[recordType]
   if (metric) {
     const points = extractTimeSeriesPoints(recordType, metric, data)
@@ -191,6 +244,11 @@ export const processHealthConnectBatch = async (
   records: Record<string, unknown>[],
 ): Promise<SourceArrival[]> => {
   if (records.length === 0) return []
+  if (recordType === 'SleepSessionRecord') {
+    const arrivals: SourceArrival[] = []
+    for (const record of records) arrivals.push(...(await processHealthConnectData(user, recordType, record)))
+    return arrivals
+  }
 
   const rawRecords: RawRecord[] = []
   const allTimeSeriesPoints: TimeSeriesPoint[] = []
@@ -285,7 +343,17 @@ export const processHealthConnectBatch = async (
     for (const { identity, activityType, startTime } of identified) {
       await adoptForIdentity(user, identity, activityType, startTime)
     }
-    const inserted = await insertActivities(user, activities)
+    const inserted = [
+      ...(await insertActivities(
+        user,
+        activities.filter((a) => a.source === 'health_connect'),
+      )),
+      ...(await insertActivities(
+        user,
+        activities.filter((a) => a.source !== 'health_connect'),
+        { onConflict: 'fill_in' },
+      )),
+    ]
     // Persist notes for activities that carry them. Match on (external_id) for
     // sessions stored under a provider identity and fall back to
     // (type + start_time) for plain HC rows, which carry no external_id.
@@ -502,6 +570,18 @@ export const deleteHealthConnectRecords = async (user: string, externalIds: stri
         timeSeriesDeletes.push({ metric: 'blood_pressure_diastolic', time })
       }
 
+      if (recordType === 'SleepSessionRecord') {
+        const hcId = (data.metadata as Record<string, unknown>)?.id
+        if (typeof hcId === 'string') {
+          await query(
+            tx,
+            `UPDATE activities SET deleted_at=NOW()
+          WHERE source='health_connect' AND data->'metadata'->>'id'=$1 AND deleted_at IS NULL`,
+            [hcId],
+          )
+        }
+        continue
+      }
       const baseActivityType = healthConnectActivityMapping[recordType]
       if (baseActivityType && data.startTime) {
         const activityType =

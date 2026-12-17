@@ -3,13 +3,16 @@
  * cross-source and same-type duplicates at query time.
  */
 import type { ActivityType } from '../../schema.ts'
+import type { Queryable } from '../pool.ts'
 import type { Activity, MergedActivity } from '../types.ts'
 
+import { isSleep } from '../../services/sleep-reconciliation.ts'
 import { UUID_RE } from '../../utils.ts'
 import { buildBucketExpr } from '../bucket-expr.ts'
 import { query } from '../connection.ts'
 import { effectiveData } from '../effective-type.ts'
 import { mapActivityRow } from '../row-mappers.ts'
+import { loadReconciledSleep } from '../sleep.ts'
 import { findMergedGroupForActivity, mergeOverlappingActivities } from './merge.ts'
 
 /**
@@ -37,6 +40,18 @@ const ACTIVITY_COLUMNS_ALIAS = activityColumns('a')
  * to find the full transitive chain.
  */
 export const getOverlappingActivities = async (user: string, activity: Activity): Promise<Activity[]> => {
+  if (isSleep(activity)) {
+    const { decisions } = await loadReconciledSleep(user)
+    const decision = decisions.find((d) => d.activity.id === activity.id)
+    const selectedId = decision?.conflicts_with[0] ?? activity.id
+    return decisions
+      .filter(
+        (d) =>
+          !d.activity.deleted_at &&
+          (d.activity.id === selectedId || (selectedId && d.conflicts_with.includes(selectedId))),
+      )
+      .map((d) => d.activity)
+  }
   const activityTime = activity.start_time.getTime()
   const windowStart = new Date(activityTime - 12 * 60 * 60 * 1000)
   const windowEnd = new Date(activityTime + 24 * 60 * 60 * 1000)
@@ -214,7 +229,21 @@ export const getActivities = async (
 
   const activities = result.rows.map(mapActivityRow)
 
-  return mergeOverlappingActivities(activities, categoryMap)
+  const ordinary = mergeOverlappingActivities(
+    activities.filter((a) => !isSleep(a)),
+    categoryMap,
+  )
+  if (!activities.some(isSleep) && !types.some((t) => ['sleep', 'nap'].includes(t))) return ordinary
+  const filteredIds = new Set(activities.map((a) => a.id))
+  const hasFilters = !!(dataFilters?.length || deductionRuleId || routeId || category)
+  const sleep = (await loadReconciledSleep(user)).sessions.filter(
+    (a) =>
+      types.includes(a.activity_type) &&
+      a.start_time <= end &&
+      (a.end_time ?? a.start_time) >= start &&
+      (!hasFilters || filteredIds.has(a.id)),
+  )
+  return [...ordinary, ...sleep].sort((a, b) => a.start_time.getTime() - b.start_time.getTime())
 }
 
 /**
@@ -299,23 +328,10 @@ export const getActivityFieldValues = async (
  * Uses date overlap logic so overnight sleep (starting 11pm, ending 7am)
  * appears on the wake-up day rather than the start day.
  */
-export const getSleepSessions = async (user: string, start: Date, end: Date): Promise<MergedActivity[]> => {
-  const result = await query(
-    user,
-    `SELECT ${ACTIVITY_COLUMNS_BARE}
-     FROM activities
-     WHERE activity_type = 'sleep'
-       AND start_time < $2
-       AND (end_time >= $1 OR end_time IS NULL)
-       AND deleted_at IS NULL
-     ORDER BY start_time`,
-    [start, end],
+export const getSleepSessions = async (user: string, start: Date, end: Date): Promise<MergedActivity[]> =>
+  (await loadReconciledSleep(user)).sessions.filter(
+    (a) => a.start_time < end && (a.end_time ?? a.start_time) > start,
   )
-
-  const activities = result.rows.map(mapActivityRow)
-
-  return mergeOverlappingActivities(activities)
-}
 
 /** Look up a non-deleted activity by its provider identity, e.g. `('gravl', 'gravl-workout-<uuid>')`. */
 export const findActivityByExternalId = async (
@@ -474,7 +490,17 @@ export const getActivitiesByCategory = async (
     [displayCategory, start, end],
   )
   const activities = result.rows.map(mapActivityRow)
-  return mergeOverlappingActivities(activities, categoryMap)
+  const ordinary = mergeOverlappingActivities(
+    activities.filter((a) => !isSleep(a)),
+    categoryMap,
+  )
+  if (displayCategory !== 'sleep_rest') return ordinary
+  return [
+    ...ordinary,
+    ...(await loadReconciledSleep(user)).sessions.filter(
+      (a) => a.start_time < end && (a.end_time ?? a.start_time) >= start,
+    ),
+  ]
 }
 
 /**
@@ -565,7 +591,7 @@ export const getScreentimeActivities = async (user: string, start: Date, end: Da
 }
 
 /** Fetch a small category map (name -> display_category) for cross-source merge eligibility. */
-export const fetchCategoryMap = async (user: string): Promise<Map<string, string>> => {
+export const fetchCategoryMap = async (user: string | Queryable): Promise<Map<string, string>> => {
   const result = await query(user, `SELECT name, display_category FROM activity_type_definitions`)
   return new Map(result.rows.map((r) => [r.name as string, r.display_category as string]))
 }
@@ -590,7 +616,14 @@ export const getEffectiveActivitiesInRange = async (
     ),
     fetchCategoryMap(user),
   ])
-  return mergeOverlappingActivities(result.rows.map(mapActivityRow), categoryMap)
+  const ordinary = mergeOverlappingActivities(
+    result.rows.map(mapActivityRow).filter((a) => !isSleep(a)),
+    categoryMap,
+  )
+  const sleep = (await loadReconciledSleep(user)).sessions.filter(
+    (a) => a.start_time <= end && (a.end_time ?? a.start_time) >= start,
+  )
+  return [...ordinary, ...sleep].sort((a, b) => a.start_time.getTime() - b.start_time.getTime())
 }
 
 /** Find a mergeable activity of the same type near a given time.

@@ -46,8 +46,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.changes.DeletionChange
-import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.*
 import androidx.health.connect.client.request.ChangesTokenRequest
@@ -56,6 +54,8 @@ import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -66,15 +66,14 @@ import net.aurboda.update.SelfUpdate
 import net.aurboda.widget.challengeWidgetUrls
 import net.aurboda.writableRecordTypes
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import kotlin.reflect.KClass
 
 private const val PREFS_NAME = "AurbodaAppPrefs"
-private const val CHANGES_TOKEN_KEY = "healthConnectChangesToken"
 private const val BACKGROUND_SYNC_ENABLED_KEY = "backgroundSyncEnabled"
-private const val GRANTED_TYPES_KEY = "grantedRecordTypeNames"
 
 private fun isBackgroundSyncEnabled(context: Context): Boolean {
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -91,45 +90,6 @@ private fun setBackgroundSyncEnabled(
     SyncWorker.schedule(context)
   } else {
     SyncWorker.cancel(context)
-  }
-}
-
-private fun saveChangesToken(
-  context: Context,
-  token: String?,
-) {
-  val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-  Log.d("TokenManager", "Saving token: ${token?.take(10)}...")
-  prefs.edit().putString(CHANGES_TOKEN_KEY, token).apply()
-}
-
-private fun loadChangesToken(context: Context): String? {
-  val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-  val token = prefs.getString(CHANGES_TOKEN_KEY, null)
-  Log.d("TokenManager", "Loaded token: ${token?.take(10)}...")
-  return token
-}
-
-/**
- * If changed, invalidate the changes token to force a full re-fetch.
- */
-private fun invalidateTokenIfGrantedTypesChanged(
-  context: Context,
-  currentGrantedTypes: List<KClass<out Record>>,
-) {
-  val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-  val currentNames = currentGrantedTypes.map { it.simpleName ?: "" }.sorted().joinToString(",")
-  val savedNames = prefs.getString(GRANTED_TYPES_KEY, null)
-
-  if (savedNames != null && savedNames != currentNames) {
-    Log.d("TokenManager", "Granted types changed, invalidating changes token")
-    prefs
-      .edit()
-      .remove(CHANGES_TOKEN_KEY)
-      .putString(GRANTED_TYPES_KEY, currentNames)
-      .apply()
-  } else {
-    prefs.edit().putString(GRANTED_TYPES_KEY, currentNames).apply()
   }
 }
 
@@ -312,72 +272,77 @@ fun AurbodaApp(
       val credentials = appState.credentials
       if (credentials != null) {
         LaunchedEffect(credentials.apiUrl, credentials.username) { if (nativeUsageEnabled(context)) NativeUsageWorker.schedule(context) }
-        net.aurboda.ui.screens.MainScreen(
-          currentTab = appState.currentTab,
-          onTabSelected = { tab ->
-            appState.selectTab(tab)
-            if (tab == MainTab.More) scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
-          },
-          unreadNotifications = appState.unreadNotifications,
-          homeContent = { modifier ->
-            key(appState.tabReselections) {
-              net.aurboda.ui.screens.EmbeddedWebScreen(
-                url = embeddedPageUrl(credentials.serverUrl, "/"),
-                baseUrl = credentials.serverUrl,
-                username = credentials.username,
+        androidx.compose.runtime.key(credentials.apiUrl, credentials.username, credentials.authToken) {
+          val account = remember { SyncAccount(credentials) }
+          net.aurboda.ui.screens.MainScreen(
+            currentTab = appState.currentTab,
+            onTabSelected = { tab ->
+              appState.selectTab(tab)
+              if (tab == MainTab.More) scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
+            },
+            unreadNotifications = appState.unreadNotifications,
+            homeContent = { modifier ->
+              key(appState.tabReselections) {
+                net.aurboda.ui.screens.EmbeddedWebScreen(
+                  url = embeddedPageUrl(credentials.serverUrl, "/"),
+                  baseUrl = credentials.serverUrl,
+                  username = credentials.username,
+                  authToken = credentials.authToken,
+                  modifier = modifier,
+                )
+              }
+            },
+            usageContent = { modifier -> NativeUsageScreen(credentials, modifier) },
+            syncContent = { modifier ->
+              HealthConnectScreen(
+                account = account,
+                apiUrl = credentials.apiUrl,
                 authToken = credentials.authToken,
                 modifier = modifier,
               )
-            }
-          },
-          usageContent = { modifier -> NativeUsageScreen(credentials, modifier) },
-          syncContent = { modifier ->
-            HealthConnectScreen(
-              apiUrl = credentials.apiUrl,
-              authToken = credentials.authToken,
-              modifier = modifier,
-            )
-          },
-          addContent = { modifier ->
-            net.aurboda.ui.screens.AddDataScreen(
-              apiUrl = credentials.apiUrl,
-              authToken = credentials.authToken,
-              modifier = modifier,
-              onOpenWebPage = { path ->
-                appState.selectTab(MainTab.More)
-                appState.openMoreDestination(MoreDestination.Web(path))
-              },
-            )
-          },
-          feedContent = { modifier ->
-            key(appState.tabReselections) {
-              net.aurboda.ui.screens.EmbeddedWebScreen(
-                url = embeddedPageUrl(credentials.serverUrl, "/feed"),
-                baseUrl = credentials.serverUrl,
-                username = credentials.username,
+            },
+            addContent = { modifier ->
+              net.aurboda.ui.screens.AddDataScreen(
+                account = account,
+                apiUrl = credentials.apiUrl,
                 authToken = credentials.authToken,
                 modifier = modifier,
+                onOpenWebPage = { path ->
+                  appState.selectTab(MainTab.More)
+                  appState.openMoreDestination(MoreDestination.Web(path))
+                },
               )
-            }
-          },
-          moreContent = { modifier ->
-            net.aurboda.ui.screens.MoreScreen(
-              credentials = credentials,
-              destination = appState.moreDestination,
-              onSelect = { destination -> appState.openMoreDestination(destination) },
-              onBack = {
-                appState.closeMoreDestination()
-                scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
-              },
-              onOpenWebPage = { path -> appState.openMoreDestination(MoreDestination.Web(path)) },
-              unreadNotifications = appState.unreadNotifications,
-              webPageLinks = appState.morePageLinks,
-              onServerUrlChange = { newUrl -> appState.changeServerUrl(newUrl) },
-              onLogout = { appState.logout() },
-              modifier = modifier,
-            )
-          },
-        )
+            },
+            feedContent = { modifier ->
+              key(appState.tabReselections) {
+                net.aurboda.ui.screens.EmbeddedWebScreen(
+                  url = embeddedPageUrl(credentials.serverUrl, "/feed"),
+                  baseUrl = credentials.serverUrl,
+                  username = credentials.username,
+                  authToken = credentials.authToken,
+                  modifier = modifier,
+                )
+              }
+            },
+            moreContent = { modifier ->
+              net.aurboda.ui.screens.MoreScreen(
+                credentials = credentials,
+                destination = appState.moreDestination,
+                onSelect = { destination -> appState.openMoreDestination(destination) },
+                onBack = {
+                  appState.closeMoreDestination()
+                  scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
+                },
+                onOpenWebPage = { path -> appState.openMoreDestination(MoreDestination.Web(path)) },
+                unreadNotifications = appState.unreadNotifications,
+                webPageLinks = appState.morePageLinks,
+                onServerUrlChange = { newUrl -> appState.changeServerUrl(newUrl) },
+                onLogout = { appState.logout() },
+                modifier = modifier,
+              )
+            },
+          )
+        }
       } else {
         // Should not happen, but handle gracefully
         appState.logout()
@@ -389,6 +354,7 @@ fun AurbodaApp(
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @Composable
 fun HealthConnectScreen(
+  account: SyncAccount,
   apiUrl: String,
   authToken: String,
   modifier: Modifier = Modifier,
@@ -441,6 +407,11 @@ fun HealthConnectScreen(
       ?: kotlinx.coroutines.flow.MutableStateFlow(BackgroundSyncStatus())
   }
   val bgSyncStatus by bgSyncStatusFlow.collectAsState()
+  val syncStore = remember(context, account) { healthConnectSyncStore(context, account) }
+  val requestCount =
+    remember(isProcessing, bgSyncStatus) {
+      syncStore.requestCount().on(LocalDate.now())
+    }
 
   var awSyncEnabled by remember { mutableStateOf(isActivityWatchSyncEnabled(context)) }
 
@@ -467,14 +438,17 @@ fun HealthConnectScreen(
   }
   val ktorHttpClient = remember { syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it) }) }
 
+  val countForegroundRequest = { syncStore.countRequest(LocalDate.now(), background = false) }
+
   /**
-   * Sync Health Connect data incrementally: fetch and send page by page.
-   *
-   * For initial sync (no token): reads last 7 days per record type and sends each type immediately.
-   * For incremental sync (has token): processes each getChanges() page and sends immediately.
-   * Saves the changes token after each successful send so progress is never lost.
+   * With no changes token, reads the last 7 days per record type and takes a fresh token; then
+   * runs [runHealthConnectSync] (changes since the token, then the totals of the days they touched).
+   * [manual] (Sync Now) refreshes every day's totals and reads even while a rate-limit pause lasts.
    */
-  suspend fun syncHealthData(currentActiveContext: Context) {
+  suspend fun syncHealthData(
+    currentActiveContext: Context,
+    manual: Boolean,
+  ) {
     if (grantedRecordTypes.isEmpty()) {
       reporter.updateStage(SyncStage.HealthConnect) {
         it.copy(status = SyncStageStatus.Skipped, message = "No permissions granted")
@@ -484,153 +458,121 @@ fun HealthConnectScreen(
     }
     val typesToFetch = grantedRecordTypes
     Log.d("SyncData", "Starting sync for ${typesToFetch.size} granted types...")
-    invalidateTokenIfGrantedTypesChanged(currentActiveContext, typesToFetch)
-    val lastTokenFromPrefs = loadChangesToken(currentActiveContext)
+    invalidateTokenIfGrantedTypesChanged(currentActiveContext, account, typesToFetch)
 
-    reporter.updateStage(SyncStage.HealthConnect) {
-      it.copy(status = SyncStageStatus.Active, message = "Reading from Health Connect…", sentRecords = 0, sentDeletions = 0)
-    }
-
-    if (lastTokenFromPrefs == null) {
-      Log.d("SyncData", "No token found. Performing initial sync.")
-      try {
-        val sevenDaysAgo = ZonedDateTime.now().minusDays(7).toInstant()
-        val now = Instant.now()
-        var totalSent = 0
-
-        for (recordType: KClass<out Record> in typesToFetch) {
-          try {
-            @Suppress("UNCHECKED_CAST")
-            val specificRecordType = recordType as KClass<Record>
-            val request =
-              ReadRecordsRequest(
-                recordType = specificRecordType,
-                timeRangeFilter = TimeRangeFilter.between(sevenDaysAgo, now),
-                ascendingOrder = false,
-              )
-            val recordsOfType =
-              healthConnectClient
-                .readRecords(request)
-                .records
-                .filterNotOwnOrigin()
-
-            if (recordsOfType.isNotEmpty()) {
-              Log.d("SyncData", "Fetched ${recordsOfType.size} ${recordType.simpleName} records, sending...")
-              recordsOfType.oldestModifiedTime()?.let(reporter::reportDataInstant)
-              val result = sendRecords(recordsOfType, apiUrl, authToken, ktorHttpClient, reporter, "SyncData")
-              if (!result.isSuccess) {
-                reporter.updateStage(SyncStage.HealthConnect) {
-                  it.copy(status = SyncStageStatus.Failed, errorMessage = result.errorMessage())
-                }
-                Log.w("SyncData", "Failed to send ${recordType.simpleName}: ${result.errorMessage()}")
-                return
-              }
-              totalSent += recordsOfType.size
-              reporter.updateStage(SyncStage.HealthConnect) { it.copy(sentRecords = totalSent) }
-            }
-          } catch (e: Exception) {
-            Log.w("SyncData", "Error fetching ${recordType.simpleName}: ${e.message}")
-          }
-        }
-
-        try {
-          val initialToken = healthConnectClient.getChangesToken(ChangesTokenRequest(typesToFetch.toSet()))
-          saveChangesToken(currentActiveContext, initialToken)
-          Log.d("SyncData", "Initial sync complete. Sent $totalSent records. Token saved.")
-          reporter.updateStage(SyncStage.HealthConnect) {
-            it.copy(
-              status = SyncStageStatus.Done,
-              message = if (totalSent > 0) "Initial sync: $totalSent records" else "No records found",
-            )
-          }
-        } catch (e: Exception) {
-          Log.e("SyncData", "Failed to get/save initial changes token.", e)
-          reporter.updateStage(SyncStage.HealthConnect) {
-            it.copy(status = SyncStageStatus.Failed, errorMessage = "token error: ${e.message}")
-          }
-        }
-      } catch (e: Exception) {
-        Log.e("SyncData", "Error during initial sync.", e)
+    if (syncStore.loadToken() == null) {
+      val pausedUntil = if (manual) null else syncStore.activePause(Instant.now())
+      if (pausedUntil != null) {
         reporter.updateStage(SyncStage.HealthConnect) {
-          it.copy(status = SyncStageStatus.Failed, errorMessage = e.message)
+          it.copy(status = SyncStageStatus.Skipped, message = pausedMessage(pausedUntil, ZoneId.systemDefault()))
         }
+        return
       }
-    } else {
-      Log.d("SyncData", "Token found: ${lastTokenFromPrefs.take(10)}... Fetching changes.")
-      try {
-        var currentToken: String = lastTokenFromPrefs
-        var hasMore = true
-        var pageNum = 0
-        var totalRecords = 0
-        var totalDeletions = 0
+      Log.d("SyncData", "No token found. Performing initial sync.")
+      reporter.updateStage(SyncStage.HealthConnect) {
+        it.copy(status = SyncStageStatus.Active, message = "Reading from Health Connect…", sentRecords = 0, sentDeletions = 0)
+      }
+      val sevenDaysAgo = ZonedDateTime.now().minusDays(7).toInstant()
+      val now = Instant.now()
+      var totalSent = 0
 
-        while (hasMore) {
-          pageNum++
-          val changesResponse = healthConnectClient.getChanges(currentToken)
-
-          val upsertions =
-            changesResponse.changes
-              .mapNotNull { if (it is UpsertionChange) it.record else null }
+      for (recordType: KClass<out Record> in typesToFetch) {
+        try {
+          @Suppress("UNCHECKED_CAST")
+          val specificRecordType = recordType as KClass<Record>
+          val request =
+            ReadRecordsRequest(
+              recordType = specificRecordType,
+              timeRangeFilter = TimeRangeFilter.between(sevenDaysAgo, now),
+              ascendingOrder = false,
+            )
+          countForegroundRequest()
+          val recordsOfType =
+            healthConnectClient
+              .readRecords(request)
+              .records
               .filterNotOwnOrigin()
+          syncStore.clearPause()
 
-          val deletionIds =
-            changesResponse.changes
-              .filterIsInstance<DeletionChange>()
-              .map { it.recordId }
-
-          if (upsertions.isNotEmpty() || deletionIds.isNotEmpty()) {
-            Log.d("SyncData", "Page $pageNum: ${upsertions.size} records, ${deletionIds.size} deletions")
-            upsertions.oldestModifiedTime()?.let(reporter::reportDataInstant)
-            reporter.updateStage(SyncStage.HealthConnect) {
-              it.copy(
-                currentPage = pageNum,
-                message = "Page $pageNum (${upsertions.size} records, ${deletionIds.size} deletions)",
-              )
-            }
-            val result = sendPage(upsertions, deletionIds, apiUrl, authToken, ktorHttpClient, reporter, "SyncData")
+          if (recordsOfType.isNotEmpty()) {
+            Log.d("SyncData", "Fetched ${recordsOfType.size} ${recordType.simpleName} records, sending...")
+            recordsOfType.oldestModifiedTime()?.let(reporter::reportDataInstant)
+            val result = sendRecords(recordsOfType, apiUrl, authToken, ktorHttpClient, reporter, "SyncData")
             if (!result.isSuccess) {
               reporter.updateStage(SyncStage.HealthConnect) {
                 it.copy(status = SyncStageStatus.Failed, errorMessage = result.errorMessage())
               }
-              Log.w("SyncData", "Page $pageNum failed: ${result.errorMessage()}")
+              Log.w("SyncData", "Failed to send ${recordType.simpleName}: ${result.errorMessage()}")
               return
             }
-            totalRecords += upsertions.size
-            totalDeletions += deletionIds.size
+            totalSent += recordsOfType.size
+            reporter.updateStage(SyncStage.HealthConnect) { it.copy(sentRecords = totalSent) }
+          }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          if (isRateLimited(e)) {
+            val retryAt = syncStore.startPause(Instant.now())
             reporter.updateStage(SyncStage.HealthConnect) {
-              it.copy(sentRecords = totalRecords, sentDeletions = totalDeletions)
+              it.copy(status = SyncStageStatus.Skipped, message = pausedMessage(retryAt, ZoneId.systemDefault()))
             }
+            return
           }
-
-          currentToken = changesResponse.nextChangesToken
-          saveChangesToken(currentActiveContext, currentToken)
-          hasMore = changesResponse.hasMore
+          Log.w("SyncData", "Error fetching ${recordType.simpleName}: ${e.message}")
         }
+      }
 
-        if (totalRecords > 0 || totalDeletions > 0) {
-          val parts = buildList {
-            if (totalRecords > 0) add("$totalRecords records")
-            if (totalDeletions > 0) add("$totalDeletions deletions")
-          }
-          reporter.updateStage(SyncStage.HealthConnect) {
-            it.copy(
-              status = SyncStageStatus.Done,
-              totalPages = pageNum,
-              message = "${parts.joinToString(", ")} ($pageNum pages)",
-            )
-          }
-          Log.d("SyncData", "Incremental sync complete: ${parts.joinToString(", ")} across $pageNum pages")
-        } else {
-          reporter.updateStage(SyncStage.HealthConnect) {
-            it.copy(status = SyncStageStatus.Done, message = "Up to date")
-          }
-          Log.d("SyncData", "No new changes found")
-        }
-      } catch (e: Exception) {
-        Log.e("SyncData", "Error during incremental sync.", e)
+      try {
+        countForegroundRequest()
+        val initialToken = healthConnectClient.getChangesToken(ChangesTokenRequest(typesToFetch.toSet()))
+        syncStore.markTokenCreated(initialToken)
+        Log.d("SyncData", "Initial sync complete. Sent $totalSent records. Token saved.")
         reporter.updateStage(SyncStage.HealthConnect) {
-          it.copy(status = SyncStageStatus.Failed, errorMessage = e.message)
+          it.copy(
+            status = SyncStageStatus.Done,
+            message = if (totalSent > 0) "Initial sync: $totalSent records" else "No records found",
+          )
         }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e("SyncData", "Failed to get/save initial changes token.", e)
+        val message =
+          if (isRateLimited(e)) pausedMessage(syncStore.startPause(Instant.now()), ZoneId.systemDefault()) else null
+        reporter.updateStage(SyncStage.HealthConnect) {
+          if (message != null) {
+            it.copy(status = SyncStageStatus.Skipped, message = message)
+          } else {
+            it.copy(status = SyncStageStatus.Failed, errorMessage = "token error: ${e.message}")
+          }
+        }
+        return
+      }
+    }
+
+    try {
+      val result =
+        runHealthConnectSync(
+          reader = healthConnectReader(healthConnectClient, countForegroundRequest),
+          store = syncStore,
+          grantedTypes = typesToFetch.toSet(),
+          manual = manual,
+          uploadPage = { records, deletionIds ->
+            sendPage(records, deletionIds, apiUrl, authToken, ktorHttpClient, reporter, "SyncData")
+          },
+          uploadAggregates = { aggregates ->
+            sendDailyAggregates(aggregates, apiUrl, authToken, ktorHttpClient, reporter)
+          },
+          reporter = reporter,
+        )
+      Log.d("SyncData", "Health Connect sync: $result")
+      if (result == HealthConnectSyncResult.Done) clearStaleRateLimitStatus(currentActiveContext)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.e("SyncData", "Error during incremental sync.", e)
+      reporter.updateStage(SyncStage.HealthConnect) {
+        it.copy(status = SyncStageStatus.Failed, errorMessage = e.message)
       }
     }
   }
@@ -654,7 +596,7 @@ fun HealthConnectScreen(
         if (grantedRecordTypes.isNotEmpty() && !reporter.state.value.isRunning) {
           reporter.begin()
           try {
-            syncHealthData(context)
+            syncHealthData(context, manual = false)
           } finally {
             reporter.end()
           }
@@ -676,7 +618,7 @@ fun HealthConnectScreen(
         if (reporter.state.value.isRunning) return@launch
         reporter.begin()
         try {
-          syncHealthData(currentContext)
+          syncHealthData(currentContext, manual = false)
         } finally {
           reporter.end()
         }
@@ -687,31 +629,18 @@ fun HealthConnectScreen(
     }
   }
 
-  /** Perform full sync: aggregates + Health Connect data + outbound + ActivityWatch. */
-  suspend fun syncNow(currentContext: Context) {
+  /** Perform full sync: Health Connect data and daily totals + outbound + ActivityWatch. */
+  suspend fun syncNow(
+    currentContext: Context,
+    manual: Boolean,
+  ) {
     if (nativeUsageEnabled(currentContext)) NativeUsageWorker.schedule(currentContext)
     if (isActivityWatchSyncEnabled(currentContext)) ActivityWatchWorker.enqueue(currentContext)
     if (reporter.state.value.isRunning) return
     reporter.begin()
     var fatal: String? = null
     try {
-      try {
-        val aggregates = fetchDailyAggregates(healthConnectClient, grantedRecordTypes.toSet(), days = 7)
-        if (aggregates.isNotEmpty()) {
-          sendDailyAggregates(aggregates, apiUrl, authToken, ktorHttpClient, reporter)
-        } else {
-          reporter.updateStage(SyncStage.DailyAggregates) {
-            it.copy(status = SyncStageStatus.Done, message = "Nothing to send")
-          }
-        }
-      } catch (e: Exception) {
-        Log.w("SyncNow", "Daily aggregate sync failed: ${e.message}", e)
-        reporter.updateStage(SyncStage.DailyAggregates) {
-          it.copy(status = SyncStageStatus.Failed, errorMessage = e.message)
-        }
-      }
-
-      syncHealthData(currentContext)
+      syncHealthData(currentContext, manual)
 
       try {
         processOutboundSync(
@@ -782,7 +711,7 @@ fun HealthConnectScreen(
               if (reporter.state.value.isRunning) return@launch
               reporter.begin()
               try {
-                syncHealthData(context)
+                syncHealthData(context, manual = false)
                 try {
                   processOutboundSync(
                     apiUrl = apiUrl,
@@ -815,14 +744,17 @@ fun HealthConnectScreen(
     }
   }
 
-  LaunchedEffect(backgroundSyncEnabled, hasAnyPermissions) {
+  LaunchedEffect(backgroundSyncEnabled, hasAnyPermissions, lifecycleOwner) {
     if (backgroundSyncEnabled && hasAnyPermissions) {
-      Log.d("HealthConnectScreen", "Starting periodic sync loop (60s interval)")
-      while (true) {
-        delay(60_000L)
-        if (!reporter.state.value.isRunning) {
-          Log.d("HealthConnectScreen", "Periodic sync: fetching and sending data")
-          syncNow(context)
+      lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        Log.d("HealthConnectScreen", "Starting periodic sync loop (60s interval)")
+        while (true) {
+          delay(60_000L)
+          if (!reporter.state.value.isRunning) {
+            Log.d("HealthConnectScreen", "Periodic sync: fetching and sending data")
+            // In the screen's scope, so the app going to the background does not cancel a run halfway.
+            scope.launch { syncNow(context, manual = false) }
+          }
         }
       }
     }
@@ -890,6 +822,12 @@ fun HealthConnectScreen(
             BackgroundSyncStatusRow(bgSyncStatus)
           }
 
+          Text(
+            requestCountLine(requestCount),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+
           // Background read permission is granted separately from foreground reads:
           // Health Connect requires the user to grant at least one foreground read first,
           // then offers a separate "all the time" / "while in use" prompt for this one.
@@ -929,7 +867,7 @@ fun HealthConnectScreen(
           }
 
           Button(
-            onClick = { scope.launch { syncNow(context) } },
+            onClick = { scope.launch { syncNow(context, manual = true) } },
             enabled = hasAnyPermissions && !isProcessing,
             modifier = Modifier.fillMaxWidth(),
           ) {
@@ -1149,6 +1087,7 @@ fun HealthConnectScreen(
 fun HealthConnectScreenPreview() {
   AurbodaAppTheme {
     HealthConnectScreen(
+      account = SyncAccount(CredentialsManager.Credentials("https://example.com", "preview", "preview-token")),
       apiUrl = "https://example.com/api",
       authToken = "preview-token",
     )

@@ -272,7 +272,15 @@ export const activityTypeSummarySchema = z
       description:
         'Sleep figures, when the type is sleep or has sleep among its subtypes and there are nights',
     }),
-    total_minutes: z.number().meta({ description: 'Total duration of the sessions (minutes)' }),
+    total_minutes: z.number().nullable().meta({
+      description:
+        'Total known duration of the sessions (minutes); null when sleep duration is entirely unknown',
+    }),
+    unknown_sleep_sessions: z
+      .number()
+      .int()
+      .optional()
+      .meta({ description: 'Sleep sessions without a known asleep duration, omitted from duration totals' }),
   })
   .meta({
     description:

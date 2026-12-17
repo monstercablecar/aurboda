@@ -1,3 +1,4 @@
+vi.mock('../db/sleep.ts', () => ({ loadReconciledSleep: async () => ({ sessions: [], decisions: [] }) }))
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type * as TimeSeries from '../db/time-series.ts'

@@ -76,3 +76,23 @@ Manual import accepts the JSON `buckets` map from ActivityWatch's **Export all b
 The wire format is documented in [ActivityWatch's REST API](https://docs.activitywatch.net/en/latest/api/rest.html) and its [Rust bucket/export model](https://github.com/ActivityWatch/aw-server-rust/blob/master/aw-models/src/bucket.rs). Regression fixtures reproduce an Android export containing app, web, media and unlock buckets without copying personal history.
 
 Native Android uploads use `/sync/android-usage`. Register that specific router before the generic Health Connect `/sync/:recordType` route; otherwise valid usage uploads are incorrectly validated as Health Connect and rejected with HTTP400. Collection can still queue sessions on the phone while that server failure occurs. After a server correction, **Usage → Setup → Sync Now / Retry** uploads those retained sessions.
+
+### Local reliability integration
+
+The local importer commits canonical observations, their productivity projection,
+screen-time activities and the sync checkpoint in one account transaction. A failed
+batch must be retried unchanged; no successful acknowledgement is returned until
+all stages commit. Native usage and ActivityWatch use the same account lock and
+cross-source allocation, so overlapping device records do not add duplicate time.
+
+Replays retain original granular event identities. Activities with personal notes,
+manual overrides or user deletions are preserved. Ambiguous legacy tombstones
+protect their deleted identity without masking a live replacement. RescueTime
+and the first-access historical backfill use this same reconciler. Only a row explicitly retired by
+the rebuild itself can be revived automatically; ambiguous older tombstones remain
+protected. The Python desktop reader and Android loopback reader bypass proxies
+and refuse redirects when sending the local ActivityWatch key.
+
+If a desktop checkpoint is unreadable, the importer preserves it beside the state
+file with a unique `.corrupt-` suffix and restarts history safely. A rejected local
+key or failed upload still leaves a valid checkpoint unchanged.

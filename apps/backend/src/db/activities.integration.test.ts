@@ -36,6 +36,7 @@ import {
   updateActivity,
   upsertActivity,
 } from './activities/index.ts'
+import { query as queryAccount } from './connection.ts'
 
 // Increase timeout for container startup
 const CONTAINER_TIMEOUT = 120_000
@@ -354,7 +355,7 @@ describe('Activities Integration Tests', () => {
       expect(sessions[0].start_time).toEqual(new Date('2024-01-15T14:00:00Z'))
     })
 
-    test('returns ongoing sleep session with no end_time', async () => {
+    test('does not stretch unfinished historical sleep into a later query window', async () => {
       const user = getTestUser()
 
       // Sleep that started but hasn't ended yet
@@ -370,8 +371,9 @@ describe('Activities Integration Tests', () => {
         new Date('2024-01-15T23:59:59Z'),
       )
 
-      expect(sessions).toHaveLength(1)
-      expect(sessions[0].end_time).toBeUndefined()
+      expect(sessions).toHaveLength(0)
+      const original = await queryAccount(user, "SELECT end_time FROM activities WHERE activity_type='sleep'")
+      expect(original.rows[0].end_time).toBeNull()
     })
 
     test('excludes sleep that ended before query range', async () => {

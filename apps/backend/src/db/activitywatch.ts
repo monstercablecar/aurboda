@@ -3,10 +3,17 @@ import type { ActivityWatchDevice, ActivityWatchEvent } from '@aurboda/api-spec'
 import { createHash } from 'node:crypto'
 import format from 'pg-format'
 
+import type { Queryable } from './pool.ts'
 import type { ProductivityRecord } from './types.ts'
 
 import { query, withUserTransaction } from './connection.ts'
 import { insertProductivity, toPgArray } from './productivity.ts'
+
+const inTransaction = <T>(
+  user: string,
+  transaction: Queryable | undefined,
+  fn: (tx: Queryable) => Promise<T>,
+) => (transaction ? fn(transaction) : withUserTransaction(user, fn))
 
 export const storeActivityWatch = async (
   user: string,
@@ -15,8 +22,9 @@ export const storeActivityWatch = async (
   device: string,
   mobile: boolean,
   preserveExisting = false,
+  transaction?: Queryable,
 ) =>
-  withUserTransaction(user, async (tx) => {
+  inTransaction(user, transaction, async (tx) => {
     // Serializes observation/projection reconciliation even across server processes.
     await tx.query("SELECT pg_advisory_xact_lock(hashtext('activitywatch_projection'))")
     const unique = new Map(

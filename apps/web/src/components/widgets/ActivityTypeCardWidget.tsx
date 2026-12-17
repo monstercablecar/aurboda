@@ -78,7 +78,11 @@ const Rows = ({ config, data }: { config: ActivityTypeCardConfig; data: Activity
   <div class="activity-type-card-rows">
     <Row
       label="Time"
-      value={formatHoursMinutes(data.total_minutes)}
+      value={
+        data.total_minutes === null
+          ? 'Unknown'
+          : `${formatHoursMinutes(data.total_minutes)}${data.unknown_sleep_sessions ? ' (partial)' : ''}`
+      }
       change={<Change current={data.total_minutes} previous={data.previous_total_minutes} />}
     />
     {data.distance_km !== null && (

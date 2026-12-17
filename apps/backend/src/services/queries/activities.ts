@@ -52,6 +52,7 @@ function avgHrvForActivity(
 /** Add sleep-specific fields (time_in_bed, total_sleep) to an activity result. */
 export function enrichSleepFields(result: ActivityResult, data: Record<string, unknown> | undefined): void {
   result.time_in_bed = result.duration
+  if (data?._sleep_reconciliation) result.duration = undefined
   const sleepMinutes = computeSleepMinutes(data)
   if (sleepMinutes !== undefined) {
     result.total_sleep = sleepMinutes
@@ -114,7 +115,7 @@ function enrichActivity(
     ...computeActivitySummaryMetrics(a, ctx.summarySeries),
   }
 
-  if (a.activity_type === 'sleep') {
+  if (a.activity_type === 'sleep' || a.activity_type === 'nap') {
     enrichSleepFields(result, a.data)
   }
 

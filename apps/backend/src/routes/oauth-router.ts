@@ -159,7 +159,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
   // eslint-disable-next-line complexity -- validates consent and client binding before the existing throttled credential flow
   router.post('/authorize', express.urlencoded({ extended: false }), async (req: Request, res: Response) => {
     const { client_id, redirect_uri, state, code_challenge, code_challenge_method, username, password } =
-      req.body
+      req.body ?? {}
 
     if (
       ![client_id, redirect_uri, code_challenge, code_challenge_method, username, password].every(
@@ -268,11 +268,16 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
   })
 
   router.post('/token', express.urlencoded({ extended: false }), async (req: Request, res: Response) => {
-    const { grant_type } = req.body
+    const body = req.body ?? {}
+    const { grant_type } = body
+    if (!grant_type) {
+      res.status(400).json({ error: 'invalid_request', error_description: 'Missing grant_type' })
+      return
+    }
 
     try {
       if (grant_type === 'authorization_code') {
-        const { code, client_id, redirect_uri, code_verifier } = req.body
+        const { code, client_id, redirect_uri, code_verifier } = body
         if (!code || !client_id || !redirect_uri || !code_verifier) {
           res.status(400).json({ error: 'invalid_request', error_description: 'Missing required parameters' })
           return
@@ -287,7 +292,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
 
         res.set('Cache-Control', 'no-store').json(result)
       } else if (grant_type === 'refresh_token') {
-        const { refresh_token, client_id } = req.body
+        const { refresh_token, client_id } = body
         if (!refresh_token || !client_id) {
           res.status(400).json({ error: 'invalid_request', error_description: 'Missing required parameters' })
           return
@@ -352,7 +357,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps) => {
 
   // Dynamic client registration (RFC 7591)
   router.post('/register', express.json(), async (req: Request, res: Response) => {
-    const { client_name, redirect_uris } = req.body
+    const { client_name, redirect_uris } = req.body ?? {}
 
     if (!client_name || !redirect_uris || !Array.isArray(redirect_uris) || redirect_uris.length === 0) {
       res.status(400).json({

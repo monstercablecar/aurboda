@@ -18,8 +18,9 @@ import {
 } from '../../state/api'
 import { sleepCardValues } from './cardValues'
 import { getSleepScoreEmptyState } from './emptyState'
-import './style.css'
 import { isSleepSession, sleepDay, sleepMinutes } from './model'
+import './style.css'
+import { SourceComparison } from './SourceComparison'
 import { SleepHistory, SleepTracking } from './Tracking'
 
 function SleepScoreChart({
@@ -600,6 +601,7 @@ export function Sleep() {
           </button>
         </p>
       )}
+      <SourceComparison />
       <SleepTracking
         sessions={sessions}
         onSaved={() => {
@@ -652,7 +654,7 @@ export function Sleep() {
         <section class="chart-section">
           <h2>Sleep Duration</h2>
           <p>
-            Shown on wake-up day. Uses time asleep when available; otherwise session length. Naps are
+            Shown on wake-up day. Uses estimated time asleep; unknown durations stay unknown. Naps are
             separate.
           </p>
           <div class="duration-legend">

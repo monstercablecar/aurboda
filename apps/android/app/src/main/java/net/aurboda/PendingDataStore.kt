@@ -49,15 +49,16 @@ data class PendingEntry(
     val last_error: String? = null,
 )
 
-fun addPendingEntry(context: Context, entry: PendingEntry) {
-    val entries = getPendingEntries(context).toMutableList()
+@Synchronized
+fun addPendingEntry(context: Context, account: SyncAccount, entry: PendingEntry) {
+    val entries = getPendingEntries(context, account).toMutableList()
     entries.add(entry)
-    savePendingEntries(context, entries)
+    savePendingEntries(context, account, entries)
     Log.d(TAG, "Added pending entry ${entry.id}, total: ${entries.size}")
 }
 
-fun getPendingEntries(context: Context): List<PendingEntry> {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+fun getPendingEntries(context: Context, account: SyncAccount): List<PendingEntry> {
+    val prefs = account.preferences(context, PREFS_NAME)
     val json = prefs.getString(ENTRIES_KEY, null) ?: return emptyList()
     return try {
         appJson.decodeFromString<List<PendingEntry>>(json)
@@ -67,30 +68,33 @@ fun getPendingEntries(context: Context): List<PendingEntry> {
     }
 }
 
-fun removePendingEntry(context: Context, id: String) {
-    val entries = getPendingEntries(context).filter { it.id != id }
-    savePendingEntries(context, entries)
+@Synchronized
+fun removePendingEntry(context: Context, account: SyncAccount, id: String) {
+    val entries = getPendingEntries(context, account).filter { it.id != id }
+    savePendingEntries(context, account, entries)
     Log.d(TAG, "Removed pending entry $id, remaining: ${entries.size}")
 }
 
-fun updatePendingEntry(context: Context, updated: PendingEntry) {
-    val entries = getPendingEntries(context).map { if (it.id == updated.id) updated else it }
-    savePendingEntries(context, entries)
+@Synchronized
+fun updatePendingEntry(context: Context, account: SyncAccount, updated: PendingEntry) {
+    val entries = getPendingEntries(context, account).map { if (it.id == updated.id) updated else it }
+    savePendingEntries(context, account, entries)
     Log.d(TAG, "Updated pending entry ${updated.id}")
 }
 
-fun markPendingEntryFailed(context: Context, id: String, error: String) {
-    val entries = getPendingEntries(context).map {
+@Synchronized
+fun markPendingEntryFailed(context: Context, account: SyncAccount, id: String, error: String) {
+    val entries = getPendingEntries(context, account).map {
         if (it.id == id) it.copy(fail_count = it.fail_count + 1, last_error = error) else it
     }
-    savePendingEntries(context, entries)
+    savePendingEntries(context, account, entries)
     Log.d(TAG, "Marked pending entry $id as failed (error: $error)")
 }
 
-fun pendingEntryCount(context: Context): Int = getPendingEntries(context).size
+fun pendingEntryCount(context: Context, account: SyncAccount): Int = getPendingEntries(context, account).size
 
-private fun savePendingEntries(context: Context, entries: List<PendingEntry>) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+private fun savePendingEntries(context: Context, account: SyncAccount, entries: List<PendingEntry>) {
+    val prefs = account.preferences(context, PREFS_NAME)
     prefs.edit().putString(ENTRIES_KEY, appJson.encodeToString(entries)).apply()
 }
 

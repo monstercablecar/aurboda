@@ -4,6 +4,7 @@ import type { Activity } from '../../state/api'
 
 export const sleepMinutes = (session: Activity): number | null => {
   if (!session.end_time) return null
+  if (session.data?._sleep_reconciliation && session.total_sleep === undefined) return null
   const minutes =
     session.total_sleep ??
     session.duration ??

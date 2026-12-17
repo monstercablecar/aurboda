@@ -1,3 +1,4 @@
+vi.mock('../db/sleep.ts', () => ({ loadReconciledSleep: async () => ({ sessions: [], decisions: [] }) }))
 import type { ActivityTypeDefinition } from '@aurboda/api-spec'
 
 import { beforeEach, describe, expect, test, vi } from 'vitest'

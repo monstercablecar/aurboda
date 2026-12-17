@@ -105,7 +105,7 @@ export const activityTypeLines = (
   }
   const distance = data.distance_km !== null ? ` · ${data.distance_km.toFixed(1)} km` : ''
   return [
-    `${name} ${data.count} · ${formatHoursMinutes(data.total_minutes)}${distance}${figureChange(data.count, data.previous_count)}`,
+    `${name} ${data.count} · ${data.total_minutes === null ? 'Unknown duration' : formatHoursMinutes(data.total_minutes)}${distance}${figureChange(data.count, data.previous_count)}`,
   ]
 }
 

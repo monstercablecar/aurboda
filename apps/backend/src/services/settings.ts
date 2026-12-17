@@ -222,6 +222,7 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   sensitivity_areas: true,
   sex: true,
   sleep_need_minutes: true,
+  sleep_sources: true,
   weather_enabled: true,
   sync_intervals: true,
   work: true,

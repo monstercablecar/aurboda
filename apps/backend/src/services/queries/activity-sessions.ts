@@ -1,11 +1,3 @@
-/**
- * Per-session heart-rate overview of one activity type, optionally grouped by a data field
- * (e.g. yoga by `session_name`, running by a `run_kind` the user tags), for choosing a session
- * by length and exertion and for comparing repeats of the same one. A field may also be an item
- * path into a list field (`sets.exercise`): then sessions group and filter by their items' values,
- * with measures over those items (see `../activity-measures.ts`).
- */
-
 import type {
   ActivityMeasure,
   ActivityMeasures,
@@ -17,6 +9,13 @@ import type {
   HrZoneSecs,
   ValueDistribution,
 } from '@aurboda/api-spec'
+/**
+ * Per-session heart-rate overview of one activity type, optionally grouped by a data field
+ * (e.g. yoga by `session_name`, running by a `run_kind` the user tags), for choosing a session
+ * by length and exertion and for comparing repeats of the same one. A field may also be an item
+ * path into a list field (`sets.exercise`): then sessions group and filter by their items' values,
+ * with measures over those items (see `../activity-measures.ts`).
+ */
 
 import type { MergedActivity } from '../../db/types.ts'
 
@@ -43,6 +42,7 @@ import {
   recordsFor,
 } from '../activity-measures.ts'
 import { getEffectiveHrZones } from '../settings.ts'
+import { computeSleepMinutes } from '../sleep-duration.ts'
 import { mergeHistograms, summarizeHistogram, type ValueDistributionRow } from './value-histogram.ts'
 import { placesOfWindows } from './window-places.ts'
 
@@ -182,9 +182,11 @@ export const buildSessions = (
         avg_hr: avgFromData ?? (hr ? Math.round(hr.avg) : undefined),
         calories: numberFromData(a.data, 'calories'),
         distance: numberFromData(a.data, 'distance'),
-        duration: a.end_time
-          ? Math.round((a.end_time.getTime() - a.start_time.getTime()) / 60_000)
-          : undefined,
+        duration: a.data?._sleep_reconciliation
+          ? computeSleepMinutes(a.data)
+          : a.end_time
+            ? Math.round((a.end_time.getTime() - a.start_time.getTime()) / 60_000)
+            : undefined,
         end_time: a.end_time?.toISOString(),
         fields,
         hr: hr ? toValueDistribution(hr) : undefined,
