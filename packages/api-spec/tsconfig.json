@@ -25,6 +25,9 @@
     "generated",
     "src/openapi.ts",
     "src/generate-html.ts",
-    "src/generate-docs.ts"
+    "src/generate-docs.ts",
+    "src/generate-metrics-kotlin.ts",
+    "src/metrics-kotlin.ts",
+    "src/kotlin-source.ts"
   ]
 }

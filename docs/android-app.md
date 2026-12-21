@@ -313,6 +313,8 @@ Two `AppWidgetProvider`s live in `widget/`:
   order, with the same colours and overflow bar as the web Goals page (see
   [Goals: Android Widget](features/goals.md#android-widget)). It is resizable and
   its rows scroll. Tapping it opens the Goals page.
+- **Metric** shows the latest reading, change, average and a sparkline. Choose a built-in or custom metric when adding it. Daily totals use local-day buckets. For other metrics the app fetches averages and the latest samples. Tap to open the metric.
+- **Last night** shows the latest sleep within 36 hours, including stages and available overnight measurements. Both widgets refresh after sync. Signing out or changing accounts or servers clears widget data and the metric selection. Tap Metric to choose again.
 - **Challenge** (`ChallengeWidgetProvider`, min 2×2, resizable): the race chart
   and leaderboard of **one** challenge, hosted or joined. When the widget is
   placed the launcher opens `ChallengeWidgetConfigActivity` (a Compose list of

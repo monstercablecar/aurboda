@@ -8,7 +8,7 @@ export const bellLabel = (unread: number): string =>
 
 /** A path inside this app (`/x`), never a protocol-relative `//host` one. */
 export const isInAppLink = (link: string | null): link is string =>
-  link !== null && link.startsWith('/') && !link.startsWith('//')
+  link !== null && link.startsWith('/') && !link.startsWith('//') && !/[\\\t\r\n]/.test(link)
 
 const markOne = (notification: Notification, id: string, readAt: string): Notification =>
   notification.id === id && notification.read_at === null

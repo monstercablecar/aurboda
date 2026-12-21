@@ -68,6 +68,7 @@ import {
   baseResponseSchema,
   baseResponseSchemaMeta,
   iso8601DateTimeSchema,
+  metricAggregationSchema,
   metricTypeSchema,
   timeWeightedAveragesNote,
 } from './schemas/common.ts'
@@ -133,6 +134,8 @@ import { metricCatalogQuerySchema, metricCatalogResponseSchema } from './schemas
 import {
   addMetricBodySchema,
   addMetricResponseSchema,
+  queryMetricsBucketedQuerySchema,
+  queryMetricsBucketedResponseSchema,
   queryMetricsResponseSchema,
 } from './schemas/metrics.ts'
 import {
@@ -370,6 +373,7 @@ const openApiDocument = createDocument({
     // server base, so it has no path entry — the model is registered so federation
     // clients (the Android challenge widget) get a generated type for it.
     schemas: {
+      MetricAggregation: metricAggregationSchema,
       AccountReadOnlyResponse: accountReadOnlyResponseSchema,
       WellKnownAurboda: wellKnownAurbodaSchema,
       WellKnownQuantpub: wellKnownQuantpubSchema,
@@ -1839,6 +1843,20 @@ const openApiDocument = createDocument({
         },
         security: [{ bearerAuth: [] }],
         summary: 'Add manual metric',
+        tags: ['Metrics'],
+      },
+    },
+    '/metrics/bucketed': {
+      get: {
+        requestParams: { query: queryMetricsBucketedQuerySchema },
+        responses: {
+          200: {
+            content: { 'application/json': { schema: queryMetricsBucketedResponseSchema } },
+            description: 'Aggregated metrics by time bucket',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'Query bucketed metrics',
         tags: ['Metrics'],
       },
     },

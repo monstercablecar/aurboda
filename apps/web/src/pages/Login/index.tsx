@@ -103,9 +103,7 @@ export function Login() {
 
       {passwordFailed && (
         <p class="signup-link">
-          <button type="button" onClick={() => route('/forgot-password')}>
-            Forgot password
-          </button>
+          <a href="/forgot-password">Forgot password</a>
         </p>
       )}
 

@@ -2350,6 +2350,7 @@ describe('MCP Server', () => {
 
   describe('Tool catalogue', () => {
     interface ListedTool {
+      annotations?: { destructiveHint?: boolean; readOnlyHint?: boolean }
       description?: string
       inputSchema: { properties?: Record<string, Record<string, unknown>>; [key: string]: unknown }
       name: string
@@ -2403,6 +2404,23 @@ describe('MCP Server', () => {
       })
       expect(property('add_note', 'entity_type')?.enum).toContain('time')
       expect(property('query_metrics', 'tz')?.type).toBe('string')
+    })
+
+    test('every listed tool carries annotations', async () => {
+      const tools = await listTools(createTestApp(), auth.createToken('testuser'))
+      const byName = new Map(tools.map((tool) => [tool.name, tool]))
+
+      expect(
+        tools.filter((tool) => typeof tool.annotations?.readOnlyHint !== 'boolean').map((tool) => tool.name),
+      ).toEqual([])
+      expect(byName.get('get_daily_summary')?.annotations).toMatchObject({
+        destructiveHint: false,
+        readOnlyHint: true,
+      })
+      expect(byName.get('delete_note')?.annotations).toMatchObject({
+        destructiveHint: true,
+        readOnlyHint: false,
+      })
     })
 
     test('every listed input schema is valid JSON Schema (2020-12)', async () => {

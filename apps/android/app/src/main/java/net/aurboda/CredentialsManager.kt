@@ -35,25 +35,32 @@ object CredentialsManager {
         val apiUrl: String get() = "${serverUrl.trimEnd('/')}/api"
     }
 
+    @Synchronized
     fun saveCredentials(context: Context, serverUrl: String, username: String, token: String) {
         val previous = getCredentials(context)
         if (previous != null && (previous.serverUrl.trimEnd('/') != serverUrl.trimEnd('/') || previous.username != username)) invalidateNativeUsage(context)
-        Log.d(TAG, "Saving credentials for user: $username, server: $serverUrl")
-        getEncryptedPrefs(context).edit().apply {
-            putString(KEY_SERVER_URL, serverUrl)
-            putString(KEY_USERNAME, username)
-            putString(KEY_AUTH_TOKEN, token)
-            apply()
+        synchronized(widgetLock) {
+            if (previous?.apiUrl != "${serverUrl.trimEnd('/')}/api" || previous.username != username) {
+                net.aurboda.widget.resetHealthWidgets(context)
+            }
+            Log.d(TAG, "Saving credentials for user: $username, server: $serverUrl")
+            getEncryptedPrefs(context).edit().apply {
+                putString(KEY_SERVER_URL, serverUrl)
+                putString(KEY_USERNAME, username)
+                putString(KEY_AUTH_TOKEN, token)
+                apply()
+            }
+            widgetSession.value++
         }
     }
 
-    fun getCredentials(context: Context): Credentials? {
+    fun getCredentials(context: Context): Credentials? = synchronized(widgetLock) {
         val prefs = getEncryptedPrefs(context)
         val serverUrl = prefs.getString(KEY_SERVER_URL, null)
         val username = prefs.getString(KEY_USERNAME, null)
         val token = prefs.getString(KEY_AUTH_TOKEN, null)
 
-        return if (serverUrl != null && username != null && token != null) {
+        if (serverUrl != null && username != null && token != null) {
             Log.d(TAG, "Loaded credentials for user: $username")
             Credentials(serverUrl, username, token)
         } else {
@@ -62,10 +69,28 @@ object CredentialsManager {
         }
     }
 
+    @Synchronized
     fun clearCredentials(context: Context) {
         invalidateNativeUsage(context)
         Log.d(TAG, "Clearing credentials")
-        getEncryptedPrefs(context).edit().clear().apply()
+        synchronized(widgetLock) {
+            getEncryptedPrefs(context).edit().clear().apply()
+            net.aurboda.widget.resetHealthWidgets(context)
+            widgetSession.value++
+        }
+    }
+
+    private val widgetLock = Any()
+    internal val widgetSession = kotlinx.coroutines.flow.MutableStateFlow(0L)
+
+    // Network calls run outside the lock. Check and publish together with respect to login/logout.
+    internal fun withWidgetSession(context: Context, expected: Credentials?, action: () -> Unit): Boolean =
+        synchronized(widgetLock) { publishIfCurrent(expected, getCredentials(context), action) }
+
+    internal fun publishIfCurrent(expected: Credentials?, current: Credentials?, action: () -> Unit): Boolean {
+        if (expected != current) return false
+        action()
+        return true
     }
 
     fun hasCredentials(context: Context): Boolean {

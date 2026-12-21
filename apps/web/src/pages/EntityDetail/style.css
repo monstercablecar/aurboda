@@ -711,6 +711,11 @@ details.list-field-detail:not([open]) > summary h3 {
   color: #374151;
 }
 
+a.note-action-btn {
+  display: inline-block;
+  text-decoration: none;
+}
+
 .note-action-btn.danger {
   border-color: #fca5a5;
   color: #ef4444;

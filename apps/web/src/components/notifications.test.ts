@@ -56,6 +56,8 @@ describe('isInAppLink', () => {
     expect(isInAppLink('/admin/users/bob')).toBe(true)
     expect(isInAppLink('//evil.example')).toBe(false)
     expect(isInAppLink('https://evil.example')).toBe(false)
+    expect(isInAppLink('/\\evil.example')).toBe(false)
+    expect(isInAppLink('/\t/evil.example')).toBe(false)
     expect(isInAppLink(null)).toBe(false)
   })
 })

@@ -51,6 +51,13 @@ describe('isMutatingMcpTool', () => {
     'unhide_public_tag_post',
     'start_activity',
     'stop_activity',
+    'act_on_treatment_checkin',
+    'complete_treatment_checkin',
+    'dismiss_suggested_segment',
+    'save_treatment_checkin_draft',
+    'match_routes',
+    'match_segment',
+    'scan_suggested_segments',
   ])('%s mutates', (name) => {
     expect(isMutatingMcpTool(name)).toBe(true)
   })
@@ -63,7 +70,6 @@ describe('isMutatingMcpTool', () => {
     'preview_deduction_rule',
     'discover_challenges',
     'preview_challenge',
-    'match_routes',
     'export_article_markdown',
     'list_running_activities',
   ])('%s reads', (name) => {

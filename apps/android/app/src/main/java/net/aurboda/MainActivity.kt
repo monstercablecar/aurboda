@@ -734,6 +734,10 @@ fun HealthConnectScreen(
                 .triggerUpdate(context)
               net.aurboda.widget.ChallengeWidgetProvider
                 .triggerUpdate(context)
+              net.aurboda.widget.MetricWidgetProvider
+                .triggerUpdate(context)
+              net.aurboda.widget.LastSleepWidgetProvider
+                .triggerUpdate(context)
             }
           }
         }

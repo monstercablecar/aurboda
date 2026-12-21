@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
 import type { DeductionRule } from '../../state/api'
@@ -86,7 +85,6 @@ function RuleRow({ rule }: { rule: DeductionRule }) {
 
 export function DeductionRules() {
   const isLoggedIn = auth.value.token
-  const { route } = useLocation()
   const queryClient = useQueryClient()
   const [evalResult, setEvalResult] = useState<{
     rules_evaluated: number
@@ -124,9 +122,9 @@ export function DeductionRules() {
       </div>
 
       <div class="rules-header">
-        <button type="button" class="note-action-btn" onClick={() => route('/deduction-rules/new')}>
+        <a class="note-action-btn" href="/deduction-rules/new">
           Add Rule
-        </button>
+        </a>
         <button
           type="button"
           class="note-action-btn"
