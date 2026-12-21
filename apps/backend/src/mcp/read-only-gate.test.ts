@@ -26,6 +26,13 @@ describe('isToolAllowedWhenReadOnly', () => {
     'set_notification_preference',
     'run_notification_action',
     'skip_autoshare',
+    'act_on_treatment_checkin',
+    'complete_treatment_checkin',
+    'dismiss_suggested_segment',
+    'save_treatment_checkin_draft',
+    'match_routes',
+    'match_segment',
+    'scan_suggested_segments',
   ])('refuses %s', (name) => expect(isToolAllowedWhenReadOnly(name)).toBe(false))
 })
 

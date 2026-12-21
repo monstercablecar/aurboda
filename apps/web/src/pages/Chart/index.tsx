@@ -889,6 +889,8 @@ function BarDisplay({ params, menu }: { params: FetchChartDataParams; menu: Comp
 
 const NO_SESSIONS: never[] = []
 
+const sessionHref = (p: ScatterPoint): string => `/detail/activity/${p.id}`
+
 /** The type's sessions in the range as dots: duration across, exertion up, coloured by a field. */
 function ScatterDisplay({
   state,
@@ -935,7 +937,7 @@ function ScatterDisplay({
     [collapsed, sessionPoints],
   )
   const legend = useMemo(() => buildLegend(sessionPoints.points, labelOf), [sessionPoints, labelOf])
-  const onSessionClick = useCallback((p: ScatterPoint) => route(`/detail/activity/${p.id}`), [route])
+  const onSessionClick = useCallback((p: ScatterPoint) => route(sessionHref(p)), [route])
   const onGroupClick = useCallback(
     (p: ScatterPoint) => {
       setHighlight(p.group)
@@ -978,6 +980,7 @@ function ScatterDisplay({
         entries={legend.entries}
         highlight={shownHighlight}
         labelOf={labelOf}
+        sessionHref={sessionHref}
         onSessionClick={onSessionClick}
         onGroupClick={onGroupClick}
       />

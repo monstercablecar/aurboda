@@ -4,4 +4,8 @@
     <string name="widget_name">HR Zones</string>
     <string name="challenge_widget_name">Challenge</string>
     <string name="challenge_widget_description">Race chart and leaderboard of a challenge you host or joined</string>
+    <string name="metric_widget_name">Metric</string>
+    <string name="metric_widget_description">One metric\'s latest value, its change and a sparkline of the last 30 days</string>
+    <string name="last_sleep_widget_name">Last night</string>
+    <string name="last_sleep_widget_description">Your last night: score, sleep time, bed and wake time, stages and overnight vitals</string>
 </resources>

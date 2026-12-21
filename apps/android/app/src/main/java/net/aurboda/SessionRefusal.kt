@@ -42,8 +42,8 @@ fun isStoredTokenRefused(storedToken: String?, refusedToken: String): Boolean = 
  * Forget the credentials when the server refuses the stored token, and flag it so the UI shows
  * the login screen with [SESSION_REFUSED_MESSAGE] — now if it is running, or on the next open.
  */
-fun forgetRefusedToken(context: Context, refusedToken: String) {
-  if (!isStoredTokenRefused(CredentialsManager.getCredentials(context)?.authToken, refusedToken)) return
+fun forgetRefusedToken(context: Context, refusedToken: String) = synchronized(CredentialsManager) {
+  if (!isStoredTokenRefused(CredentialsManager.getCredentials(context)?.authToken, refusedToken)) return@synchronized
   Log.w(TAG, "Server refused the stored token; clearing credentials")
   CredentialsManager.clearCredentials(context)
   context

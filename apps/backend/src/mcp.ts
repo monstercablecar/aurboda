@@ -100,6 +100,7 @@ import { registerSettingsTools } from './mcp/settings-tools.ts'
 import { registerSharedDashboardTools } from './mcp/shared-dashboard-tools.ts'
 import { registerSharedExerciseTools } from './mcp/shared-exercise-tools.ts'
 import { registerSyncTools } from './mcp/sync-tools.ts'
+import { annotateTools } from './mcp/tool-annotations.ts'
 import { registeredTools, installToolCatalogue } from './mcp/tool-catalogue.ts'
 import { registerTrainingLoadTools } from './mcp/training-load-tools.ts'
 import { registerTreatmentCheckinTools } from './mcp/treatment-checkin-tools.ts'
@@ -318,6 +319,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   if (deps.requestDumpLink) registerExportTools(server, user, deps.requestDumpLink)
   registerDebugTools(server, user)
   installToolCatalogue(server)
+  annotateTools(server)
 
   return server
 }
