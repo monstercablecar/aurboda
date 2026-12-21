@@ -12,7 +12,7 @@ import { reanchorNotes } from '../notes.ts'
 import { type InsertedActivityKey, mapActivityRow, mapInsertedActivityKey } from '../row-mappers.ts'
 import { isSupersedable } from './merge.ts'
 import { activityColumns, getActivityById } from './queries.ts'
-import { materializeSuperseded } from './supersession.ts'
+import { daysCovered, materializeSupersededOnDays } from './supersession.ts'
 
 /**
  * Replace `sourceIds` with the merged activity in one transaction: the originals
@@ -185,7 +185,7 @@ export const insertOverride = async (
     return { ids: allTargets.rows[0]?.ids ?? targetIds, row }
   })
   if (!committed) return null
-  await materializeSuperseded(user, override.start_time)
+  await materializeSupersededOnDays(user, daysCovered([override]))
   return mapActivityRow({ ...committed.row, override_target_ids: committed.ids })
 }
 
@@ -217,6 +217,21 @@ const conflictTitle = (mode: UpsertActivityOptions['onConflict']): string =>
             THEN COALESCE(EXCLUDED.title, activities.title) ELSE activities.title END`
     : 'EXCLUDED.title'
 
+// A corrected Garmin period may end earlier or move entirely. Revisit its old
+// days too, otherwise Health Connect days outside the new interval stay hidden.
+const previousPeriods = async (user: string | Queryable, rows: Activity[]) => {
+  const ids = rows.flatMap((a) =>
+    a.source === 'garmin' && a.activity_type === 'menstruation' && a.external_id ? [a.external_id] : [],
+  )
+  if (!ids.length) return []
+  const result = await query<{ start_time: Date; end_time: Date | null }>(
+    user,
+    `SELECT start_time,end_time FROM activities WHERE source='garmin' AND activity_type='menstruation' AND external_id=ANY($1::text[]) AND deleted_at IS NULL`,
+    [ids],
+  )
+  return daysCovered(result.rows)
+}
+
 /**
  * Upsert that reports whether it wrote anything. An identical re-upsert fails the
  * `IS DISTINCT FROM` guard, so it neither rewrites the row nor counts as a change:
@@ -230,6 +245,7 @@ export const upsertActivity = async (
 ): Promise<UpsertActivityResult> => {
   const type = conflictType(onConflict)
   const title = conflictTitle(onConflict)
+  const previous = await previousPeriods(user, [activity])
   let writtenId: string | undefined
   if (activity.external_id) {
     // Upsert by external_id (for sourced data like calendar events, Oura tags, lastfm)
@@ -294,7 +310,7 @@ export const upsertActivity = async (
   // Materialize superseded_by so chart/trend queries exclude cross-source duplicates.
   // Skipped for activity types that don't participate in merging (see isSupersedable).
   if (isSupersedable(activity)) {
-    await materializeSuperseded(user, activity.start_time)
+    await materializeSupersededOnDays(user, [...previous, ...daysCovered([activity])])
   }
 
   return { changed: true, id: writtenId }
@@ -358,6 +374,7 @@ export const insertActivities = async (
   }
   const withoutExtId = Array.from(withoutExtIdMap.values())
 
+  const previous = await previousPeriods(user, withExtId)
   const inserted: InsertedActivityKey[] = []
 
   if (withExtId.length > 0) {
@@ -427,28 +444,27 @@ export const insertActivities = async (
 
   // Materialize once per distinct day covered by the batch. Activities from
   // non-mergeable sources (e.g. ical) short-circuit the check.
-  const days = new Set<number>()
-  for (const a of activities) {
-    if (!isSupersedable(a)) continue
-    const d = new Date(a.start_time)
-    d.setUTCHours(12, 0, 0, 0)
-    days.add(d.getTime())
-  }
-  for (const t of days) {
-    await materializeSuperseded(user, new Date(t))
-  }
+  await materializeSupersededOnDays(user, [
+    ...previous,
+    ...daysCovered(
+      activities
+        .filter(isSupersedable)
+        .map((a) => ({ start_time: new Date(a.start_time), end_time: a.end_time && new Date(a.end_time) })),
+    ),
+  ])
 
   return inserted
 }
 
 export const deleteActivity = async (user: string, id: string): Promise<boolean> => {
   if (!UUID_RE.test(id)) return false
-  const result = await query(
+  const result = await query<{ start_time: Date; end_time: Date | null }>(
     user,
-    `UPDATE activities SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
+    `UPDATE activities SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING start_time, end_time`,
     [id],
   )
 
+  await materializeSupersededOnDays(user, daysCovered(result.rows))
   return (result.rowCount ?? 0) > 0
 }
 
@@ -457,12 +473,13 @@ export const softDeleteActivityByExternalId = async (
   source: string,
   externalId: string,
 ): Promise<boolean> => {
-  const result = await query(
+  const result = await query<{ start_time: Date; end_time: Date | null }>(
     user,
-    `UPDATE activities SET deleted_at = NOW() WHERE source = $1 AND external_id = $2 AND deleted_at IS NULL`,
+    `UPDATE activities SET deleted_at = NOW() WHERE source = $1 AND external_id = $2 AND deleted_at IS NULL RETURNING start_time, end_time`,
     [source, externalId],
   )
 
+  await materializeSupersededOnDays(user, daysCovered(result.rows))
   return (result.rowCount ?? 0) > 0
 }
 
@@ -515,12 +532,13 @@ export const restoreSetlessTombstone = async (
 
 export const restoreActivity = async (user: string, id: string): Promise<boolean> => {
   if (!UUID_RE.test(id)) return false
-  const result = await query(
+  const result = await query<{ start_time: Date; end_time: Date | null }>(
     user,
-    `UPDATE activities SET deleted_at = NULL WHERE id = $1 AND deleted_at IS NOT NULL`,
+    `UPDATE activities SET deleted_at = NULL WHERE id = $1 AND deleted_at IS NOT NULL RETURNING start_time, end_time`,
     [id],
   )
 
+  await materializeSupersededOnDays(user, daysCovered(result.rows))
   return (result.rowCount ?? 0) > 0
 }
 

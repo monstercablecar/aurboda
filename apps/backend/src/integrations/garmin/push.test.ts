@@ -48,6 +48,7 @@ const makeDeps = (
     probeGrant: vi.fn(async () => options.probe ?? { garminUserId: GARMIN_USER, status: 'alive' as const }),
     processGarminData: vi.fn(async (_user: string, _dataType: GarminDataType, _data: unknown) => 1),
     pushToken: TOKEN,
+    currentPermissions: vi.fn(async (): Promise<string[] | null> => null),
     updateGrantScopes: vi.fn(async () => true),
     upsertSyncState: vi.fn(async (_user: string, _state: SyncState) => {}),
   }
@@ -397,6 +398,18 @@ describe('lifecycle', () => {
     const result = await receive(deps, deregistration)
     await result.process!()
     expect(deps.forgetGrant).not.toHaveBeenCalled()
+  })
+
+  test('a delayed permission notice uses the live grant even when all access was revoked', async () => {
+    const deps = makeDeps()
+    deps.currentPermissions.mockResolvedValueOnce([])
+    const result = await receive(deps, {
+      userPermissionsChange: [{ permissions: ['ACTIVITY_EXPORT'], userId: GARMIN_USER }],
+    })
+    await result.process!()
+    expect(deps.currentPermissions).toHaveBeenCalledWith('alice')
+    expect(deps.updateGrantScopes).toHaveBeenCalledWith('alice', [])
+    expect(deps.auditInfo).toHaveBeenCalledWith('alice', 'auth', expect.any(String), { permissions: [] })
   })
 
   test('replayed permissions do not announce another change', async () => {

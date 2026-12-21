@@ -16,7 +16,10 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import java.net.URI
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import net.aurboda.api.models.WebAuthnAuthOptionsResponse
 import net.aurboda.api.models.WebAuthnAuthVerifyBody
 import net.aurboda.api.models.WebAuthnAuthVerifyResponse
@@ -26,6 +29,19 @@ private const val TAG = "PasskeyApi"
 sealed class PasskeyLoginResult {
   data class Success(val username: String, val token: String) : PasskeyLoginResult()
   data class Error(val message: String) : PasskeyLoginResult()
+}
+
+// Credential Manager can associate this app with several servers. Bind the request to
+// the configured server before opening the picker, and pass on the same parsed options.
+internal fun checkedPasskeyOptions(requestJson: String, serverUrl: String): String? {
+  val options = runCatching { Json.parseToJsonElement(requestJson) }.getOrNull() as? JsonObject ?: return null
+  val id = options["rpId"] as? JsonPrimitive ?: return null
+  if (!id.isString) return null
+  val host = runCatching { URI(serverUrl).host }.getOrNull()?.lowercase()?.removeSuffix(".") ?: return null
+  val rp = id.content.lowercase().removeSuffix(".")
+  if (rp.isBlank() || rp.split('.').any { it.isEmpty() }) return null
+  val parent = '.' in rp && host.endsWith(".$rp") && !host.all { it.isDigit() || it == '.' }
+  return if (host == rp || parent) options.toString() else null
 }
 
 /**
@@ -53,7 +69,8 @@ class PasskeyApi(
         setBody(JsonObject(emptyMap()))
       }.body<WebAuthnAuthOptionsResponse>()
 
-      val requestJson = optionsResp.optionsJson
+      val requestJson = checkedPasskeyOptions(optionsResp.optionsJson, base)
+        ?: return PasskeyLoginResult.Error("The passkey site is missing or does not match this server. Check the server address.")
 
       val credentialManager = credentialManagerFactory(context)
       val getRequest = GetCredentialRequest(

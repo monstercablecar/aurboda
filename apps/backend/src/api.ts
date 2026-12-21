@@ -56,6 +56,7 @@ import {
   openTimelineChannel,
   pruneDeductionRuleRuns,
   pruneSyncedOutboundSync,
+  rematerializeDayRowsOnce,
   rematerializeSupersededOnce,
   resolveOrCreateActivityType,
   retireSingleLiftTypes,
@@ -624,6 +625,7 @@ const main = async () => {
     for (const user of users) {
       try {
         const { days, skipped: alreadyDone } = await rematerializeSupersededOnce(user)
+        await rematerializeDayRowsOnce(user)
         if (!alreadyDone) console.info(`🔁 Re-materialized supersession for ${user} over ${days} day(s)`)
       } catch (error) {
         console.error(`⚠️ Supersession re-materialization failed for ${user}:`, error)

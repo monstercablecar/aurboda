@@ -195,6 +195,7 @@ export const setupGarminPush = ({
             auditError,
             auditInfo,
             auditWarn,
+            currentPermissions: (user) => garminOAuth.currentPermissions(user),
             forgetGrant: (user) => garminOAuth.forget(user),
             getClientId: () => centralDb.getServerSetting('garmin_client_id'),
             getDisabledDataTypes: async (user) => (await getSettings(user)).garmin_disabled_data_types ?? [],
