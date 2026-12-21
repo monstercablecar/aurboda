@@ -12,6 +12,7 @@ import {
 } from '@aurboda/api-spec'
 
 import { getMediaPlayById, getMediaPlays } from '../db/index.ts'
+import { queryMediaHistory } from '../services/media-plays.ts'
 import { getTopMedia } from '../services/queries/index.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateQuery } from '../validation.ts'
@@ -40,10 +41,14 @@ export const createMediaRouter = (
     authMiddleware,
     validateQuery(mediaPlaysQuerySchema),
     async (req, res) => {
-      const plays = await getPlays(req.user!, {
-        end: new Date(req.query.end),
-        start: new Date(req.query.start),
-      })
+      const plays = await queryMediaHistory(
+        (span) => getPlays(req.user!, span),
+        {
+          end: new Date(req.query.end),
+          start: new Date(req.query.start),
+        },
+        req.query,
+      )
       res.json({ data: plays, success: true })
     },
   )

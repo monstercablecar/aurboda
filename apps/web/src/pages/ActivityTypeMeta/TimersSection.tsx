@@ -101,7 +101,7 @@ const numberValue = (e: Event): number => {
   return raw === '' ? 0 : Number(raw)
 }
 
-const TimerEditor = ({
+export const TimerEditor = ({
   initial,
   saving,
   error,
@@ -119,12 +119,21 @@ const TimerEditor = ({
   const checked = timerFromDraft(draft)
   const problem = 'error' in checked ? checked.error : ''
 
+  const submit = () => {
+    if (!problem && !saving) onSave(draft)
+  }
+
+  // A timer editor can sit inside another form. Enter must only save the timer.
   return (
-    <form
+    <div
       class="timer-editor"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (!problem) onSave(draft)
+      role="group"
+      aria-label="Timer"
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || event.isComposing || !(event.target instanceof HTMLInputElement)) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (!event.repeat && ['text', 'number'].includes(event.target.type)) submit()
       }}
     >
       <label class="timer-editor-row" for="timer-name">
@@ -221,7 +230,7 @@ const TimerEditor = ({
             type="number"
             min={0}
             max={59}
-            step={5}
+            step={1}
             aria-label="Seconds"
             value={draft.length_sec}
             onInput={(e) => set({ length_sec: numberValue(e) })}
@@ -262,14 +271,14 @@ const TimerEditor = ({
         </p>
       )}
       <div class="timer-editor-actions">
-        <button type="submit" class="btn-primary" disabled={Boolean(problem) || saving}>
+        <button type="button" class="btn-primary" disabled={Boolean(problem) || saving} onClick={submit}>
           {saving ? 'Saving…' : 'Save timer'}
         </button>
         <button type="button" class="btn-secondary" onClick={onCancel}>
           Cancel
         </button>
       </div>
-    </form>
+    </div>
   )
 }
 

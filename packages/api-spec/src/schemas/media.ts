@@ -1,6 +1,7 @@
 /** Media plays: MPRIS pushes unified with non-duplicate Last.fm scrobbles, computed at read time. */
 import { z } from 'zod'
 
+import { searchFold } from '../search-fold.ts'
 import { baseResponseSchema, createDataResponseSchema, iso8601DateTimeSchema } from './common.ts'
 
 export const mediaPlaySourceSchema = z
@@ -43,9 +44,26 @@ export const mediaPlaySchema = z
 
 export type MediaPlay = z.infer<typeof mediaPlaySchema>
 
+export const mediaArtistKey = (artist: string): string => searchFold(artist.trim())
+
 export const mediaPlaysQuerySchema = z
   .object({
+    artist: z.string().max(500).optional().meta({
+      description:
+        "Only this artist's plays, the name compared case- and accent-insensitively; a name that is blank once folded matches nothing",
+    }),
     end: iso8601DateTimeSchema.meta({ description: 'End of the window (exclusive)' }),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .optional()
+      .meta({ description: 'Only the first limit plays in the order asked for; all when absent' }),
+    order: z
+      .enum(['asc', 'desc'])
+      .optional()
+      .meta({ description: 'By started_at: asc (oldest first, the default) or desc (newest first)' }),
     start: iso8601DateTimeSchema.meta({ description: 'Start of the window (inclusive)' }),
   })
   .meta({ id: 'MediaPlaysQuery' })

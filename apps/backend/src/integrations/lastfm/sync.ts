@@ -13,7 +13,7 @@ import { subDays } from 'date-fns'
 
 import type { Activity } from '../../db/types.ts'
 
-import { getSyncState, insertActivities, insertRawRecord, upsertSyncState } from '../../db/index.ts'
+import { getSyncState, insertActivities, mergeRawRecords, upsertSyncState } from '../../db/index.ts'
 import { lastfmClient } from './client.ts'
 
 /** Default start date for historical sync (30 days back) */
@@ -57,27 +57,34 @@ export const syncLastFmData = async (
 
     // Build activity records first, then persist in two phases:
     //   1) bulk insert activities — single SQL, all-or-nothing
-    //   2) loop over raw_records — individual upserts
+    //   2) merge raw records without erasing album details on repeat syncs
     // Activities go first so a mid-sync crash can't leave raw records persisted
     // without matching activities. The raw_records dedup would then skip
     // re-fetching on the next sync, which is why the backfill migration must
     // otherwise fix things up later. Doing activities first avoids that gap.
-    const activities: Activity[] = scrobbles.map((scrobble) => ({
-      activity_type: 'music_scrobble',
-      data: {
-        artist: scrobble.artist,
-        ...(scrobble.album ? { album: scrobble.album } : {}),
-        track: scrobble.track,
-      },
-      external_id: `${scrobble.timestamp.getTime()}-${scrobble.track}-${scrobble.artist}`,
-      source: 'lastfm',
-      start_time: scrobble.timestamp,
-    }))
-    await insertActivities(user, activities)
-
+    // A page boundary may repeat a play without its album. Keep the richer
+    // activity too, since insertActivities otherwise keeps only the last copy.
+    const activities = new Map<string, Activity>()
     for (const scrobble of scrobbles) {
-      const externalId = `${scrobble.timestamp.getTime()}-${scrobble.track}-${scrobble.artist}`
-      await insertRawRecord(user, {
+      const id = `${scrobble.timestamp.getTime()}-${scrobble.track}-${scrobble.artist}`
+      activities.set(id, {
+        activity_type: 'music_scrobble',
+        data: {
+          ...activities.get(id)?.data,
+          artist: scrobble.artist,
+          ...(scrobble.album ? { album: scrobble.album } : {}),
+          track: scrobble.track,
+        },
+        external_id: id,
+        source: 'lastfm',
+        start_time: scrobble.timestamp,
+      })
+    }
+    await insertActivities(user, [...activities.values()])
+
+    await mergeRawRecords(
+      user,
+      scrobbles.map((scrobble) => ({
         data: {
           album: scrobble.album,
           albumMbid: scrobble.albumMbid,
@@ -86,12 +93,12 @@ export const syncLastFmData = async (
           mbid: scrobble.mbid,
           track: scrobble.track,
         },
-        external_id: externalId,
+        external_id: `${scrobble.timestamp.getTime()}-${scrobble.track}-${scrobble.artist}`,
         record_type: 'scrobble',
         recorded_at: scrobble.timestamp,
-        source: 'lastfm',
-      })
-    }
+        source: 'lastfm' as const,
+      })),
+    )
 
     await upsertSyncState(user, {
       data_type: dataType,

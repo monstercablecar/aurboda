@@ -41,6 +41,29 @@ describe('GET /plays', () => {
     })
   })
 
+  test('filters by artist before limiting newest plays and rejects unbounded page sizes', async () => {
+    const read = vi.fn().mockResolvedValue([
+      { artist: 'Björk', id: 'first', started_at: '2026-01-10T01:00:00Z' },
+      { artist: 'Björk', id: 'second', started_at: '2026-01-10T02:00:00Z' },
+      { artist: 'Other', id: 'third', started_at: '2026-01-10T03:00:00Z' },
+    ])
+    const app = supertest(buildApp(read))
+    const params = {
+      start: '2020-01-01T00:00:00Z',
+      end: '2026-01-11T00:00:00Z',
+      artist: 'bjork',
+      order: 'desc',
+      limit: 1,
+    }
+    const res = await app.get('/plays').query(params).expect(200)
+    expect(res.body.data).toEqual([expect.objectContaining({ id: 'second' })])
+    expect(read).toHaveBeenCalledTimes(1)
+    await app
+      .get('/plays')
+      .query({ ...params, limit: 501 })
+      .expect(400)
+  })
+
   test('rejects a missing window', async () => {
     const getPlays = vi.fn()
     const res = await supertest(buildApp(getPlays)).get('/plays').query({ start: '2026-01-10T00:00:00Z' })

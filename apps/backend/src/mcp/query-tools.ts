@@ -37,6 +37,7 @@ import {
 import { firstActivityFeatures } from '../services/activity-features.ts'
 import { getActivityRecords } from '../services/activity-records.ts'
 import { getLatestSleep } from '../services/latest-sleep.ts'
+import { queryMediaHistory } from '../services/media-plays.ts'
 import { getCustomMetrics } from '../services/mutations.ts'
 import {
   computeActivityDetailMetrics,
@@ -433,8 +434,12 @@ Source-agnostic: works for any activity that has time-series and/or GPS populate
     `Query media plays (videos, music, podcasts) for a time range: plays pushed by an MPRIS logger plus Last.fm scrobbles that are not duplicates of one.
 Each play has url, title, artist, album, player, device, started_at/ended_at, played_secs, track_secs (null when unknown), played_ratio and kind (music for Last.fm, otherwise null — classify MPRIS plays with a deduction rule's media condition, e.g. by url_host).`,
     { ...mediaPlaysQuerySchema.shape, tz: tzSchema },
-    async ({ end, start, tz }) => {
-      const plays = await getMediaPlays(user, { end: new Date(end), start: new Date(start) })
+    async ({ artist, end, limit, order, start, tz }) => {
+      const plays = await queryMediaHistory(
+        (span) => getMediaPlays(user, span),
+        { end: new Date(end), start: new Date(start) },
+        { artist, limit, order },
+      )
       return tzJsonResponse({ data: plays, success: true }, tz)
     },
   )

@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 vi.mock('../../db/index.ts', () => ({
   getSyncState: vi.fn().mockResolvedValue(null),
   insertActivities: vi.fn().mockResolvedValue(undefined),
-  insertRawRecord: vi.fn().mockResolvedValue(undefined),
+  mergeRawRecords: vi.fn().mockResolvedValue(undefined),
   upsertSyncState: vi.fn().mockResolvedValue(undefined),
 }))
 
@@ -13,7 +13,7 @@ vi.mock('./client', () => ({
   }),
 }))
 
-import { getSyncState, insertActivities, insertRawRecord, upsertSyncState } from '../../db/index.ts'
+import { getSyncState, insertActivities, mergeRawRecords, upsertSyncState } from '../../db/index.ts'
 import { lastfmClient } from './client.ts'
 import { syncLastFmData } from './sync.ts'
 
@@ -33,10 +33,13 @@ describe('syncLastFmData', () => {
 
     expect(result.status).toBe('success')
     expect(result.scrobbles_processed).toBe(1)
-    expect(insertRawRecord).toHaveBeenCalledWith(
-      'user',
-      expect.objectContaining({ source: 'lastfm', record_type: 'scrobble' }),
-    )
+    expect(mergeRawRecords).toHaveBeenCalledWith('user', [
+      expect.objectContaining({
+        source: 'lastfm',
+        record_type: 'scrobble',
+        data: expect.objectContaining({ album: 'Album' }),
+      }),
+    ])
     expect(upsertSyncState).toHaveBeenCalledWith('user', expect.objectContaining({ status: 'idle' }))
   })
 
@@ -61,6 +64,20 @@ describe('syncLastFmData', () => {
         source: 'lastfm',
         start_time: scrobble.timestamp,
       },
+    ])
+  })
+
+  test('a repeated play with missing details preserves the first album on its activity', async () => {
+    const play = { artist: 'Artist', track: 'Song', timestamp: new Date('2024-01-15T10:00:00Z') }
+    vi.mocked(lastfmClient).mockReturnValue({
+      getRecentTracks: vi.fn().mockResolvedValue([
+        { ...play, album: 'Record' },
+        { ...play, album: '' },
+      ]),
+    } as never)
+    await syncLastFmData('user', 'key', 'username')
+    expect(insertActivities).toHaveBeenLastCalledWith('user', [
+      expect.objectContaining({ data: { artist: 'Artist', track: 'Song', album: 'Record' } }),
     ])
   })
 

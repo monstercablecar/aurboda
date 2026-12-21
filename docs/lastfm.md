@@ -10,6 +10,8 @@ Scrobbles are stored as raw records with:
 - MusicBrainz IDs (when available)
 - Timestamp
 
+When a sync sees the same play again, new details fill in or correct the record. Missing or empty fields keep the previous album and MusicBrainz IDs.
+
 Scrobbles can be queried directly via API or MCP. The **auto-tagging rules** system creates tags from matching scrobbles, which appear on the timeline and can be used in correlations.
 
 ## Admin Setup

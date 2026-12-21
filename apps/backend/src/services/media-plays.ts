@@ -7,6 +7,8 @@ import type {
   OutputMediaField,
 } from '@aurboda/api-spec'
 
+import { mediaArtistKey } from '@aurboda/api-spec'
+
 const LASTFM_DUPLICATE_WINDOW_MS = 5 * 60 * 1000
 const POINT_PLAY_MS = 60 * 1000
 
@@ -229,3 +231,76 @@ export const mergeRuleUpdate = (existing: RuleShape, updates: Partial<RuleShape>
   output_title_field:
     updates.output_title_field === undefined ? existing.output_title_field : updates.output_title_field,
 })
+
+export interface MediaPlaysSelection {
+  artist?: string
+  limit?: number
+  order?: 'asc' | 'desc'
+}
+
+/**
+ * `plays` (sorted by started_at) narrowed to one artist, matched by `mediaArtistKey` (a name that folds to
+ * nothing matches nothing), in the order asked for and cut to `limit`.
+ */
+export const selectMediaPlays = (
+  plays: MediaPlay[],
+  { artist, limit, order = 'asc' }: MediaPlaysSelection = {},
+): MediaPlay[] => {
+  let selected = plays
+  if (artist !== undefined) {
+    const key = mediaArtistKey(artist)
+    selected = key === '' ? [] : selected.filter((play) => mediaArtistKey(play.artist) === key)
+  }
+  if (order === 'desc') selected = selected.toReversed()
+  return limit === undefined ? selected : selected.slice(0, limit)
+}
+
+/** MPRIS plays overlapping the window and scrobbles starting in it, an MPRIS play hiding its duplicate scrobble. */
+export const playsInWindow = (mpris: MediaPlay[], lastfm: MediaPlay[], window: PlayRange): MediaPlay[] =>
+  dedupeAgainstLastfm(mpris, lastfm).filter((play) => {
+    const range = playRange(play)
+    if (play.source === 'lastfm') return range.start >= window.start && range.start < window.end
+    return range.start < window.end && range.end > window.start
+  })
+
+const FIRST_NEWEST_SPAN_MS = 30 * 24 * 60 * 60 * 1000
+
+/**
+ * What `selectMediaPlays(await read(window), { artist, limit, order: 'desc' })` gives, read backwards from
+ * the window's end in spans that double, until `limit` of the plays read start inside the spans: every
+ * play not yet read starts before them. A read of a span answers as a read of the whole window does for
+ * the plays starting in it, since a duplicate scrobble lies within minutes of the play that hides it.
+ */
+export const newestMediaPlays = async (
+  read: (window: PlayRange) => Promise<MediaPlay[]>,
+  window: PlayRange,
+  { artist, limit }: { artist?: string; limit: number },
+): Promise<MediaPlay[]> => {
+  if (artist !== undefined && mediaArtistKey(artist) === '') return []
+  const seen = new Map<string, MediaPlay>()
+  let from = window.end.getTime()
+  let span = FIRST_NEWEST_SPAN_MS
+  while (from > window.start.getTime()) {
+    const to = from
+    from = Math.max(window.start.getTime(), to - span)
+    span *= 2
+    for (const play of selectMediaPlays(await read({ end: new Date(to), start: new Date(from) }), {
+      artist,
+    })) {
+      seen.set(JSON.stringify([play.source, play.id]), play)
+    }
+    const startedInside = [...seen.values()].filter((play) => Date.parse(play.started_at) >= from).length
+    if (startedInside >= limit) break
+  }
+  return selectMediaPlays([...seen.values()].sort(byStartedAt), { limit, order: 'desc' })
+}
+
+export const queryMediaHistory = async (
+  read: (window: PlayRange) => Promise<MediaPlay[]>,
+  window: PlayRange,
+  selection: MediaPlaysSelection,
+): Promise<MediaPlay[]> => {
+  const { artist, limit, order } = selection
+  if (order === 'desc' && limit !== undefined) return newestMediaPlays(read, window, { artist, limit })
+  return selectMediaPlays(await read(window), selection)
+}

@@ -70,6 +70,7 @@ export {
   getScrobbles,
   insertRawRecord,
   insertRawRecords,
+  mergeRawRecords,
   queryRawRecords,
   type QueryRawRecordsParams,
   type RawRecordRow,

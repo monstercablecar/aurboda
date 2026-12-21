@@ -86,6 +86,8 @@ Computed at read time, never sent or stored:
 ## Querying
 
 - REST: `GET /api/media/plays?start=<iso>&end=<iso>` — plays overlapping the window, sorted by `started_at`.
+  Use `order=desc&limit=20` for the latest 20 plays. The optional limit accepts 1–500. Without it, all matching plays are returned.
+  The optional `artist` filter ignores case and accents and runs before the limit. A blank artist matches nothing.
 - REST: `GET /api/media/play?id=<id>` — one play by id (an MPRIS play id, else a Last.fm scrobble external id); 404
   when there is none. The id is a query parameter, not a path segment, because Last.fm ids (`<timestamp>-<track>-<artist>`)
   can contain `/` (e.g. `AC/DC`), which nginx decodes before proxying.
@@ -97,7 +99,7 @@ Computed at read time, never sent or stored:
   ones an MPRIS play would otherwise hide as duplicates, and `mpris` only the logger's plays; without it both
   are counted as in `GET /api/media/plays`. Behind the dashboard's
   [top list card](features/dashboard.md#top-list-card).
-- MCP: `query_media_plays` (`start`, `end`, `tz`) `query_top_media` (`by`, `start`, `end`, `limit`, `source`, `tz`) and `get_media_play`
+- MCP: `query_media_plays` (`start`, `end`, `artist`, `order`, `limit`, `tz`) `query_top_media` (`by`, `start`, `end`, `limit`, `source`, `tz`) and `get_media_play`
   (`id`, `tz`).
 - Web: the Data page's **Media** rows list the same plays, with played time, ratio and player for MPRIS plays.
   Clicking a row opens the play's detail page (`/detail/media/:id`): its fields, the source URL as an external
