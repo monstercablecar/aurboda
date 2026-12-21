@@ -147,17 +147,23 @@ const toGarminOAuthError = (error: unknown, what: string, secrets: (string | und
   )
 }
 
-/** Reads both a bare JSON array and `{ "permissions": [...] }`; Garmin's documented example is neither. */
-export const parseGarminPermissions = (data: unknown): string[] => {
-  const list = Array.isArray(data)
-    ? data
-    : typeof data === 'object' &&
-        data !== null &&
-        Array.isArray((data as { permissions?: unknown }).permissions)
-      ? (data as { permissions: unknown[] }).permissions
-      : []
-  return list.filter((permission): permission is string => typeof permission === 'string')
+// Garmin returns bare lists and wrapped lists. Some responses are text, including
+// the documented non-JSON form {["ACTIVITY_EXPORT"]}. Never extract names from an error body.
+const permissionList = (data: unknown): unknown[] | null => {
+  if (typeof data === 'string') {
+    const text = data.trim()
+    try {
+      data = JSON.parse(/^\{\s*\[.*\]\s*\}$/s.test(text) ? text.slice(1, -1) : text)
+    } catch {
+      return null
+    }
+  }
+  const list = Array.isArray(data) ? data : (data as { permissions?: unknown } | null)?.permissions
+  return Array.isArray(list) ? list : null
 }
+
+export const parseGarminPermissions = (data: unknown): string[] =>
+  (permissionList(data) ?? []).filter((permission): permission is string => typeof permission === 'string')
 
 /** The OAuth callback URL — also the redirect URI the admin registers with Garmin. */
 export const garminOAuthRedirectUri = (apiBaseUrl: string): string => `${apiBaseUrl}/auth/garmincb`
@@ -317,6 +323,18 @@ export const garminOAuthClient = (
 
   return {
     redirectUri,
+    // An explicit empty list revokes all permissions. Unavailable or malformed answers use the notice.
+    async currentPermissions(user: string): Promise<string[] | null> {
+      try {
+        const data = await apiGet(PERMISSIONS_URL, await getAccessToken(user), 'permissions request')
+        const list = permissionList(data)
+        return list && list.every((p): p is string => typeof p === 'string' && p.trim().length > 0)
+          ? list
+          : null
+      } catch {
+        return null
+      }
+    },
 
     async isConfigured(): Promise<boolean> {
       return (await getCredentials()) !== null

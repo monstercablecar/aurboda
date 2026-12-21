@@ -195,6 +195,7 @@ export {
   markActivityDetailSynced,
   setGarminActivitySets,
   materializeSuperseded,
+  rematerializeDayRowsOnce,
   rematerializeSupersededOnce,
   retireSingleLiftTypes,
   mergeOverlappingActivities,

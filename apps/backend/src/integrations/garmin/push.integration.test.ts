@@ -142,6 +142,7 @@ const pushOnce = async (user: string) => {
           insertRawRecord: async () => {},
         }),
       pushToken: TOKEN,
+      currentPermissions: vi.fn(async (): Promise<string[] | null> => null),
       updateGrantScopes: vi.fn(),
       upsertSyncState,
     },

@@ -24,6 +24,7 @@ const makeDeps = (overrides: Partial<GarminPushDeps> = {}): GarminPushDeps => ({
   probeGrant: vi.fn(async () => ({ status: 'gone' as const })),
   processGarminData: vi.fn(async () => 1),
   pushToken: TOKEN,
+  currentPermissions: vi.fn(async (): Promise<string[] | null> => null),
   updateGrantScopes: vi.fn(async () => true),
   upsertSyncState: vi.fn(async () => {}),
   ...overrides,

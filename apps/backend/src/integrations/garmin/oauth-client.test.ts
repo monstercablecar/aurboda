@@ -649,6 +649,31 @@ describe('forget', () => {
   })
 })
 
+describe('currentPermissions', () => {
+  it.each([
+    { data: [], expected: [] },
+    { data: '{"permissions":[]}', expected: [] },
+    { data: '{["ACTIVITY_EXPORT"]}', expected: ['ACTIVITY_EXPORT'] },
+    { data: '{"error":"NO_ACCESS"}', expected: null },
+    { data: { permissions: ['HEALTH_EXPORT'] }, expected: ['HEALTH_EXPORT'] },
+    { data: {}, expected: null },
+    { data: [false], expected: null },
+  ])('distinguishes an explicit grant from an unknown answer: $data', async ({ data, expected }) => {
+    const { client } = makeClient({
+      grant: liveGrant,
+      http: { get: getAnswering({ permissions: () => data }) },
+    })
+    expect(await client.currentPermissions('alice')).toEqual(expected)
+  })
+  it('uses the notice fallback when Garmin cannot be reached', async () => {
+    const { client } = makeClient({
+      grant: liveGrant,
+      http: { get: vi.fn().mockRejectedValue(new Error('offline')) },
+    })
+    expect(await client.currentPermissions('alice')).toBeNull()
+  })
+})
+
 describe('probeGrant', () => {
   it('answers the Garmin user id the live grant belongs to', async () => {
     const { client } = makeClient({ grant: liveGrant })
