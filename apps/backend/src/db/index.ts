@@ -883,3 +883,9 @@ export {
 export * from './check-ins.ts'
 
 export { markCheckInDueNotificationsRead } from './notifications.ts'
+
+export {
+  getLiveCalendarEvents,
+  softDeleteCalendarEventsRemovedFromFeed,
+  restoreCalendarEventsBackInFeed,
+} from './calendar-events.ts'

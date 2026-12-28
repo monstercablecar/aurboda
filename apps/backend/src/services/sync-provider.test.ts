@@ -628,3 +628,25 @@ describe('createSyncProvider › recheck debounce', () => {
     expect(dbIndex.getSyncState).toHaveBeenCalledTimes(1)
   })
 })
+
+vi.mock('../integrations/ical/sync.ts', () => ({ syncAllCalendars: vi.fn() }))
+
+describe('automatic calendar retry intervals', () => {
+  test('keeps the full list for duplicate-name checks but selects only due feeds', async () => {
+    const { syncAllCalendars } = await import('../integrations/ical/sync.ts')
+    const calendars = ['recent', 'waiting', 'due'].map((name) => ({
+      name,
+      url: 'https://example.org/' + name,
+    }))
+    vi.mocked(getSettings).mockResolvedValue({ calendars } as never)
+    vi.mocked(dbIndex.getSyncState).mockImplementation(async (_, __, name) => {
+      if (name === 'recent') return { last_sync_time: new Date() } as never
+      return { retry_after: new Date(Date.now() + (name === 'waiting' ? 60000 : -60000)) } as never
+    })
+    await createSyncProvider({}).syncCalendarsIfNeeded('calendar-user')
+    const call = vi.mocked(syncAllCalendars).mock.lastCall!
+    expect(call[1]).toEqual(calendars)
+    expect(calendars.filter(call[2]!.isDue!)).toEqual([calendars[2]])
+    expect(call[2]!.retryMinutes).toBeGreaterThan(0)
+  })
+})

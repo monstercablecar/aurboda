@@ -210,6 +210,7 @@ export const registerSyncTools = (
           calendar: r.calendar,
           error: r.error,
           events_processed: r.events_processed,
+          events_removed: r.events_removed ?? 0,
           status: r.status,
         }))
 

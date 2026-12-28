@@ -600,6 +600,11 @@ export const calendarSyncResultSchema = z
   .object({
     calendar: z.string().meta({ description: 'Calendar name' }),
     error: z.string().optional().meta({ description: 'Error message if status is error' }),
+    events_removed: z
+      .number()
+      .int()
+      .optional()
+      .meta({ description: 'Events no longer present in the calendar feed' }),
     events_processed: z.number().int().meta({ description: 'Number of events processed' }),
     status: syncResultStatusSchema,
   })

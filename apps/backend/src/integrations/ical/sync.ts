@@ -1,60 +1,120 @@
 import type { CalendarSyncResult } from '@aurboda/api-spec'
 
-import ical from 'node-ical'
+import { addMinutes } from 'date-fns'
 
-import { insertActivity, insertRawRecord, upsertSyncState } from '../../db/index.ts'
+import type { Activity, RawRecord } from '../../db/types.ts'
+
+import {
+  getLiveCalendarEvents,
+  insertActivities,
+  insertRawRecords,
+  restoreCalendarEventsBackInFeed,
+  softDeleteCalendarEventsRemovedFromFeed,
+  upsertSyncState,
+} from '../../db/index.ts'
+import { type CalendarEvent, type CalendarRawEvent, removedExternalIds } from './feed.ts'
 import { calendarAllowsPrivateAddresses, createFetchIcs } from './fetch.ts'
-
-export interface CalendarEvent {
-  uid: string
-  summary: string
-  start: Date
-  end: Date | undefined
-  description: string | undefined
-  location: string | undefined
-}
+import { readCalendarFeed } from './off-thread.ts'
 
 export interface CalendarConfig {
   name: string
   url: string
 }
-
 export interface SyncCalendarOptions {
   fetchIcs?: (url: string) => Promise<string>
+  now?: Date
+  /** Leaves the stored events the feed no longer has. */
+  skipRemoval?: boolean
+  /** How long the automatic sync leaves a calendar alone after a failure. */
+  retryMinutes?: number
 }
+
+export interface StoreFeedOptions {
+  now?: Date
+  skipRemoval?: boolean
+  /** The feed is everything the calendar has, not a published window of it. */
+  isWholeCalendar?: boolean
+}
+
+export interface SyncAllCalendarsOptions extends SyncCalendarOptions {
+  /** Which of the calendars to sync; the others still count for the names. */
+  isDue?: (calendar: CalendarConfig) => boolean
+}
+
+const WRITE_CHUNK = 500
+const DEFAULT_RETRY_MINUTES = 30
 
 const defaultFetchIcs = (url: string): Promise<string> =>
   createFetchIcs({ allowPrivate: calendarAllowsPrivateAddresses() })(url)
 
-export const parseICalEvents = (icsText: string): CalendarEvent[] => {
-  const parsed = ical.sync.parseICS(icsText)
-  const events: CalendarEvent[] = []
+const chunked = async <T>(items: T[], write: (chunk: T[]) => Promise<unknown>): Promise<void> => {
+  for (let i = 0; i < items.length; i += WRITE_CHUNK) await write(items.slice(i, i + WRITE_CHUNK))
+}
 
-  for (const key of Object.keys(parsed)) {
-    const component = parsed[key]
-    if (!component || component.type !== 'VEVENT') continue
+const toActivity = (event: CalendarEvent, calendarName: string): Activity => ({
+  activity_type: 'calendar_event',
+  data: { calendar_name: calendarName },
+  end_time: event.end,
+  external_id: event.external_id,
+  source: 'calendar',
+  start_time: event.start,
+  title: event.summary,
+})
 
-    const vevent = component as ical.VEvent
-    if (!vevent.uid || !vevent.summary) continue
+const toRawRecord = (event: CalendarRawEvent, calendarName: string): RawRecord => ({
+  data: {
+    calendarName,
+    description: event.description,
+    location: event.location,
+    rrule: event.rrule,
+    summary: event.summary,
+  },
+  external_id: event.external_id,
+  record_type: 'calendar_event',
+  recorded_at: event.recorded_at,
+  source: 'calendar',
+})
 
-    const start = vevent.start instanceof Date ? vevent.start : new Date(String(vevent.start))
-    const end = vevent.end
-      ? vevent.end instanceof Date
-        ? vevent.end
-        : new Date(String(vevent.end))
-      : undefined
+/**
+ * Stores a feed's events under the calendar name, and removes the stored ones the feed no longer has.
+ * Events are told apart by that name only, so no two calendars may share one.
+ */
+export const storeCalendarFeed = async (
+  user: string,
+  calendarName: string,
+  ics: string,
+  options?: StoreFeedOptions,
+): Promise<{ events_processed: number; events_removed: number; is_complete: boolean }> => {
+  const feed = await readCalendarFeed(ics, options?.now ?? new Date())
 
-    events.push({
-      description: typeof vevent.description === 'string' ? vevent.description : undefined,
-      end,
-      location: typeof vevent.location === 'string' ? vevent.location : undefined,
-      start,
-      summary: String(vevent.summary),
-      uid: String(vevent.uid),
-    })
+  await restoreCalendarEventsBackInFeed(
+    user,
+    feed.events.map(({ external_id }) => external_id),
+  )
+  await chunked(feed.events, (events) =>
+    insertActivities(
+      user,
+      events.map((event) => toActivity(event, calendarName)),
+    ),
+  )
+  await chunked(feed.raw_events, (events) =>
+    insertRawRecords(
+      user,
+      events.map((event) => toRawRecord(event, calendarName)),
+    ),
+  )
+  const eventsRemoved = options?.skipRemoval
+    ? 0
+    : await softDeleteCalendarEventsRemovedFromFeed(
+        user,
+        removedExternalIds(await getLiveCalendarEvents(user, calendarName), feed, options?.isWholeCalendar),
+        calendarName,
+      )
+  return {
+    events_processed: feed.events.length,
+    events_removed: eventsRemoved,
+    is_complete: feed.is_complete,
   }
-
-  return events
 }
 
 export const syncCalendar = async (
@@ -65,33 +125,8 @@ export const syncCalendar = async (
   const fetchIcs = options?.fetchIcs ?? defaultFetchIcs
 
   try {
-    const icsText = await fetchIcs(calendar.url)
-    const events = parseICalEvents(icsText)
-
-    for (const event of events) {
-      await insertActivity(user, {
-        activity_type: 'calendar_event',
-        data: { calendar_name: calendar.name },
-        end_time: event.end,
-        external_id: event.uid,
-        source: 'calendar',
-        start_time: event.start,
-        title: event.summary,
-      })
-
-      await insertRawRecord(user, {
-        data: {
-          calendarName: calendar.name,
-          description: event.description,
-          location: event.location,
-          summary: event.summary,
-        },
-        external_id: event.uid,
-        record_type: 'calendar_event',
-        recorded_at: event.start,
-        source: 'calendar',
-      })
-    }
+    const ics = await fetchIcs(calendar.url)
+    const { is_complete: _, ...stored } = await storeCalendarFeed(user, calendar.name, ics, options)
 
     await upsertSyncState(user, {
       data_type: calendar.name,
@@ -102,7 +137,7 @@ export const syncCalendar = async (
 
     return {
       calendar: calendar.name,
-      events_processed: events.length,
+      ...stored,
       status: 'success',
     }
   } catch (error) {
@@ -112,6 +147,7 @@ export const syncCalendar = async (
       data_type: calendar.name,
       error_message: message,
       provider: 'calendar',
+      retry_after: addMinutes(new Date(), options?.retryMinutes ?? DEFAULT_RETRY_MINUTES),
       status: 'error',
     }).catch(() => {}) // Don't fail on sync state update error
 
@@ -119,20 +155,26 @@ export const syncCalendar = async (
       calendar: calendar.name,
       error: message,
       events_processed: 0,
+      events_removed: 0,
       status: 'error',
     }
   }
 }
 
+/** Stored events are told apart by calendar name only, so calendars sharing one would remove each other's. */
 export const syncAllCalendars = async (
   user: string,
   calendars: CalendarConfig[],
-  options?: SyncCalendarOptions,
+  { isDue = () => true, ...options }: SyncAllCalendarsOptions = {},
 ): Promise<CalendarSyncResult[]> => {
   const results: CalendarSyncResult[] = []
 
-  for (const calendar of calendars) {
-    const result = await syncCalendar(user, calendar, options)
+  for (const calendar of calendars.filter(isDue)) {
+    const isNameShared = calendars.filter(({ name }) => name === calendar.name).length > 1
+    const result = await syncCalendar(user, calendar, {
+      ...options,
+      skipRemoval: options.skipRemoval || isNameShared,
+    })
     results.push(result)
   }
 

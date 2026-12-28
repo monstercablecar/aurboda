@@ -185,16 +185,18 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
         const settings = await getSettings(user)
         if (!settings.calendars || settings.calendars.length === 0) return
 
-        // Check if any calendar needs sync by checking the first one
-        // (they all get synced together)
-        const syncState = await getSyncState(user, 'calendar', settings.calendars[0].name)
-        const thresholdTime = subMinutes(new Date(), thresholdFor(settings.sync_intervals, 'calendar'))
-        if (syncState?.last_sync_time && isBefore(thresholdTime, syncState.last_sync_time)) {
-          return
+        const retryMinutes = thresholdFor(settings.sync_intervals, 'calendar')
+        const now = new Date()
+        const threshold = subMinutes(now, retryMinutes)
+        const due = new Set<string>()
+        for (const { name } of settings.calendars) {
+          const state = await getSyncState(user, 'calendar', name)
+          if (state?.retry_after && isBefore(now, state.retry_after)) continue
+          if (!state?.last_sync_time || !isBefore(threshold, state.last_sync_time)) due.add(name)
         }
-
+        if (due.size === 0) return
         auditInfo(user, 'sync', 'Auto-syncing calendars')
-        await syncAllCalendars(user, settings.calendars)
+        await syncAllCalendars(user, settings.calendars, { isDue: ({ name }) => due.has(name), retryMinutes })
       } catch (error) {
         auditError(user, 'sync', 'Failed to auto-sync calendars', { error: String(error) })
       }

@@ -113,6 +113,9 @@ importers:
       multer:
         specifier: ^2.5.0
         version: 2.5.0
+      rrule-temporal:
+        specifier: 2.2.8
+        version: 2.2.8
       node-ical:
         specifier: ^0.25.6
         version: 0.25.6
