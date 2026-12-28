@@ -26,7 +26,7 @@ const noSettings: SourceSettings = {
   home_assistant_url: null,
   lastfm_username: null,
   oura_connected: false,
-  rescue_time_key: null,
+  rescue_time_key_set: false,
   strava_connected: false,
   weather_enabled: false,
 }
@@ -139,7 +139,7 @@ describe('buildDataSourcesOverview', () => {
   })
 
   test('a RescueTime key without recent data is configured', () => {
-    const overview = buildDataSourcesOverview(signals({ rescue_time_key: 'key' }))
+    const overview = buildDataSourcesOverview(signals({ rescue_time_key_set: true }))
 
     expect(source(overview, 'rescuetime')).toMatchObject({
       detail: 'Configured, no recent data',
@@ -151,7 +151,7 @@ describe('buildDataSourcesOverview', () => {
   test('ActivityWatch on the desktop and RescueTime overlap on computer screen time', () => {
     const overview = buildDataSourcesOverview(
       signals(
-        { rescue_time_key: 'key' },
+        { rescue_time_key_set: true },
         {
           productivity: [
             { is_mobile: false, source: 'activitywatch' },
@@ -200,8 +200,8 @@ describe('buildDataSourcesOverview', () => {
     const overview = buildDataSourcesOverview(
       signals({
         calendars: [
-          { name: 'Work', url: 'https://example.org/a.ics' },
-          { name: 'Home', url: 'https://example.org/b.ics' },
+          { name: 'Work', ref: 'a', host: 'example.org' },
+          { name: 'Home', ref: 'b', host: 'example.org' },
         ],
         gravl_connection: 'token',
         lastfm_username: 'me',

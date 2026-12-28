@@ -28,7 +28,6 @@ import {
   type ActivityWatchSyncResponse,
   type ActivityWatchSyncResult,
   type ActivityWatchSyncStatusResponse,
-  type CalendarConfig,
   type CalendarSyncResponse,
   type CalendarSyncResult,
   type CalendarSyncStatusResponse,
@@ -82,6 +81,7 @@ import {
   type WeatherSyncStatusResponse,
 } from '@aurboda/api-spec'
 
+import type { CalendarConfig } from './db/types.ts'
 import type { SourceArrival } from './services/source-identity.ts'
 
 import { createAndroidUsageRouter, createManualActivityWatchRouter } from './routes/android-usage-router.ts'

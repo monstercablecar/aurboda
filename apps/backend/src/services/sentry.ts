@@ -18,6 +18,53 @@ import type { CentralDb } from './central-db.ts'
 
 import { isFeedbackPath } from './feedback-privacy.ts'
 
+type Event = Parameters<NonNullable<Sentry.NodeOptions['beforeSend']>>[0]
+
+const SENT_HEADERS = new Set(['accept', 'content-length', 'content-type', 'host', 'user-agent'])
+
+const withoutQuery = (url: string): string => url.replace(/[?#].*$/s, '')
+
+const scrubRequest = (request: NonNullable<Event['request']>): Event['request'] => {
+  const { cookies: _cookies, data: _data, query_string: _query, headers, url, ...rest } = request
+  return {
+    ...rest,
+    ...(headers && {
+      headers: Object.fromEntries(
+        Object.entries(headers).filter(([name]) => SENT_HEADERS.has(name.toLowerCase())),
+      ),
+    }),
+    ...(url !== undefined && { url: withoutQuery(url) }),
+  }
+}
+
+const scrubUser = ({ id, username }: NonNullable<Event['user']>): Event['user'] =>
+  id === undefined && username === undefined
+    ? undefined
+    : { ...(id !== undefined && { id }), ...(username !== undefined && { username }) }
+
+/**
+ * What of a request leaves the server is decided here rather than by `sendDefaultPii`: that option
+ * does not filter the request's headers, cookies or body in every SDK version.
+ */
+export const scrubEvent = (event: Event): Event => {
+  const { request, user, ...rest } = event
+  const keptUser = user && scrubUser(user)
+  return { ...rest, ...(request && { request: scrubRequest(request) }), ...(keptUser && { user: keptUser }) }
+}
+
+const URL_KEYS = ['url', 'http.url']
+
+/** Outgoing URLs may carry credentials in the path, userinfo or query. */
+export const scrubBreadcrumb = (breadcrumb: Sentry.Breadcrumb): Sentry.Breadcrumb => {
+  if (!breadcrumb.data) return breadcrumb
+  const { 'http.fragment': _fragment, 'http.query': _query, ...data } = breadcrumb.data
+  const urls = URL_KEYS.filter((key) => typeof data[key] === 'string').map((key) => [
+    key,
+    URL.parse(data[key])?.origin ?? '[redacted]',
+  ])
+  return { ...breadcrumb, data: { ...data, ...Object.fromEntries(urls) } }
+}
+
 /**
  * Sentry's own process-level integrations, disabled because `api.ts` installs
  * its own handlers that capture and flush before exiting. Left enabled they
@@ -32,15 +79,22 @@ export const initSentry = async (centralDb: CentralDb): Promise<boolean> => {
   Sentry.init({
     dsn,
     integrations: (defaults) =>
-      defaults.filter((integration) => !OWN_PROCESS_HANDLER_INTEGRATIONS.includes(integration.name)),
-    sendDefaultPii: true,
+      defaults
+        .filter((integration) => !OWN_PROCESS_HANDLER_INTEGRATIONS.includes(integration.name))
+        .map((integration) =>
+          integration.name === 'Http'
+            ? Sentry.httpIntegration({ maxIncomingRequestBodySize: 'none' })
+            : integration,
+        ),
+    sendDefaultPii: false,
+    beforeBreadcrumb: scrubBreadcrumb,
     beforeSend: (event) =>
       isFeedbackPath(event.request?.url ?? '') ||
       /^\/(?:api\/)?(?:account\/password-reset\/request|admin\/password-reset-requests|account\/password|admin\/users\/[^/]+\/password)(?:\/|$|[?#])/i.test(
         (event.request?.url ?? '').replace(/^https?:\/\/[^/]+/i, ''),
       )
         ? null
-        : event,
+        : scrubEvent(event),
   })
   console.info('🛡️ Sentry error reporting enabled')
   return true

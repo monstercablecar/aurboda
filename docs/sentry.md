@@ -22,8 +22,9 @@ configures a DSN in Admin Settings.
   timeline stream. That does mean a subsystem can stay dead behind an
   `/api/version` that still answers 200, so those reports are worth acting on.
 
-- Default PII collection is enabled (`sendDefaultPii: true`) so Sentry can attach
-  request IP and user context.
+- Default PII collection is disabled. Request bodies, cookies, query strings and
+  non-allowlisted headers are stripped before sending. Feedback and password-reset
+  reports remain excluded.
 
 Sentry's own `OnUncaughtException` and `OnUnhandledRejection` integrations are
 disabled in `initSentry`, because those guards already capture and flush. Left

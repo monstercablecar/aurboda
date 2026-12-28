@@ -2483,3 +2483,34 @@ describe('MCP Server', () => {
     })
   })
 })
+
+test('a connected write client cannot request an account dump, while a signed-in owner can', async () => {
+  const requestDumpLink = vi.fn().mockResolvedValue({ ok: false, error: 'test issuer' })
+  const centralDb = {
+    getPasswordResetId: async () => null,
+    authTransaction: async (run: (tx: unknown) => Promise<unknown>) =>
+      run({
+        query: async () => ({ rows: [{ username: 'testuser', scope: 'read write' }] }),
+      }),
+  } as never
+  const app = express()
+  app.use('/mcp', createMcpRouter(auth, { centralDb, requestDumpLink }))
+  const invoke = async (token: string) => {
+    const response = await mcpPost(app)
+      .set('Authorization', 'Bearer ' + token)
+      .send({
+        id: 1,
+        jsonrpc: '2.0',
+        method: 'tools/call',
+        params: { name: 'export_data_dump', arguments: {} },
+      })
+    expect(response.status).toBe(200)
+    return parseSSEResponse(response.text)
+  }
+  expect(await invoke('aur_at_example')).toMatchObject({
+    result: { isError: true, content: [{ text: expect.stringContaining('signed-in session') }] },
+  })
+  expect(requestDumpLink).not.toHaveBeenCalled()
+  await invoke(auth.createToken('testuser'))
+  expect(requestDumpLink).toHaveBeenCalledExactlyOnceWith('testuser')
+})

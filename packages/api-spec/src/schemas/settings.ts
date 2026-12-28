@@ -144,7 +144,8 @@ export const itemIconsSchema = z.record(z.string(), z.string()).meta({
 export const calendarConfigSchema = z
   .object({
     name: z.string().min(1).meta({ description: 'Display name for the calendar' }),
-    url: z.string().url().meta({ description: 'ICS URL for the calendar' }),
+    ref: z.string(),
+    host: z.string(),
   })
   .meta({ id: 'CalendarConfig' })
 
@@ -324,9 +325,22 @@ export const updateSettingsInputSchema = z
     birth_date: birthDateSchema.nullable().optional().meta({
       description: 'Birth date (set to null to clear)',
     }),
-    calendars: calendarsSchema.nullable().optional().meta({
-      description: 'Calendar ICS URL configurations (set to null to clear all)',
-    }),
+    calendars: z
+      .array(
+        z.object({
+          name: z.string().min(1),
+          url: z.string().url().optional(),
+          ref: z
+            .string()
+            .regex(/^[0-9a-f]{32}$/)
+            .optional(),
+        }),
+      )
+      .nullable()
+      .optional()
+      .meta({
+        description: 'Calendar ICS URL configurations (set to null to clear all)',
+      }),
     dashboard: dashboardConfigSchema.nullable().optional().meta({
       description: 'Dashboard configuration (set to null to reset to defaults)',
     }),
@@ -615,7 +629,8 @@ export const userSettingsResponseSchema = baseResponseSchema
       description:
         'The column mapping of the last spreadsheet import of lab reports, to start the next one from (null before the first)',
     }),
-    rescue_time_key: z.string().nullable().default(null).meta({ description: 'RescueTime API key' }),
+    rescue_time_key: z.string().nullable().default(null).meta({ description: 'Deprecated, always null' }),
+    rescue_time_key_set: z.boolean().optional(),
     strava_connected: z
       .boolean()
       .default(false)

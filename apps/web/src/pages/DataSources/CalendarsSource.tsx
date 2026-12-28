@@ -134,7 +134,7 @@ export function CalendarsSource() {
                     <div class="calendar-item" key={`${cal.name}-${index}`}>
                       <div class="calendar-info">
                         <span class="calendar-name">{cal.name}</span>
-                        <span class="calendar-url">{cal.url}</span>
+                        <span class="calendar-url">{cal.host}</span>
                       </div>
                       <button
                         type="button"

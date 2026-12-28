@@ -12,6 +12,7 @@ import {
   userSettingsResponseSchema,
   type UserSettingsResponse,
 } from '@aurboda/api-spec'
+import { createHash } from 'node:crypto'
 
 import {
   getAllSyncStates,
@@ -219,6 +220,7 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   onboarding_progress: true,
   report_import_mapping: true,
   rescue_time_key: true,
+  rescue_time_key_set: true,
   sensitivity_areas: true,
   sex: true,
   sleep_need_minutes: true,
@@ -234,9 +236,36 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   tz: true,
 })
 
+const calendarRef = (url: string) => createHash('sha256').update(url).digest('hex').slice(0, 32)
+
+const resolveCalendars = (
+  input: NonNullable<UpdateSettingsInput['calendars']>,
+  stored: NonNullable<UserSettings['calendars']>,
+) => {
+  const resolved: NonNullable<UserSettings['calendars']> = []
+  for (const { name, ref, url } of input) {
+    if (url && !ref) {
+      resolved.push({ name, url })
+      continue
+    }
+    if (!ref || url) return undefined
+    const match = stored.find((entry) => entry.name === name && calendarRef(entry.url) === ref)
+    if (!match) return undefined
+    resolved.push(match)
+  }
+  return resolved
+}
+
 const withDefaults = (settings: UserSettings) =>
   settingsWithDefaultsSchema.parse({
     ...settings,
+    calendars: settings.calendars?.map(({ name, url }) => ({
+      name,
+      ref: calendarRef(url),
+      host: URL.parse(url)?.host ?? '',
+    })),
+    rescue_time_key: null,
+    rescue_time_key_set: !!settings.rescue_time_key,
     tag_icons: settings.item_icons,
     tz: settings.device_timezone,
   })
@@ -467,6 +496,11 @@ const fireChangedHooks = (user: string, before: UserSettings, after: UserSetting
 
 /** Why an update the schema accepts is still refused: a broken dashboard, or Garmin zones chosen while none are stored. */
 const updateRefusal = async (user: string, data: UpdateSettingsInput): Promise<string | undefined> => {
+  if (data.calendars) {
+    const calendars = resolveCalendars(data.calendars, (await getSettings(user)).calendars ?? [])
+    if (!calendars) return 'Calendar selection changed. Reload settings and try again.'
+    data.calendars = calendars
+  }
   if (data.hr_zone_source === 'garmin' && !(await getSettings(user)).garmin_hr_zones) {
     return 'Garmin has not reported heart rate zones for this account'
   }

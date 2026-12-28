@@ -227,7 +227,8 @@ describe('getSettingsResponse', () => {
     expect(result.hr_zone_start_source).toBe('custom')
     expect(result.hr_zone_start).toEqual(customZones)
     expect(result.oura_connected).toBe(true)
-    expect(result.rescue_time_key).toBe('test-key')
+    expect(result.rescue_time_key).toBeNull()
+    expect(result.rescue_time_key_set).toBe(true)
   })
 })
 
@@ -1556,4 +1557,25 @@ describe('Home Assistant settings', () => {
     }
     expect(db.upsertUserSettings).not.toHaveBeenCalled()
   })
+})
+
+test('calendar references preserve the selected address without disclosing either URL', async () => {
+  const calendars = ['first', 'second'].map((value) => ({
+    name: 'Work',
+    url: 'https://example.org/' + value + '?key=not-a-key',
+  }))
+  vi.mocked(db.getUserSettings).mockResolvedValue({ calendars, rescue_time_key: 'not-a-key' })
+  vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+  const response = await getSettingsResponse('testuser')
+  expect(JSON.stringify(response)).not.toContain('not-a-key')
+  expect(response.calendars.map((c) => c.host)).toEqual(['example.org', 'example.org'])
+  expect(response.calendars[0]?.ref).not.toBe(response.calendars[1]?.ref)
+  vi.mocked(db.upsertUserSettings).mockClear()
+  const stale = await validateAndUpdateSettings('testuser', {
+    calendars: [{ name: 'Work', ref: '0'.repeat(32) }],
+  })
+  expect(stale.success).toBe(false)
+  expect(db.upsertUserSettings).not.toHaveBeenCalled()
+  await validateAndUpdateSettings('testuser', { calendars: [response.calendars[1]] })
+  expect(vi.mocked(db.upsertUserSettings).mock.lastCall?.[1].calendars).toEqual([calendars[1]])
 })

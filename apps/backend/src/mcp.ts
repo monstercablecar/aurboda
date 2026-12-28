@@ -324,6 +324,34 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   return server
 }
 
+const sessionOnlyTools = new Set([
+  'add_oidc_provider',
+  'create_health_bridge_pairing',
+  'delete_my_account',
+  'delete_oidc_provider',
+  'delete_user',
+  'export_data_dump',
+  'revoke_user_sessions',
+  'set_my_email',
+  'update_oidc_provider',
+  'update_sign_in_settings',
+])
+
+const restrictConnectedClient = (req: Request, server: McpServer) => {
+  const connectedClient = isOAuthAccessToken(req.headers.authorization?.slice('Bearer '.length) ?? '')
+  if (!connectedClient) return
+  for (const [name, tool] of Object.entries(registeredTools(server))) {
+    if (sessionOnlyTools.has(name)) {
+      tool.update({
+        callback: async () => ({
+          content: [{ type: 'text' as const, text: 'This operation requires a signed-in session.' }],
+          isError: true,
+        }),
+      })
+    }
+  }
+}
+
 export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
   const router = Router()
 
@@ -398,6 +426,7 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     const server = createMcpServer(user, dependenciesForScope(identity.scope))
     if (identity.scope === 'read') restrictToAnalysisReads(server)
     if (refusal) refuseMutatingTools(server, refusal)
+    restrictConnectedClient(req, server)
     for (const tool of Object.values(registeredTools(server))) {
       const callback = tool.handler
       if (typeof callback !== 'function') throw new Error('Unsupported MCP task handler')
