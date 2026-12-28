@@ -21,6 +21,7 @@ import {
   TSB_FATIGUED_COLOR,
   TSB_FRESH_COLOR,
 } from './drawTrainingLoadTrack'
+import { escapeHtml } from './formatting'
 
 export const HR_COLOR = '#ef4444'
 export const HRV_COLOR = '#10b981'
@@ -264,7 +265,7 @@ const buildTrainingLoadSection = (
     for (const w of nearbyWorkouts) {
       const title = w.title ?? 'Workout'
       const hrStr = w.avg_hr ? ` (${Math.round(w.avg_hr)} bpm avg)` : ''
-      html += `<div class="tooltip-detail" style="opacity:0.7">${title}: ${w.duration_minutes.toFixed(0)}min, TRIMP ${w.trimp.toFixed(0)}${hrStr}</div>`
+      html += `<div class="tooltip-detail" style="opacity:0.7">${escapeHtml(title)}: ${w.duration_minutes.toFixed(0)}min, TRIMP ${w.trimp.toFixed(0)}${hrStr}</div>`
     }
   }
 
@@ -348,7 +349,7 @@ const buildMetricsTooltipHtml = (
     if (!show) continue
     const m = bucket.metrics[key]
     if (m) {
-      html += `<div class="tooltip-detail" style="color:${color}">${icon} ${label}: ${fmt(m)}</div>`
+      html += `<div class="tooltip-detail" style="color:${escapeHtml(color)}">${icon} ${escapeHtml(label)}: ${fmt(m)}</div>`
       hasContent = true
     }
   }

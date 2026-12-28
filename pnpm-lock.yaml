@@ -101,6 +101,9 @@ importers:
       fit-file-parser:
         specifier: ^2.3.3
         version: 2.3.3
+      dompurify:
+        specifier: ^3.4.17
+        version: 3.4.17
       jsdom:
         specifier: ^26.1.0
         version: 26.1.0

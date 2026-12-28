@@ -6,6 +6,7 @@ import { format } from 'date-fns'
 import type { BarLayoutResult } from './barLayout'
 
 import { RECOVERY_ZONE_LABELS, recoveryZone } from '../../utils/trainingLoad'
+import { escapeHtml } from './formatting'
 
 export const CTL_COLOR = '#3b82f6' // blue (fitness)
 export const ATL_COLOR = '#f97316' // orange (fatigue)
@@ -497,7 +498,7 @@ export const buildTrainingLoadTooltipHtml = (
         : w.avg_hr
           ? ` (${Math.round(w.avg_hr)} bpm avg)`
           : ''
-    html += `<div class="tooltip-detail" style="opacity:0.7">${title}: ${w.duration_minutes.toFixed(0)}min, TRIMP ${w.trimp.toFixed(0)}${basisStr}</div>`
+    html += `<div class="tooltip-detail" style="opacity:0.7">${escapeHtml(title)}: ${w.duration_minutes.toFixed(0)}min, TRIMP ${w.trimp.toFixed(0)}${basisStr}</div>`
   }
 
   return html

@@ -30,6 +30,7 @@ import { fetchWindowFromRange } from './fetchRange'
 import { findOverlappingScrobbles } from './findOverlappingScrobbles'
 import { formatTimelineTick } from './formatting'
 import { isMultiDaySpan, type RangePreset } from './rangePreset'
+import { setTooltip } from './safeTooltip'
 import { TimelineContextMenu } from './TimelineContextMenu'
 import { TimelineControls } from './TimelineControls'
 import { TimelineLegend } from './TimelineLegend'
@@ -274,7 +275,7 @@ export const Timeline = () => {
       const music = findOverlappingScrobbles(scrobbles, item.start, item.end)
       const tip = tooltipRef.current
       const containerRect = containerRef.current.getBoundingClientRect()
-      tip.innerHTML = buildTooltipHtml(item, music, activities)
+      setTooltip(tip, buildTooltipHtml(item, music, activities))
       tip.style.display = 'block'
       const x = event.clientX - containerRect.left + 12
       const yRaw = event.clientY - containerRect.top - 10
@@ -300,7 +301,7 @@ export const Timeline = () => {
       if (!tooltipRef.current || !containerRef.current) return
       const tip = tooltipRef.current
       const containerRect = containerRef.current.getBoundingClientRect()
-      tip.innerHTML = buildMusicTooltipHtml(session as Parameters<typeof buildMusicTooltipHtml>[0])
+      setTooltip(tip, buildMusicTooltipHtml(session as Parameters<typeof buildMusicTooltipHtml>[0]))
       tip.style.display = 'block'
       const x = event.clientX - containerRect.left + 12
       const yRaw = event.clientY - containerRect.top - 10
@@ -317,7 +318,7 @@ export const Timeline = () => {
     if (!tooltipRef.current || !containerRef.current) return
     const tip = tooltipRef.current
     const containerRect = containerRef.current.getBoundingClientRect()
-    tip.innerHTML = html
+    setTooltip(tip, html)
     tip.style.display = 'block'
     const x = event.clientX - containerRect.left + 12
     const yRaw = event.clientY - containerRect.top - 10

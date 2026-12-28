@@ -3,7 +3,7 @@ import type { RequestHandler } from 'express'
 import multer from 'multer'
 
 import { getIcon } from '../db/icons.ts'
-import { isAllowedContentType, processAndStoreIcon, removeIcon } from '../services/icons.ts'
+import { isAllowedContentType, isIconError, processAndStoreIcon, removeIcon } from '../services/icons.ts'
 import { type TypedRouter, typedRouter } from '../typed-router.ts'
 import { receiveUpload } from '../upload.ts'
 import { UUID_RE } from '../utils.ts'
@@ -31,6 +31,11 @@ export const createIconsRouter = (authMiddleware: RequestHandler): TypedRouter =
         return
       }
 
+      res.set(
+        'Content-Security-Policy',
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+      )
+      res.set('X-Content-Type-Options', 'nosniff')
       res.set('Content-Type', icon.content_type)
       res.set('Cache-Control', 'public, max-age=31536000, immutable')
       res.send(icon.data)
@@ -57,7 +62,14 @@ export const createIconsRouter = (authMiddleware: RequestHandler): TypedRouter =
         return
       }
 
-      const id = await processAndStoreIcon(user, file.buffer, file.mimetype)
+      let id: string
+      try {
+        id = await processAndStoreIcon(user, file.buffer, file.mimetype)
+      } catch (err) {
+        if (!isIconError(err)) throw err
+        res.status(err.icon_refusal === 'too_large' ? 413 : 400).json({ error: err.message, success: false })
+        return
+      }
       const url = `/api/icons/${user}/${id}`
       res.status(201).json({ id, success: true, url })
     },
