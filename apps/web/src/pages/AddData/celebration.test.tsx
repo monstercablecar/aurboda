@@ -8,6 +8,7 @@ import { beforeEach, afterEach, expect, test, vi } from 'vitest'
 import { ImportCelebrationProvider } from '../../components/ImportCelebrationProvider'
 import { FitUpload } from './index'
 const upload = vi.hoisted(() => vi.fn())
+vi.mock('../../state/auth', () => ({ auth: { value: { token: 'test-session' } } }))
 vi.mock('../../state/api', () => ({
   uploadFitFile: upload,
   softDeleteActivity: vi.fn(),
