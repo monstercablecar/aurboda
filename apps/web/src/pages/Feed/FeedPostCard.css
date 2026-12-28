@@ -568,3 +568,18 @@
     color: #e5e7eb;
   }
 }
+
+.feed-post-footer:empty {
+  display: none;
+}
+
+.feed-post-reaction-chips:has(~ .feed-post-reaction-chips) {
+  margin-right: 0;
+}
+
+.public-profile .feed-error {
+  padding: 1rem;
+  border-radius: 8px;
+  background: var(--red-100);
+  color: var(--red-800);
+}

@@ -28,8 +28,14 @@ const postRepliesKey = (postId: string) => ['feed', 'posts', postId, 'replies'] 
  * `.feed-post-footer`, which wraps so the list gets its own row. Absent entirely
  * for a post nobody has replied to.
  */
-export function PostReplySummary({ post }: { post: FeedPost }) {
-  const [expanded, setExpanded] = useState(false)
+export function PostReplySummary({
+  post,
+  initiallyExpanded = false,
+}: {
+  post: FeedPost
+  initiallyExpanded?: boolean
+}) {
+  const [expanded, setExpanded] = useState(initiallyExpanded)
   const count = post.reply_count ?? 0
   if (count === 0) return null
   return (

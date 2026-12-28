@@ -22,8 +22,14 @@ const LABEL: Record<FeedPostReaction['kind'], string> = { announce: '🔄', like
  * fragment inside `.feed-post-footer`, which wraps so the list gets its own row.
  * Absent entirely for a post nobody has reacted to.
  */
-export function PostReactionSummary({ post }: { post: FeedPost }) {
-  const [expanded, setExpanded] = useState(false)
+export function PostReactionSummary({
+  post,
+  initiallyExpanded = false,
+}: {
+  post: FeedPost
+  initiallyExpanded?: boolean
+}) {
+  const [expanded, setExpanded] = useState(initiallyExpanded)
   const likes = post.like_count ?? 0
   const boosts = post.boost_count ?? 0
   const quotes = post.quote_count ?? 0
