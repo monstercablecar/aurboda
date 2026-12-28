@@ -1,0 +1,36 @@
+export const ANNA_CARD = `BEGIN:VCARD
+VERSION:3.0
+PRODID:-//Sabre//Sabre VObject 4.5.6//EN
+UID:uid-anna-1
+FN:Anna Lind
+N:Lind;Anna;;;
+BDAY:19900412
+ITEM1.X-ABDATE;VALUE=DATE-AND-OR-TIME:20150620
+ITEM1.X-ABLABEL:_$!<Anniversary>!$_
+X-ANNIVERSARY;VALUE=DATE-AND-OR-TIME:20150620
+END:VCARD
+`
+
+export const ERIK_CARD = `BEGIN:VCARD
+VERSION:3.0
+UID:uid-erik-2
+FN:Érik Åström
+N:Åström;Érik;;;
+BDAY;VALUE=DATE:--0704
+X-ANNIVERSARY:2001-09-01
+ITEM1.X-ABDATE;TYPE=pref:2010-06-15
+ITEM2.X-ABDATE:2019-03-02
+ITEM1.X-ABLABEL:_$!<Anniversary>!$_
+ITEM2.X-ABLABEL:First met
+END:VCARD
+`
+
+export const APPLE_CARD = `BEGIN:VCARD
+VERSION:3.0
+UID:uid-apple-3
+FN:Omit Year
+BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-29
+END:VCARD
+`
+
+export const crlf = (text: string) => text.replaceAll('\n', '\r\n')

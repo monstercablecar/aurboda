@@ -2,6 +2,7 @@ import type { CreatePersonBody, PeopleOptions, Person } from '@aurboda/api-spec'
 
 import { useState } from 'preact/hooks'
 
+import { ContactDates } from './ContactDates'
 import { PhotoField } from './PhotoField'
 import { compactMet, IdentityFields, ImportantDatesFields, MetFields } from './ProfileDetailsForm'
 import { Choices, ErrorMessage, splitLines } from './ui'
@@ -217,6 +218,7 @@ export function PersonForm({
         </details>
         <IdentityFields value={gender} options={options} onChange={setGender} />
         <MetFields value={met} onChange={setMet} />
+        <ContactDates dates={importantDates} change={setImportantDates} />
         <ImportantDatesFields options={options} dates={importantDates} onChange={setImportantDates} />
         <ErrorMessage error={error} />
         <div class="people-actions">
