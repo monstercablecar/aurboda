@@ -134,3 +134,6 @@ export const goalBarColor = (goal: Pick<GoalProgress, 'min' | 'max' | 'current'>
   if (goal.max != null) return goal.current > goal.max ? 'over-max' : 'in-range'
   return goal.min != null ? 'met' : 'neutral'
 }
+
+export const goalMinimumPercent = (min?: number, max?: number) =>
+  min != null && max != null && max > 0 ? (min / max) * 100 : undefined

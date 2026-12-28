@@ -3,6 +3,7 @@ import type { GoalProgress } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
 import {
+  goalMinimumPercent,
   goalBarColor,
   goalCloseness,
   isGoalKeptAtZero,
@@ -261,4 +262,10 @@ describe('goalBarColor', () => {
   test('a goal with no targets is neutral', () => {
     expect(goalBarColor({ current: 1 })).toBe('neutral')
   })
+})
+
+test('a zero minimum sits at the beginning of a positive range', () => {
+  expect(goalMinimumPercent(0, 10)).toBe(0)
+  expect(goalMinimumPercent(5, 10)).toBe(50)
+  expect(goalMinimumPercent(0, 0)).toBeUndefined()
 })
