@@ -365,3 +365,38 @@ test.each([200, 400, 500])(
     expect(audit.auditError).not.toHaveBeenCalled()
   },
 )
+
+test('upload tokens cannot access management, reads, or another source', async () => {
+  const app = express()
+  const resolve = vi.fn(async (_token: string, source: string) =>
+    source === 'activitywatch' ? 'alice' : null,
+  )
+  const gate = createAuthMiddleware(
+    auth,
+    httpError(401, 'Unauthorized'),
+    async () => null,
+    undefined,
+    undefined,
+    resolve,
+  )
+  app.use(gate)
+  app.use((req, res) => res.json({ user: req.user }))
+  app.use((_error: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.sendStatus(401)
+  })
+  const request = supertest(app)
+  const header = { Authorization: 'Bearer aur_pat_' + 'a'.repeat(43) }
+  await request.post('/sync/activitywatch').set(header).expect(200, { user: 'alice' })
+  await request.get('/sync/activitywatch').set(header).expect(401)
+  for (const path of [
+    '/auth/upload-keys',
+    '/sync/activitywatch/import',
+    '/sync/android-usage',
+    '/user/settings',
+    '/auth/token',
+    '/sync/activitywatch%2Fimport',
+  ]) {
+    await request.post(path).set(header).expect(401)
+  }
+  expect(resolve).toHaveBeenCalledTimes(2)
+})

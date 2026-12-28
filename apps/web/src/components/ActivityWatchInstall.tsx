@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks'
 
 import { API_URL } from '../config'
 import { generateApiToken } from '../state/api'
+import { auth } from '../state/auth'
 import {
   absoluteApiUrl,
   detectInstallOs,
@@ -20,7 +21,10 @@ const initialOs = (): InstallOs =>
   typeof navigator === 'undefined' ? 'linux' : detectInstallOs(navigator.userAgent, navigator.platform ?? '')
 
 /** OS tabs and the one-line ActivityWatch installer command, with the user's key fetched on request. */
-export function ActivityWatchInstall({ manualHref }: Props) {
+export function ActivityWatchInstall(props: Props) {
+  return <InstallForSession key={auth.value.token} {...props} />
+}
+function InstallForSession({ manualHref }: Props) {
   const [os, setOs] = useState<InstallOs>(initialOs)
   const [token, setToken] = useState<string | null>(null)
   const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'copied'>('idle')
@@ -46,6 +50,7 @@ export function ActivityWatchInstall({ manualHref }: Props) {
 
   return (
     <div class="aw-install">
+      <p>This upload key works only for ActivityWatch and expires after one year.</p>
       <div class="aw-install-tabs" role="tablist" aria-label="Operating system">
         {installOses.map((option) => (
           <button

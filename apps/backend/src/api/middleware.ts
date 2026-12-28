@@ -1,4 +1,4 @@
-import type { RequestHandler } from 'express'
+import type { Request, RequestHandler } from 'express'
 
 import { type AccountReadOnlyResponse, isAllowedWhenReadOnly } from '@aurboda/api-spec'
 
@@ -22,6 +22,7 @@ import {
 } from '../services/password-change-gate.ts'
 import { redactGarminLoginAudit } from '../services/redact-garmin-login-audit.ts'
 import { retypeLegacyScreentime } from '../services/retype-legacy-screentime.ts'
+import { sourceForUpload, type UploadSource } from '../services/upload-keys.ts'
 import { summarizeAuditBody, auditOperation } from './audit-body.ts'
 
 /**
@@ -100,6 +101,7 @@ export const createAuthMiddleware = (
   /** A deleted user's token still decodes (it is stateless), so it is refused here. */
   isDeletedUser: (user: string) => boolean = () => false,
   accountGate?: AccountGate,
+  uploadIdentity?: (token: string, source: UploadSource) => Promise<string | null>,
 ): AnyMiddleware => {
   const migratedUsers = new Map<string, Promise<void>>()
 
@@ -107,7 +109,7 @@ export const createAuthMiddleware = (
     try {
       if (typeof req.headers.authorization === 'string') {
         const token = req.headers.authorization.slice('bearer '.length)
-        const session = await authenticateSession(auth, token)
+        const session = await requestSession(auth, req, token, uploadIdentity)
         if (!session) return next(unauthorized)
         const user = session.username
         if (isDeletedUser(user)) return next(unauthorized)
@@ -191,3 +193,16 @@ export const createAdminMiddleware =
     }
     next()
   }
+
+async function requestSession(
+  auth: Auth,
+  req: Request,
+  token: string,
+  resolve?: (token: string, source: UploadSource) => Promise<string | null>,
+) {
+  if (!token.startsWith('aur_pat_')) return authenticateSession(auth, token)
+  const source = sourceForUpload(req.method, req.baseUrl + req.path)
+  if (!source || !resolve || !/^Bearer /i.test(req.headers.authorization ?? '')) return null
+  const username = await resolve(token, source)
+  return username ? { purpose: 'session' as const, username } : null
+}

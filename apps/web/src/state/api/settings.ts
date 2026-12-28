@@ -14,9 +14,15 @@ import { auth } from '../auth'
 // Generate a fresh API token for the authenticated user (used for push agents like ActivityWatch)
 export const generateApiToken = async (): Promise<string> => {
   const { token } = auth.value
-  const response = await axios.get<{ success: boolean; token: string }>(`${API_URL}/auth/token`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
+  const response = await axios.post<{ success: boolean; token: string }>(
+    `${API_URL}/auth/upload-keys`,
+    { source: 'activitywatch', days: 365 },
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  )
+  if (auth.value.token !== token) throw new Error('Session changed')
+  window.dispatchEvent(new Event('upload-key-created'))
   return response.data.token
 }
 

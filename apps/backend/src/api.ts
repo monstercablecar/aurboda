@@ -20,6 +20,7 @@ import {
 } from './api/rate-limit-middleware.ts'
 import { mountRestRouters, postChartDeps } from './api/rest-routes.ts'
 import { mountSyncRouter } from './api/sync-setup.ts'
+import { registerUploadKeys } from './api/upload-keys.ts'
 import { createUsageMiddleware } from './api/usage-middleware.ts'
 import { setupGarminPush, setupOuraWebhook, setupStravaWebhook } from './api/webhooks-setup.ts'
 import { createAuth, createPersistentAuth } from './auth.ts'
@@ -268,6 +269,7 @@ import {
   type TrackBackfillQueue,
 } from './services/track-queues.ts'
 import { actOnTreatmentCheckin } from './services/treatment-checkins.ts'
+import { resolveUpload } from './services/upload-keys.ts'
 import {
   createUsageRecorder,
   installUsageRecorder,
@@ -1339,7 +1341,9 @@ const main = async () => {
     centralDb.getPasswordResetId,
     isDeletedUser,
     accountGate,
+    (token, source) => centralDb.authTransaction((tx) => resolveUpload(tx, token, source)),
   )
+  registerUploadKeys(httpd, authMiddleware, centralDb)
   const adminMiddleware = createAdminMiddleware(centralDb, unauthorized, forbidden)
   httpd.use(createAccountPasswordRouter(authMiddleware, adminMiddleware, centralDb, rateLimits.failedLogins))
 

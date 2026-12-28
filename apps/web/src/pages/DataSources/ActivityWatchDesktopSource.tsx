@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks'
 import { ActivityWatchInstall } from '../../components/ActivityWatchInstall'
 import { ActivityWatchStatus } from '../../components/ActivityWatchStatus'
 import { ManualActivityWatchImport } from '../../components/ManualActivityWatchImport'
+import { UploadKeys } from '../../components/UploadKeys'
 import { generateApiToken } from '../../state/api'
 import { auth } from '../../state/auth'
 import { OverlapNote } from './shared'
@@ -11,6 +12,9 @@ import './style.css'
 const DATA_TYPES = ['App usage (desktop)', 'Window titles', 'Per-device tracking', 'Productivity categories']
 
 export function ActivityWatchDesktopSource() {
+  return <DesktopSettings key={auth.value.token} />
+}
+function DesktopSettings() {
   const isLoggedIn = auth.value.token
 
   const [activityWatchToken, setActivityWatchToken] = useState<string>('')
@@ -94,6 +98,7 @@ export function ActivityWatchDesktopSource() {
         </div>
 
         <ManualActivityWatchImport />
+        <UploadKeys />
         <section class="settings-section">
           <h2>Install with one command</h2>
           <p class="section-description">
