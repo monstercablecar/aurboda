@@ -22,11 +22,6 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import net.aurboda.appJson
 
-// Progress bar colors matching web UI
-private const val COLOR_BELOW_MIN = 0xFFF59E0B.toInt()  // Amber, matching the challenge chart
-private const val COLOR_MET = 0xFF4CAF50.toInt()        // Green
-private const val COLOR_OVER_MAX = 0xFFF44336.toInt()   // Red
-
 private const val TAG = "GoalsWidgetService"
 
 private val metricLabels = mapOf(
@@ -105,7 +100,8 @@ class GoalsRemoteViewsFactory(private val context: Context) : RemoteViewsService
         views.setTextViewText(R.id.goal_label, label)
 
         val valueText = formatGoalValue(goal.title, goal.current, goal.unit)
-        views.setTextViewText(R.id.goal_value, valueText)
+        val kept = isGoalKeptAtZero(goal.min, goal.max, goal.current)
+        views.setTextViewText(R.id.goal_value, if (kept) "★ $valueText" else valueText)
 
         if (goal.losingTomorrow > 0) {
             val losingText = "(-${formatGoalValue(goal.title, goal.losingTomorrow, goal.unit)} tomorrow)"
@@ -115,11 +111,11 @@ class GoalsRemoteViewsFactory(private val context: Context) : RemoteViewsService
         }
 
         val target = goal.max ?: goal.min ?: 1.0
-        val progressPercent = (goal.current / target) * 100
+        val progressPercent = if (target > 0) (goal.current / target) * 100 else if (goal.current > target) 100.0 else 0.0
         val cappedProgress = progressPercent.coerceIn(0.0, 100.0).toInt()
         views.setProgressBar(R.id.goal_progress, 100, cappedProgress, false)
 
-        val progressColor = getProgressColor(goal)
+        val progressColor = goalProgressColor(goal.min, goal.max, goal.current)
         views.setColorStateList(
             R.id.goal_progress,
             "setProgressTintList",
@@ -158,24 +154,6 @@ class GoalsRemoteViewsFactory(private val context: Context) : RemoteViewsService
         }
 
         return views
-    }
-
-    private fun getProgressColor(goal: WidgetGoalProgress): Int {
-        val min = goal.min
-        val max = goal.max
-        val current = goal.current
-
-        return when {
-            min != null && max != null -> when {
-                current > max -> COLOR_OVER_MAX
-                current >= min -> COLOR_MET
-                else -> COLOR_BELOW_MIN
-            }
-            min != null -> if (current >= min) COLOR_MET else COLOR_BELOW_MIN
-            max != null -> if (current > max) COLOR_OVER_MAX else COLOR_MET
-            // No targets (shouldn't happen)
-            else -> COLOR_MET
-        }
     }
 
     private fun formatGoalValue(metric: String, value: Double, unit: String): String {

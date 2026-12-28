@@ -89,7 +89,8 @@
 }
 
 .progress-bar.below-min {
-  background: linear-gradient(90deg, #f59e0b, #d97706);
+  background: #f97316;
+  background: color-mix(in srgb, #eab308 calc(var(--goal-closeness, 0) * 100%), #f97316);
 }
 
 .progress-bar.in-range {
