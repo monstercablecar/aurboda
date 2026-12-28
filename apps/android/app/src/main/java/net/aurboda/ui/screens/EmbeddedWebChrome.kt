@@ -236,7 +236,7 @@ internal fun isSameOrigin(requestOrigin: Uri, baseUrl: String): Boolean {
         effectivePort(scheme, requestOrigin.port) == effectivePort(baseScheme, base.port)
 }
 
-private fun effectivePort(scheme: String, port: Int): Int = when {
+internal fun effectivePort(scheme: String, port: Int): Int = when {
     port != -1 -> port
     scheme == "https" -> 443
     scheme == "http" -> 80

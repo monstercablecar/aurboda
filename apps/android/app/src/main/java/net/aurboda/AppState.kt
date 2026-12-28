@@ -1,11 +1,15 @@
 package net.aurboda
 
 import android.content.Context
+import net.aurboda.ui.screens.restorablePageUrl
+import net.aurboda.widget.challengeWidgetUrls
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import io.ktor.client.HttpClient
@@ -69,8 +73,12 @@ class AppState(
     initialTab: MainTab = MainTab.Home,
     initialMoreDestination: MoreDestination? = null,
     private val logoutScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val logoutClient: () -> HttpClient = ::syncHttpClient
+    private val logoutClient: () -> HttpClient = ::syncHttpClient,
+    initialOwner: String? = null
 ) {
+    internal var navigationOwner = initialOwner
+        private set
+
     var currentScreen by mutableStateOf(initialScreen)
         private set
 
@@ -107,6 +115,7 @@ class AppState(
         get() = CredentialsManager.getCredentials(context)
 
     fun onLoginSuccess() {
+        navigationOwner = credentials?.let { SyncAccount(it).id }
         logoutGeneration++
         pendingServerUrl = null
         loginNotice = null
@@ -116,6 +125,7 @@ class AppState(
     private var logoutGeneration = 0
 
     fun logout(notice: String? = null) {
+        navigationOwner = null
         val previous = credentials
         val generation = ++logoutGeneration
         CredentialsManager.clearCredentials(context)
@@ -183,16 +193,56 @@ class AppState(
     }
 }
 
+fun savedNavigation(tab: MainTab, more: MoreDestination?): List<String> = listOf(tab.name, more?.toSaved() ?: "")
+
+/** The inverse of [savedNavigation]; a tab this version does not know gives Home. */
+fun restoredNavigation(saved: List<String>): Pair<MainTab, MoreDestination?> {
+    val tab = MainTab.entries.firstOrNull { it.name == saved.getOrNull(0) } ?: MainTab.Home
+    val more = saved.getOrNull(1)?.takeIf { tab == MainTab.More }?.let(::moreDestinationFromSaved)
+    return tab to more
+}
+
+private fun newAppState(context: Context, tab: MainTab, more: MoreDestination?): AppState =
+    AppState(
+        context = context,
+        initialScreen = if (CredentialsManager.hasCredentials(context)) AppScreen.Main else AppScreen.Login,
+        initialTab = tab,
+        initialMoreDestination = more,
+        initialOwner = CredentialsManager.getCredentials(context)?.let { SyncAccount(it).id }
+    )
+
+internal fun checkedNavigation(
+    saved: List<String>, account: CredentialsManager.Credentials?, allowed: Set<String>
+): Pair<MainTab, MoreDestination?> {
+    if (account == null || saved.firstOrNull() != SyncAccount(account).id) return MainTab.Home to null
+    val (tab, more) = restoredNavigation(saved.drop(1))
+    if (more !is MoreDestination.Web) return tab to more
+    val path = more.path
+    if (!isAllowedMorePath(path, allowed)) return tab to null
+    val absolute = if (path.startsWith("/")) account.serverUrl.trimEnd('/') + path else path
+    val base = if (path.startsWith("/")) account.serverUrl else absolute
+    return tab to more.takeIf { restorablePageUrl(absolute, base) != null }
+}
+
+private fun appStateSaver(context: Context): Saver<AppState, Any> =
+    listSaver(
+        save = { state ->
+            val owner = state.navigationOwner.orEmpty()
+            val raw = listOf(owner) + savedNavigation(state.currentTab, state.moreDestination)
+            val (tab, more) = checkedNavigation(raw, state.credentials, challengeWidgetUrls(context))
+            listOf(owner) + savedNavigation(tab, more)
+        },
+        restore = { saved ->
+            val (tab, more) = checkedNavigation(saved, CredentialsManager.getCredentials(context), challengeWidgetUrls(context))
+            newAppState(context, tab, more)
+        }
+    )
+
+/** The initial tab and More path are for a fresh start only: a restored place wins over them. */
 @Composable
 fun rememberAppState(initialTab: MainTab? = null, initialMorePath: String? = null): AppState {
     val context = LocalContext.current
-    return remember {
-        val hasCredentials = CredentialsManager.hasCredentials(context)
-        AppState(
-            context = context,
-            initialScreen = if (hasCredentials) AppScreen.Main else AppScreen.Login,
-            initialTab = initialTab ?: MainTab.Home,
-            initialMoreDestination = initialMorePath?.let { MoreDestination.Web(it) }
-        )
+    return rememberSaveable(saver = appStateSaver(context)) {
+        newAppState(context, initialTab ?: MainTab.Home, initialMorePath?.let { MoreDestination.Web(it) })
     }
 }

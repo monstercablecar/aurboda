@@ -1,0 +1,65 @@
+package net.aurboda
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class SavedNavigationTest {
+    private val destinations = listOf(
+        MoreDestination.Web("/timeline"),
+        MoreDestination.Web("/settings#notifications"),
+        MoreDestination.Web("/chart?metric=steps"),
+        MoreDestination.Web("https://other.example/challenges/1"),
+        MoreDestination.Live,
+        MoreDestination.Account,
+    )
+
+    @Test
+    fun `every More destination comes back from its saved form`() {
+        destinations.forEach { assertEquals(it, moreDestinationFromSaved(it.toSaved())) }
+    }
+
+    @Test
+    fun `an empty or unknown saved destination is the hub`() {
+        assertNull(moreDestinationFromSaved(""))
+        assertNull(moreDestinationFromSaved("nonsense"))
+    }
+
+    @Test
+    fun `every tab comes back without a destination`() {
+        MainTab.entries.forEach { assertEquals(it to null, restoredNavigation(savedNavigation(it, null))) }
+    }
+
+    @Test
+    fun `the More tab comes back with its destination`() {
+        destinations.forEach {
+            assertEquals(MainTab.More to it, restoredNavigation(savedNavigation(MainTab.More, it)))
+        }
+    }
+
+    @Test
+    fun `an unknown or missing tab is Home without a destination`() {
+        assertEquals(MainTab.Home to null, restoredNavigation(listOf("Gone", "live")))
+        assertEquals(MainTab.Home to null, restoredNavigation(emptyList()))
+    }
+
+    @Test
+    fun `a destination is dropped on any tab but More`() {
+        assertEquals(MainTab.Feed to null, restoredNavigation(listOf("Feed", "live")))
+    }
+
+    @Test
+    fun restoredPagesRequireTheirAccountAndCurrentPermission() {
+        val user = CredentialsManager.Credentials("https://example.org", "alice", "unused")
+        val remote = "https://other.example/challenges/1"
+        fun saved(path: String) = listOf(SyncAccount(user).id) + savedNavigation(MainTab.More, MoreDestination.Web(path))
+        val page = saved(remote)
+        assertEquals(MoreDestination.Web(remote), checkedNavigation(page, user, setOf(remote)).second)
+        assertNull(checkedNavigation(page, user, emptySet()).second)
+        assertNull(checkedNavigation(page, user.copy(username = "bob"), setOf(remote)).second)
+        assertNull(checkedNavigation(page, user.copy(serverUrl = "https://other.example"), setOf(remote)).second)
+        assertNull(checkedNavigation(saved("/login"), user, emptySet()).second)
+        assertNull(checkedNavigation(saved("/chart?%74oken=secret"), user, emptySet()).second)
+        assertNull(checkedNavigation(page, null, setOf(remote)).second)
+    }
+}

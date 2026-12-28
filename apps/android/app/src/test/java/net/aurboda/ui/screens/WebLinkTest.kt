@@ -59,4 +59,123 @@ class WebLinkTest {
         assertNull(originOf("/feed"))
         assertNull(originOf("not a url"))
     }
+
+    @Test
+    fun `a page is on its own origin, whatever the case or a default port`() {
+        assertTrue(isOnOrigin("https://aurboda.net/feed?embed=1", "https://aurboda.net"))
+        assertTrue(isOnOrigin("http://192.168.1.5:3000/feed", "http://192.168.1.5:3000"))
+        assertTrue(isOnOrigin("https://aurboda.net/feed", "https://Aurboda.NET"))
+        assertTrue(isOnOrigin("https://aurboda.net/feed", "https://aurboda.net:443"))
+        assertTrue(isOnOrigin("http://nas/feed", "http://nas:80"))
+    }
+
+    @Test
+    fun `another host, port or scheme, or a page without an origin, is not on the origin`() {
+        for (url in listOf(
+            null,
+            "https://other.example/feed",
+            "https://aurboda.net.other.example/feed",
+            "https://aurboda.net:8443/feed",
+            "http://aurboda.net/feed",
+            "about:blank",
+            "data:text/html,hello",
+            "not a url",
+        )) {
+            assertFalse(url, isOnOrigin(url, "https://aurboda.net"))
+        }
+        assertFalse(isOnOrigin("https://aurboda.net/feed", null))
+        assertFalse(isOnOrigin(null, null))
+        assertFalse(isOnOrigin("about:blank", "about:blank"))
+    }
+
+    @Test
+    fun `a page of the server is restorable, unchanged`() {
+        for (url in listOf(
+            "https://aurboda.net/",
+            "https://aurboda.net/strength/sessions/7",
+            "https://aurboda.net/chart?metric=steps#top",
+            "https://aurboda.net/chart?tokens=1",
+            "https://aurboda.net/settings#notifications",
+        )) {
+            assertEquals(url, restorablePageUrl(url, "https://aurboda.net"))
+        }
+    }
+
+    @Test
+    fun `the server URL as the user typed it matches the page's lower-case host`() {
+        assertEquals(
+            "https://aurboda.net/goals",
+            restorablePageUrl("https://aurboda.net/goals", "https://Aurboda.NET/"),
+        )
+    }
+
+    @Test
+    fun `the same page has the same origin and path, whatever its query and fragment`() {
+        for (url in listOf(
+            "https://aurboda.net/strength",
+            "https://aurboda.net/strength/",
+            "https://aurboda.net/strength?embed=1",
+            "https://aurboda.net/strength?period=2026-11#top",
+            "https://Aurboda.NET/strength?embed=1",
+        )) {
+            assertTrue(url, isSamePage(url, "https://aurboda.net/strength?embed=1"))
+        }
+        assertTrue(isSamePage("https://aurboda.net/?embed=1", "https://Aurboda.NET?embed=1"))
+    }
+
+    @Test
+    fun `another path, origin or an unreadable URL is another page`() {
+        for (url in listOf(
+            "https://aurboda.net/strength/sessions/7",
+            "https://aurboda.net/",
+            "https://other.example/strength",
+            "http://aurboda.net/strength",
+            "https://aurboda.net:8443/strength",
+            "not a url",
+            "about:blank",
+        )) {
+            assertFalse(url, isSamePage(url, "https://aurboda.net/strength?embed=1"))
+        }
+    }
+
+    @Test
+    fun `a page of another origin is not restorable`() {
+        for (url in listOf(
+            null,
+            "not a url",
+            "about:blank",
+            "https://other.example/goals",
+            "https://aurboda.net:8443/goals",
+            "http://aurboda.net/goals",
+        )) {
+            assertNull(url, restorablePageUrl(url, "https://aurboda.net"))
+        }
+    }
+
+    @Test
+    fun `sign-in and one-time pages are not restorable`() {
+        for (path in listOf(
+            "/login",
+            "/login/oidc",
+            "/signup",
+            "/signup/oidc",
+            "/settings/oidc-link",
+            "/oauth/authorize",
+            "/recover",
+            "/recover-request",
+            "/verify-email",
+        )) {
+            for (suffix in listOf("", "/", "?embed=1")) {
+                val url = "https://aurboda.net$path$suffix"
+                assertNull(url, restorablePageUrl(url, "https://aurboda.net"))
+            }
+        }
+    }
+
+    @Test
+    fun `a URL with a one-time parameter is not restorable`() {
+        for (query in listOf("code=x", "state=y", "metric=steps&token=z", "token")) {
+            assertNull(query, restorablePageUrl("https://aurboda.net/chart?$query", "https://aurboda.net"))
+        }
+    }
 }

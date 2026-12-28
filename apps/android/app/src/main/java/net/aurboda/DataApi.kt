@@ -48,7 +48,6 @@ suspend fun fetchUserSettings(
 ): DataResult<UserSettingsResponse> {
     return try {
         val url = "$serverUrl/user/settings"
-        Log.d("DataApi", "Fetching user settings from: $url")
 
         val response = httpClient.get(url) {
             headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
@@ -56,7 +55,6 @@ suspend fun fetchUserSettings(
 
         if (response.status == HttpStatusCode.OK) {
             val body = response.bodyAsText()
-            Log.d("DataApi", "User settings response: $body")
             val parsed = appJson.decodeFromString<UserSettingsResponse>(body)
             DataResult.Success(parsed)
         } else {
@@ -64,7 +62,7 @@ suspend fun fetchUserSettings(
             DataResult.Error("Server returned ${response.status}")
         }
     } catch (e: Exception) {
-        Log.e("DataApi", "Error fetching user settings", e)
+        Log.e("DataApi", "Error fetching user settings")
         DataResult.Error(e.message ?: "Unknown error")
     }
 }
@@ -76,7 +74,6 @@ suspend fun fetchGoalsProgress(
 ): DataResult<WidgetGoalsProgressResponse> {
     return try {
         val url = "$serverUrl/goals/progress/widget"
-        Log.d("DataApi", "Fetching widget goals progress from: $url")
 
         val response = httpClient.get(url) {
             headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
@@ -84,7 +81,6 @@ suspend fun fetchGoalsProgress(
 
         if (response.status == HttpStatusCode.OK) {
             val body = response.bodyAsText()
-            Log.d("DataApi", "Goals progress response: $body")
             val parsed = appJson.decodeFromString<WidgetGoalsProgressResponse>(body)
             DataResult.Success(parsed)
         } else {
@@ -92,7 +88,7 @@ suspend fun fetchGoalsProgress(
             DataResult.Error("Server returned ${response.status}")
         }
     } catch (e: Exception) {
-        Log.e("DataApi", "Error fetching goals progress", e)
+        Log.e("DataApi", "Error fetching goals progress")
         DataResult.Error(e.message ?: "Unknown error")
     }
 }
@@ -150,7 +146,6 @@ suspend fun postActivity(
 ): DataResult<AddActivityResponse> {
     return try {
         val url = "$serverUrl/activities"
-        Log.d("DataApi", "Posting activity to: $url")
 
         val response = httpClient.post(url) {
             headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
@@ -163,11 +158,11 @@ suspend fun postActivity(
             DataResult.Success(parsed)
         } else {
             val errorBody = response.bodyAsText()
-            Log.e("DataApi", "Add activity error: ${response.status} - $errorBody")
+            Log.e("DataApi", "Add activity error: ${response.status}")
             writeError(response.status, errorBody)
         }
     } catch (e: Exception) {
-        Log.e("DataApi", "Error posting activity", e)
+        Log.e("DataApi", "Error posting activity")
         DataResult.Error(e.message ?: "Unknown error")
     }
 }
@@ -180,7 +175,6 @@ suspend fun postMetric(
 ): DataResult<AddMetricResponse> {
     return try {
         val url = "$serverUrl/metrics"
-        Log.d("DataApi", "Posting metric to: $url")
 
         val response = httpClient.post(url) {
             headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
@@ -193,11 +187,11 @@ suspend fun postMetric(
             DataResult.Success(parsed)
         } else {
             val errorBody = response.bodyAsText()
-            Log.e("DataApi", "Add metric error: ${response.status} - $errorBody")
+            Log.e("DataApi", "Add metric error: ${response.status}")
             writeError(response.status, errorBody)
         }
     } catch (e: Exception) {
-        Log.e("DataApi", "Error posting metric", e)
+        Log.e("DataApi", "Error posting metric")
         DataResult.Error(e.message ?: "Unknown error")
     }
 }
@@ -245,7 +239,6 @@ suspend fun fetchActivityTypes(
 ): DataResult<List<ActivityTypeDefinition>> {
     return try {
         val url = "$serverUrl/activity-types"
-        Log.d("DataApi", "Fetching activity types from: $url")
 
         val response = httpClient.get(url) {
             headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
@@ -259,7 +252,7 @@ suspend fun fetchActivityTypes(
             DataResult.Error("Server returned ${response.status}")
         }
     } catch (e: Exception) {
-        Log.e("DataApi", "Error fetching activity types", e)
+        Log.e("DataApi", "Error fetching activity types")
         DataResult.Error(e.message ?: "Unknown error")
     }
 }
@@ -299,7 +292,6 @@ suspend fun fetchActivityTypeCatalog(
 ): DataResult<List<CatalogActivityType>> {
     return try {
         val url = "$serverUrl/activity-type-catalog"
-        Log.d("DataApi", "Fetching activity type catalogue from: $url")
 
         val response = httpClient.get(url) {
             headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
@@ -313,7 +305,7 @@ suspend fun fetchActivityTypeCatalog(
             DataResult.Error("Server returned ${response.status}")
         }
     } catch (e: Exception) {
-        Log.e("DataApi", "Error fetching activity type catalogue", e)
+        Log.e("DataApi", "Error fetching activity type catalogue")
         DataResult.Error(e.message ?: "Unknown error")
     }
 }
@@ -340,7 +332,6 @@ suspend fun fetchCustomMetrics(
 ): DataResult<List<CustomMetricDefinition>> {
     return try {
         val url = "$serverUrl/metrics/custom"
-        Log.d("DataApi", "Fetching custom metrics from: $url")
 
         val response = httpClient.get(url) {
             headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
@@ -354,7 +345,7 @@ suspend fun fetchCustomMetrics(
             DataResult.Error("Server returned ${response.status}")
         }
     } catch (e: Exception) {
-        Log.e("DataApi", "Error fetching custom metrics", e)
+        Log.e("DataApi", "Error fetching custom metrics")
         DataResult.Error(e.message ?: "Unknown error")
     }
 }
@@ -396,7 +387,6 @@ suspend fun fetchMetricCatalog(
 ): DataResult<List<CatalogMetric>> {
     return try {
         val url = "$serverUrl/metric-catalog"
-        Log.d("DataApi", "Fetching metric catalogue from: $url")
 
         val response = httpClient.get(url) {
             headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
@@ -410,7 +400,7 @@ suspend fun fetchMetricCatalog(
             DataResult.Error("Server returned ${response.status}")
         }
     } catch (e: Exception) {
-        Log.e("DataApi", "Error fetching metric catalogue", e)
+        Log.e("DataApi", "Error fetching metric catalogue")
         DataResult.Error(e.message ?: "Unknown error")
     }
 }

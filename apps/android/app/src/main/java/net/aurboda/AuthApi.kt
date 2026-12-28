@@ -44,17 +44,15 @@ class AuthApi(private val httpClient: HttpClient) {
 
     suspend fun login(serverUrl: String, username: String, password: String): LoginResult {
         val loginUrl = "${serverUrl.trimEnd('/')}/api/login"
-        Log.d(TAG, "Attempting login to: $loginUrl for user: $username")
         return try {
             val response = httpClient.post(loginUrl) {
                 contentType(ContentType.Application.Json)
                 setBody(LoginBody(password = password, username = username))
             }
             val loginResponse = response.body<LoginResponse>()
-            Log.d(TAG, "Login successful for user: $username")
             LoginResult.Success(loginResponse.token)
         } catch (e: Exception) {
-            Log.e(TAG, "Login failed: ${e.message}", e)
+            Log.e(TAG, "Login failed")
             LoginResult.Error(e.message ?: "Login failed")
         }
     }
@@ -67,7 +65,7 @@ class AuthApi(private val httpClient: HttpClient) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.d(TAG, "Status check failed: ${e.message}")
+            Log.d(TAG, "Status check failed")
             false
         }
     }
@@ -80,7 +78,7 @@ class AuthApi(private val httpClient: HttpClient) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.d(TAG, "Sign-in providers unavailable: ${e.message}")
+            Log.d(TAG, "Sign-in providers unavailable")
             emptyList()
         }
     }
@@ -103,7 +101,7 @@ class AuthApi(private val httpClient: HttpClient) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Sign-in start failed: ${e.message}", e)
+            Log.e(TAG, "Sign-in start failed")
             OidcStartResult.Error(e.message ?: "The sign-in could not be started")
         }
     }
@@ -126,7 +124,7 @@ class AuthApi(private val httpClient: HttpClient) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Sign-in exchange failed: ${e.message}", e)
+            Log.e(TAG, "Sign-in exchange failed")
             OidcExchangeResult.Error(e.message ?: OIDC_NOT_STARTED_MESSAGE)
         }
     }
