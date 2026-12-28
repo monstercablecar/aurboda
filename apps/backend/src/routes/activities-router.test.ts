@@ -924,3 +924,26 @@ describe('GET /activities/:id/item-history', () => {
     expect((await supertest(app).get(`/activities/${ACTIVITY_ID}/item-history?field=sets`)).status).toBe(400)
   })
 })
+
+vi.mock('../services/zero-import.ts', () => ({ importZero: vi.fn() }))
+test('accepts one multipart Zero file and imports under the authenticated account', async () => {
+  const { importZero } = await import('../services/zero-import.ts')
+  vi.mocked(importZero).mockResolvedValueOnce({ imported: 1, duplicates: 0, ongoing: 0, unreadable: 0 })
+  const bytes = Buffer.from(
+    JSON.stringify([
+      {
+        id: 'abc',
+        isEnded: true,
+        goal: { hours: 16 },
+        start: '2024-02-01T08:00:00Z',
+        end: '2024-02-02T01:00:00Z',
+      },
+    ]),
+  )
+  const response = await supertest(buildApp())
+    .post('/activities/upload-zero')
+    .attach('zero_file', bytes, 'firestore.json')
+  expect(response.status).toBe(200)
+  expect(response.body.data.imported).toBe(1)
+  expect(vi.mocked(importZero).mock.calls[0]?.[0]).toBe('tester')
+})

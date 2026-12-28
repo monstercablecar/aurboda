@@ -36,6 +36,7 @@ import {
 import { buildActivityData, newTypeToCreate } from './activityData'
 import { catalogUnitOptions, chosenCatalogUnit, metricLabel, plainMetricUnit } from './metricUnit'
 import { chosenTimer, timerChoices } from './timerChoice'
+import { ZeroUpload } from './ZeroUpload'
 import './style.css'
 
 type Tab = 'activity' | 'metric' | 'questionnaire'
@@ -731,6 +732,7 @@ export const AddData = () => {
       {activeTab === 'activity' && (
         <>
           <FitUpload onCreated={handleCreated} />
+          <ZeroUpload />
           <div class="form-divider">or enter manually</div>
           <AddActivityForm onCreated={handleCreated} initialTime={initialTime} />
         </>

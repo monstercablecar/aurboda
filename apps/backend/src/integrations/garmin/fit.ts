@@ -1,10 +1,11 @@
 import type { FileIdMesg, LapMesg, Mesg, RecordMesg, SessionMesg } from '@garmin/fitsdk'
 
 import { Decoder, Stream } from '@garmin/fitsdk'
-import { unzipSync } from 'fflate'
 
 import type { Location, TimeSeriesPoint } from '../../db/types.ts'
 import type { TrackPoint } from '../../services/tracks.ts'
+
+import { readArchive } from '../../services/read-archive.ts'
 
 /** Inflated size above which a ZIP entry is not unpacked: Garmin's own recordings are a few MB at most. */
 export const MAX_FIT_ENTRY_BYTES = 100 * 1024 * 1024
@@ -64,16 +65,14 @@ export const parseActivityFit = (
   zipBytes: Uint8Array,
   maxEntryBytes: number = MAX_FIT_ENTRY_BYTES,
 ): FitActivity | null => {
-  let entries: Record<string, Uint8Array>
+  let entries: Map<string, Uint8Array>
   try {
-    entries = unzipSync(zipBytes, {
-      filter: (file) => /\.fit$/i.test(file.name) && file.originalSize <= maxEntryBytes,
-    })
+    entries = readArchive(zipBytes, /\.fit$/i, maxEntryBytes)
   } catch {
     return null
   }
 
-  const decoded = Object.entries(entries)
+  const decoded = [...entries]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([, bytes]) => decodeFit(bytes))
     .filter((fit): fit is FitActivity => fit !== null)

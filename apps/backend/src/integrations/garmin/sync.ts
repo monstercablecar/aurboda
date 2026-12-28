@@ -10,9 +10,9 @@ import {
   markActivityDetailSynced,
   upsertSyncState,
 } from '../../db/index.ts'
+import { readGarminFit } from '../../services/activity-file-reader.ts'
 import { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
 import { importActivityExerciseSets } from './exercise-sets.ts'
-import { parseActivityFit } from './fit.ts'
 import { storeGarminHrZones } from './hr-zones-store.ts'
 import { garminHrZoneThresholds } from './hr-zones.ts'
 import {
@@ -263,7 +263,7 @@ const syncJsonDetail = async ({ garmin, garminActivityId, options, user }: Detai
 /** The FIT file's point count, or null when Garmin has no usable file for the activity. */
 const syncFitDetail = async ({ garmin, garminActivityId, options, user }: DetailContext) => {
   const zip = await garmin.getActivityFile(user, garminActivityId)
-  const fit = zip ? parseActivityFit(zip) : null
+  const fit = zip ? await readGarminFit(zip) : null
   return fit ? processActivityFit(user, { fit, garminActivityId }, options) : null
 }
 

@@ -4,9 +4,9 @@ import { subDays } from 'date-fns'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import * as db from '../../db/index.ts'
+import { readGarminFit as parseActivityFit } from '../../services/activity-file-reader.ts'
 import { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
 import { importActivityExerciseSets } from './exercise-sets.ts'
-import { parseActivityFit } from './fit.ts'
 import { processActivityDetail, processActivityFit, processGarminData } from './process.ts'
 import { garminRoutedClient } from './source.ts'
 import {
@@ -51,8 +51,8 @@ vi.mock('./process', async (importOriginal) => {
 
 const FAKE_FIT = { fileIds: [], laps: [], records: [], sessions: [] }
 
-vi.mock('./fit', () => ({
-  parseActivityFit: vi.fn((bytes: Uint8Array) => (bytes.length > 0 ? FAKE_FIT : null)),
+vi.mock('../../services/activity-file-reader.ts', () => ({
+  readGarminFit: vi.fn((bytes: Uint8Array) => (bytes.length > 0 ? FAKE_FIT : null)),
 }))
 
 vi.mock('./exercise-sets', () => ({ importActivityExerciseSets: vi.fn().mockResolvedValue(2) }))

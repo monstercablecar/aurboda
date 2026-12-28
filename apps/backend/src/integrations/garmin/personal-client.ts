@@ -17,6 +17,7 @@ import {
 } from '../../db/index.ts'
 import { auditError } from '../../services/audit-log.ts'
 import { redactSecret } from './client.ts'
+import { MAX_FILE_BYTES } from './file-limit.ts'
 import { parseGarminGmt } from './sleep-stages.ts'
 import { GARMIN_PERSONAL_PROVIDER, refusedKeyRetryDue } from './source.ts'
 
@@ -25,7 +26,7 @@ const TOKEN_PATH = '/personalapitoken-service/personal-api/personal-api-key/toke
 const JWT_MIN_REMAINING_MS = 60 * 60 * 1000
 const SUMMARY_TTL_MS = 60_000
 /** An activity file over this is not read: a day-long recording is a few MB. */
-export const MAX_FILE_BYTES = 50 * 1024 * 1024
+export { MAX_FILE_BYTES } from './file-limit.ts'
 
 /** Garmin answered 401/403 to the key exchange: the key is revoked, expired or mistyped. */
 export class GarminKeyRefusedError extends Error {

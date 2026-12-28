@@ -62,8 +62,9 @@ import {
 } from '../db/index.ts'
 import { httpError } from '../http-error.ts'
 import { firstActivityFeatures } from '../services/activity-features.ts'
+import { readActivityFile } from '../services/activity-file-reader.ts'
 import { listRunningActivities, startActivity, stopActivity } from '../services/activity-timers.ts'
-import { parseFitBuffer } from '../services/fit-parser.ts'
+import { importSlot, processImport } from '../services/import-slot.ts'
 import {
   type AddActivityResult,
   addActivity,
@@ -91,6 +92,7 @@ import { activitySegmentEfforts } from '../services/segments.ts'
 import { getUserTimezone } from '../services/settings.ts'
 import { compareSleep } from '../services/sleep-comparison.ts'
 import { serializeActivityTrack } from '../services/tracks.ts'
+import { importZero } from '../services/zero-import.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { receiveUpload } from '../upload.ts'
 import { validateBody, validateQuery } from '../validation.ts'
@@ -390,74 +392,100 @@ export const createActivitiesRouter = (
   )
 
   const upload = multer({
-    limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0, parts: 1 },
+    limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0, parts: 2 },
     storage: multer.memoryStorage(),
   })
 
   router.post<
     Record<string, never>,
+    { success: boolean; error?: string; data?: Awaited<ReturnType<typeof importZero>> }
+  >(
+    '/activities/upload-zero',
+    authMiddleware,
+    importSlot,
+    receiveUpload(upload.single('zero_file')),
+    processImport(async (req, res) => {
+      if (!req.file) throw httpError(400, 'Choose a Zero export')
+      const parsed = await readActivityFile('zero', req.file.buffer).catch(() => {
+        throw httpError(400, 'Unable to read Zero export within import limits')
+      })
+      if (req.aborted || res.destroyed) return
+      const data = await importZero(req.user!, parsed, onActivityMutated)
+      res.json({ success: true, data })
+    }),
+  )
+
+  router.post<
+    Record<string, never>,
     { success: boolean; data?: AddActivityResponse['data'] | AddActivityResponse['data'][]; error?: string }
-  >('/activities/upload-fit', authMiddleware, receiveUpload(upload.single('fit_file')), async (req, res) => {
-    const user = req.user!
-    const file = req.file
+  >(
+    '/activities/upload-fit',
+    authMiddleware,
+    importSlot,
+    receiveUpload(upload.single('fit_file')),
+    processImport(async (req, res) => {
+      const user = req.user!
+      const file = req.file
 
-    if (!file) {
-      res.status(400).json({ error: 'No file uploaded', success: false })
-      return
-    }
-
-    let fitActivities
-    try {
-      fitActivities = await parseFitBuffer(file.buffer.buffer as ArrayBuffer)
-    } catch (error) {
-      throw httpError(400, error instanceof Error ? error.message : 'Failed to parse FIT file')
-    }
-
-    const results: AddActivityResponse['data'][] = []
-
-    for (const fitAct of fitActivities) {
-      const result = await addActivity(
-        user,
-        {
-          activity_type: fitAct.activity_type,
-          data: fitAct.data,
-          end_time: fitAct.end_time,
-          notes: fitAct.notes,
-          start_time: fitAct.start_time,
-          title: fitAct.title,
-        },
-        onActivityMutated,
-      )
-
-      if (!result.success) {
-        res.status(400).json({ error: result.error, success: false })
+      if (!file) {
+        res.status(400).json({ error: 'No file uploaded', success: false })
         return
       }
 
-      if (fitAct.timeSeries.length > 0 && result.id) {
-        const points: TimeSeriesPoint[] = fitAct.timeSeries.map((ts) => ({
-          metric: ts.metric,
-          source: 'aurboda' as const,
-          time: ts.time,
-          value: ts.value,
-        }))
-        await insertTimeSeries(user, points)
+      let fitActivities
+      try {
+        fitActivities = await readActivityFile('fit', file.buffer)
+      } catch {
+        throw httpError(400, 'Unable to read FIT file within import limits')
       }
 
-      results.push({
-        activity_type: fitAct.activity_type,
-        end_time: fitAct.end_time.toISOString(),
-        id: result.id!,
-        start_time: fitAct.start_time.toISOString(),
-        title: fitAct.title,
-      })
-    }
+      if (req.aborted || res.destroyed) return
+      const results: AddActivityResponse['data'][] = []
 
-    res.json({
-      data: results.length === 1 ? results[0] : results,
-      success: true,
-    })
-  })
+      for (const fitAct of fitActivities) {
+        const result = await addActivity(
+          user,
+          {
+            activity_type: fitAct.activity_type,
+            data: fitAct.data,
+            end_time: fitAct.end_time,
+            notes: fitAct.notes,
+            start_time: fitAct.start_time,
+            title: fitAct.title,
+          },
+          onActivityMutated,
+        )
+
+        if (!result.success) {
+          res.status(400).json({ error: result.error, success: false })
+          return
+        }
+
+        if (fitAct.timeSeries.length > 0 && result.id) {
+          const points: TimeSeriesPoint[] = fitAct.timeSeries.map((ts) => ({
+            metric: ts.metric,
+            source: 'aurboda' as const,
+            time: ts.time,
+            value: ts.value,
+          }))
+          await insertTimeSeries(user, points)
+        }
+
+        results.push({
+          activity_type: fitAct.activity_type,
+          end_time: fitAct.end_time.toISOString(),
+          id: result.id!,
+          start_time: fitAct.start_time.toISOString(),
+          title: fitAct.title,
+        })
+      }
+
+      res.json({
+        data: results.length === 1 ? results[0] : results,
+        success: true,
+      })
+    }),
+  )
 
   router.post<Record<string, never>, MergeActivitiesResponse, MergeActivitiesBody>(
     '/activities/merge',

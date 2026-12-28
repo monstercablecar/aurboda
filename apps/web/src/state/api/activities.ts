@@ -294,3 +294,14 @@ export const pickActivityPoints = async (
   const raw = await loadRaw()
   return raw.length > 0 || !track ? raw : track.points
 }
+
+export const uploadZeroExport = async (file: File) => {
+  const form = new FormData()
+  form.append('zero_file', file)
+  const { data } = await axios.post<{
+    success: boolean
+    data: { imported: number; duplicates: number; ongoing: number; unreadable: number }
+  }>(API_URL + '/activities/upload-zero', form, { headers: { Authorization: 'Bearer ' + auth.value.token } })
+  if (!data.success || !data.data) throw new Error('Import failed')
+  return data.data
+}

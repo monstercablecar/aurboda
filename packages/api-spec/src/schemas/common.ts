@@ -179,6 +179,7 @@ export const dataSourceSchema = z
     'mpris',
     'location-detection',
     'open_meteo',
+    'zero',
   ])
   .meta({
     description: 'Source of the data',

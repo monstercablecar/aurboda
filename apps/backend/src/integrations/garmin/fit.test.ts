@@ -206,6 +206,7 @@ describe('parseActivityFit', () => {
 
     expect(parseActivityFit(zip({ 'a.fit': fit }), fit.length - 1)).toBeNull()
     expect(parseActivityFit(zip({ 'a.fit': fit }), fit.length)).not.toBeNull()
+    expect(parseActivityFit(zip({ 'a.fit': fit, 'b.fit': fit }), fit.length)).toBeNull()
   })
 
   test('ignores developer fields, also one named like a profile field', () => {
