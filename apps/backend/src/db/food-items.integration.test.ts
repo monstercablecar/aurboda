@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import {
   deleteFoodItem,
+  insertRecipeFood,
   findOrCreateFoodItem,
   getFoodItemById,
   getFoodItemByName,
@@ -29,6 +30,17 @@ describe('Food Items Integration Tests', () => {
     await cleanTestDb()
   })
 
+  test('recipe conflicts leave manual foods intact, even on a case-insensitive match', async () => {
+    const user = getTestUser()
+    const original = await upsertFoodItem(user, { name: 'Bread', calories: 200, icon: '🍞' })
+    expect(await insertRecipeFood(user, { name: 'BREAD', calories: 12 })).toBeNull()
+    expect(await getFoodItemById(user, original.id)).toEqual(original)
+    const saved = await Promise.all([
+      insertRecipeFood(user, { name: 'My loaf' }),
+      insertRecipeFood(user, { name: 'My loaf' }),
+    ])
+    expect(saved.filter(Boolean)).toHaveLength(1)
+  })
   describe('upsertFoodItem', () => {
     test('creates a food item with macros', async () => {
       const user = getTestUser()

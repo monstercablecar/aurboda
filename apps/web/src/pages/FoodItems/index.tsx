@@ -5,6 +5,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { ScanBarcodeButton } from '../../components/BarcodeScanner'
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { MergeFoodItemDialog } from '../../components/MergeFoodItemDialog'
+import { PagePreview } from '../../components/PagePreview'
 import {
   addFoodItemApi,
   duplicateFoodItemApi,
@@ -26,13 +27,18 @@ const deleteFoodItemApi = async (id: string): Promise<void> => {
   if (!res.ok) throw new Error('Delete failed')
 }
 
+const disableCreate = (text: string, busy: boolean) => busy || /^https:\/\//i.test(text)
+const isFoodSearch = (text: string) => text.length > 0 && !/^https:\/\//i.test(text)
+const recipeCard = (text: string) =>
+  /^https:\/\//i.test(text) ? <PagePreview key={text} url={text} kind="recipe" /> : null
 export function FoodItems() {
   const isLoggedIn = auth.value.token
   const queryClient = useQueryClient()
   const { route } = useLocation()
   const [search, setSearch] = useState('')
   const trimmed = search.trim()
-  const hasQuery = trimmed.length > 0
+
+  const hasQuery = isFoodSearch(trimmed)
 
   // Debounce so a fast typist doesn't fire one request per keystroke.
   const [debouncedQuery, setDebouncedQuery] = useState(trimmed)
@@ -42,7 +48,7 @@ export function FoodItems() {
   }, [trimmed])
 
   const { data: items, isLoading } = useQuery({
-    enabled: !!isLoggedIn && debouncedQuery.length > 0,
+    enabled: !!isLoggedIn && isFoodSearch(debouncedQuery),
     queryFn: () => searchFoodItemsApi(debouncedQuery, 100),
     queryKey: ['foodItems', debouncedQuery],
     staleTime: 30_000,
@@ -101,7 +107,7 @@ export function FoodItems() {
       <div class="fi-search">
         <input
           type="text"
-          placeholder="Search food items..."
+          placeholder="Search food items or paste a recipe URL"
           value={search}
           onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
         />
@@ -110,7 +116,7 @@ export function FoodItems() {
           type="button"
           class="btn-primary fi-create"
           onClick={handleCreate}
-          disabled={createMutation.isPending}
+          disabled={disableCreate(trimmed, createMutation.isPending)}
           title={
             trimmed
               ? `Create "${trimmed}" as a new food item`
@@ -121,6 +127,7 @@ export function FoodItems() {
         </button>
       </div>
 
+      {recipeCard(trimmed)}
       <BarcodeLookup onFound={(id) => route(`/food-items/${id}`)} />
 
       {actionError && (

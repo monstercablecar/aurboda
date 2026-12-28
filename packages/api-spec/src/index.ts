@@ -20,3 +20,6 @@ export * from './day-overview.ts'
 
 export * from './activitywatch-export.ts'
 export * from './weather.ts'
+
+export * from './ingredient-amount.ts'
+export * from './search-fold.ts'

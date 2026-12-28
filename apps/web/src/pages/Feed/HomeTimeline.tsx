@@ -14,6 +14,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
+import { FeedPreview } from '../../components/PagePreview'
 import {
   fetchFollowedTags,
   fetchTimeline,
@@ -85,6 +86,7 @@ function TimelineCard({ entry }: { entry: TimelineEntry }) {
         <div class="feed-post-content" dangerouslySetInnerHTML={{ __html: entry.content }} />
       )}
 
+      {!entry.structured && !entry.images?.length && <FeedPreview content={entry.content} />}
       {/* Native structured data (Aurboda peers) → a real chart+map / inline
           article; otherwise fall back to the delivered image attachment(s), the
           way Mastodon shows them. `timelineImageVisible` keeps each image

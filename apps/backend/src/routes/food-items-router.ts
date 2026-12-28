@@ -1,9 +1,3 @@
-/**
- * Search + read merge per-user food_items with the central shared library.
- * Writes (POST/PATCH/DELETE) target the per-user table only — central rows
- * are managed via the admin import flow.
- */
-
 import {
   type AddFoodItemBody,
   addFoodItemBodySchema,
@@ -49,8 +43,14 @@ import {
 } from '@aurboda/api-spec'
 
 import type { CentralDb } from '../services/central-db.ts'
+/**
+ * Search + read merge per-user food_items with the central shared library.
+ * Writes (POST/PATCH/DELETE) target the per-user table only — central rows
+ * are managed via the admin import flow.
+ */
 import type { SharedFoodItemEntity } from '../services/central-food-items.ts'
 
+import { insertRecipeFood } from '../db/food-items.ts'
 import {
   clearIngredients as dbClearIngredients,
   deleteFoodItem,
@@ -95,6 +95,7 @@ import {
   lookupFoodByBarcode,
 } from '../services/imports/openfoodfacts.ts'
 import { resnapshotMealsForFoodItem } from '../services/meals.ts'
+import { previewPage } from '../services/page-preview.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
 
@@ -214,6 +215,19 @@ export const createFoodItemsRouter = (
   const service = createFoodItemsService(centralDb)
   const mergeService = createFoodItemsMergeService(centralDb)
 
+  router.post<
+    Record<string, never>,
+    { success: boolean; data?: Awaited<ReturnType<typeof previewPage>>; error?: string },
+    { url?: unknown; kind?: unknown }
+  >('/page-preview', authMiddleware, async (req, res) => {
+    const data = await previewPage(req.user!, req.body?.url, req.body?.kind, service).catch(() => null)
+    if (!data) {
+      res.status(422).json({ success: false, error: 'Cannot preview this page.' })
+      return
+    }
+    res.json({ success: true, data })
+  })
+
   router.get<Record<string, never>, FoodItemsResponse, unknown, FoodItemsQuery>(
     '/',
     authMiddleware,
@@ -255,7 +269,11 @@ export const createFoodItemsRouter = (
     authMiddleware,
     validateBody(addFoodItemBodySchema),
     async (req, res) => {
-      const item = await upsertFoodItem(req.user!, req.body)
+      const item =
+        req.body.source === 'recipe'
+          ? await insertRecipeFood(req.user!, req.body)
+          : await upsertFoodItem(req.user!, req.body)
+      if (!item) return res.status(409).json({ success: false, error: 'Choose another recipe name.' })
       res.json({ data: serializeFoodItem(item), success: true })
     },
   )

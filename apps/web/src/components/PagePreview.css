@@ -1,0 +1,26 @@
+.page-preview {
+  margin-block: 0.7rem;
+  overflow-wrap: anywhere;
+}
+.page-preview section {
+  padding: 1rem;
+  border: 1px solid currentColor;
+  border-radius: 0.7rem;
+  max-width: 40rem;
+}
+.page-preview h3 {
+  margin: 0.3rem 0;
+}
+.page-preview ul {
+  max-height: 14rem;
+  overflow: auto;
+}
+.page-preview summary {
+  cursor: pointer;
+}
+.feed-post-content a .invisible {
+  display: none;
+}
+.feed-post-content a .ellipsis::after {
+  content: '…';
+}

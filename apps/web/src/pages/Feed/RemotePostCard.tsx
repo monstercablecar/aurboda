@@ -1,5 +1,6 @@
 import type { PublicTagPost } from '@aurboda/api-spec'
 
+import { FeedPreview } from '../../components/PagePreview'
 import { tagLinks } from '../../components/public-tag-pages'
 import './FeedPostCard.css'
 import { PublicTagModerationMenu } from './PublicTagModerationMenu'
@@ -25,6 +26,7 @@ export function RemotePostCard({
       <TimelineEntryHead entry={entry} />
       {/* Sanitised server-side on ingest, as on the home timeline. */}
       <div class="feed-post-content" dangerouslySetInnerHTML={{ __html: entry.content }} />
+      {!entry.images?.length && <FeedPreview content={entry.content} />}
       {entry.images?.map((img) => (
         <img
           key={img.url}

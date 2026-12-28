@@ -160,6 +160,15 @@ export const getFoodItemsByIds = async (
  *   name as before.
  */
 export const upsertFoodItem = async (user: string, input: InsertFoodItemInput): Promise<FoodItemEntity> => {
+  const row = await writeFoodItem(user, input, false)
+  if (!row) throw new Error('Missing food item after upsert')
+  return row
+}
+
+export const insertRecipeFood = (user: string, input: InsertFoodItemInput) =>
+  writeFoodItem(user, { ...input, source: 'recipe', source_id: undefined }, true)
+
+const writeFoodItem = async (user: string, input: InsertFoodItemInput, insertOnly: boolean) => {
   const nameLower = input.name.toLowerCase().trim()
   const fields = ['name', 'name_lower', 'source', 'source_id', 'default_quantity', 'default_unit', 'icon']
   const values: unknown[] = [
@@ -190,11 +199,11 @@ export const upsertFoodItem = async (user: string, input: InsertFoodItemInput): 
     user,
     `INSERT INTO food_items (${fields.join(', ')})
      VALUES (${placeholders})
-     ON CONFLICT ${conflictTarget} DO UPDATE SET ${updateSet}, updated_at = NOW()
+     ON CONFLICT ${conflictTarget} ${insertOnly ? 'DO NOTHING' : 'DO UPDATE SET ' + updateSet + ', updated_at = NOW()'}
      RETURNING ${FOOD_ITEM_COLUMNS}`,
     values,
   )
-  return mapFoodItemRow(result.rows[0])
+  return result.rows.length ? mapFoodItemRow(result.rows[0]) : null
 }
 
 export const updateFoodItem = async (
