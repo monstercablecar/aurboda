@@ -109,6 +109,44 @@ export const ouraClient = (
     }
   }
 
+  // Keep token reads and rotation together, scoped to this provider and user.
+  const refreshing = new Map<string, Promise<string>>()
+  const readOrRefresh = async (user: string): Promise<string> => {
+    const token = await getOAuthToken(user, 'oura')
+    if (!token) throw new Error('User has no Oura OAuth token')
+
+    // Return token if not expired (with 100 second buffer)
+    if (token.expires_at && isFuture(addSeconds(token.expires_at, -100))) {
+      return token.access_token
+    }
+
+    const { clientId, clientSecret } = await getCredentials()
+    const tokenUrl = new URL('https://cloud.ouraring.com/oauth/token')
+    tokenUrl.searchParams.append('grant_type', 'refresh_token')
+    tokenUrl.searchParams.append('refresh_token', token.refresh_token!)
+    tokenUrl.searchParams.append('client_id', clientId)
+    tokenUrl.searchParams.append('client_secret', clientSecret)
+
+    const response = await axios.post(tokenUrl.toString())
+    const { access_token, refresh_token, expires_in } = response.data
+
+    await upsertOAuthToken(user, {
+      access_token,
+      expires_at: addSeconds(new Date(), expires_in),
+      provider: 'oura',
+      refresh_token,
+    })
+
+    return access_token
+  }
+  const getAccessToken = (user: string): Promise<string> => {
+    const active = refreshing.get(user)
+    if (active) return active
+    const pending = readOrRefresh(user).finally(() => refreshing.delete(user))
+    refreshing.set(user, pending)
+    return pending
+  }
+
   return {
     /**
      * Oura's redirect carries no Aurboda login, so it only hands the code and state to the
@@ -199,34 +237,7 @@ export const ouraClient = (
       await deleteOAuthToken(user, 'oura')
     },
 
-    async getAccessToken(user: string) {
-      const token = await getOAuthToken(user, 'oura')
-      if (!token) throw new Error('User has no Oura OAuth token')
-
-      // Return token if not expired (with 100 second buffer)
-      if (token.expires_at && isFuture(addSeconds(token.expires_at, -100))) {
-        return token.access_token
-      }
-
-      const { clientId, clientSecret } = await getCredentials()
-      const tokenUrl = new URL('https://cloud.ouraring.com/oauth/token')
-      tokenUrl.searchParams.append('grant_type', 'refresh_token')
-      tokenUrl.searchParams.append('refresh_token', token.refresh_token!)
-      tokenUrl.searchParams.append('client_id', clientId)
-      tokenUrl.searchParams.append('client_secret', clientSecret)
-
-      const response = await axios.post(tokenUrl.toString())
-      const { access_token, refresh_token, expires_in } = response.data
-
-      await upsertOAuthToken(user, {
-        access_token,
-        expires_at: addSeconds(new Date(), expires_in),
-        provider: 'oura',
-        refresh_token,
-      })
-
-      return access_token
-    },
+    getAccessToken,
 
     async getDailyCardiovascularAge(start: Date, end: Date, token: string) {
       return (await getGeneric('daily_cardiovascular_age', start, end, token)).filter(

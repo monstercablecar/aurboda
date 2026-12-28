@@ -212,3 +212,28 @@ describe('stravaClient OAuth state', () => {
     expect(audited).not.toContain('client-secret')
   })
 })
+
+test('shares concurrent token refreshes per account and releases failures', async () => {
+  const api = stravaClient(async () => ({ clientId: 'id', clientSecret: 'test' }), 'https://example.com/api')
+  vi.mocked(getOAuthToken).mockResolvedValue({
+    access_token: 'old',
+    refresh_token: 'old',
+    expires_at: new Date(0),
+    provider: 'strava',
+  })
+  const post = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({
+      data: { access_token: 'new', refresh_token: 'next', expires_at: 2000000000, expires_in: 3600 },
+    })
+  mockedAxios.post = post
+  await expect(Promise.all([api.getAccessToken('alice'), api.getAccessToken('alice')])).rejects.toThrow(
+    'offline',
+  )
+  expect(post).toHaveBeenCalledTimes(1)
+  await expect(
+    Promise.all([api.getAccessToken('alice'), api.getAccessToken('bob'), api.getAccessToken('alice')]),
+  ).resolves.toEqual(['new', 'new', 'new'])
+  expect(post).toHaveBeenCalledTimes(3)
+})

@@ -159,7 +159,7 @@ When enabled, Oura sends notifications to Aurboda whenever new data is available
 - **14 subscriptions** are created (7 data types x 2 event types: create, update)
 - Subscriptions expire after ~30 days
 - A renewal timer runs every 12 hours and renews subscriptions expiring within 24 hours
-- A verification token is auto-generated and stored server-side to validate incoming webhooks
+- A verification token checks subscription challenges. Event requests require a valid Oura signature over the timestamp and body, within 15 minutes of server time.
 
 ### Per-User Behavior
 

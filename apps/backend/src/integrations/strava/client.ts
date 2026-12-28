@@ -70,7 +70,9 @@ export const stravaClient = (
     }
   }
 
-  const getAccessToken = async (user: string): Promise<string> => {
+  // Keep token reads and rotation together, scoped to this provider and user.
+  const refreshing = new Map<string, Promise<string>>()
+  const readOrRefresh = async (user: string): Promise<string> => {
     const token = await getOAuthToken(user, 'strava')
     if (!token) throw new Error('User has no Strava OAuth token')
 
@@ -97,6 +99,13 @@ export const stravaClient = (
     })
 
     return access_token
+  }
+  const getAccessToken = (user: string): Promise<string> => {
+    const active = refreshing.get(user)
+    if (active) return active
+    const pending = readOrRefresh(user).finally(() => refreshing.delete(user))
+    refreshing.set(user, pending)
+    return pending
   }
 
   return {
