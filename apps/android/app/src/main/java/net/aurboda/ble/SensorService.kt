@@ -41,6 +41,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import net.aurboda.SyncAccount
+import net.aurboda.PendingEntry
+import net.aurboda.PendingPayload
+import net.aurboda.addPendingEntry
 import net.aurboda.CredentialsManager
 import net.aurboda.MainActivity
 import net.aurboda.R
@@ -74,6 +78,8 @@ data class DeviceState(
   val currentHeartRate: Int? = null,
   val currentCadence: Int? = null,
   val currentSpeed: Float? = null,
+  val beltEpoch: Long? = null,
+  val currentTreadmill: TreadmillReading? = null,
   val stepsSinceStart: Int = 0,
 )
 
@@ -231,7 +237,7 @@ class SensorService : Service() {
     when (intent?.action) {
       ACTION_CONNECT -> {
         val deviceAddress = intent.getStringExtra(EXTRA_DEVICE_ADDRESS)
-        if (deviceAddress != null) {
+        if (deviceAddress != null && intent.getLongExtra("ownerEpoch", -1L) == CredentialsManager.accountEpoch.value) {
           if (!_serviceState.value.isRunning) {
             startForegroundWithNotification()
           }
@@ -401,6 +407,24 @@ class SensorService : Service() {
     }
   }
 
+  // Each connection keeps its original account. Never transfer a session to a later login.
+  private val beltOwners = mutableMapOf<String, SyncAccount>()
+  private val belts = mutableMapOf<String, TreadmillSession>()
+
+  private fun applyBeltStep(address: String, step: AutoLogStep) {
+    val owner = beltOwners[address] ?: return
+    if (step.session == null) belts.remove(address) else belts[address] = step.session
+    val finished = step.finished ?: return
+    if (!owner.preferences(this, "treadmill").getBoolean("enabled", true)) return
+    val payload = autoLoggedTreadmillActivity(finished) ?: return
+    addPendingEntry(this, owner, PendingEntry(data = PendingPayload.Activity(payload), created_at = Instant.now().toString()))
+  }
+
+  private fun finishBelt(address: String) {
+    applyBeltStep(address, onTreadmillGone(belts.remove(address)))
+    beltOwners.remove(address)
+  }
+
   private fun connectToDevice(
     deviceAddress: String,
     autoConnect: Boolean = false,
@@ -414,11 +438,26 @@ class SensorService : Service() {
       return
     }
 
+    val epoch = CredentialsManager.accountEpoch.value
+    val saved = if (autoConnect) AutoReconnectPrefs.getSavedDevices(this).find { it.address == deviceAddress } ?: return else null
     Log.d(TAG, "Connecting to device: $deviceAddress (autoConnect=$autoConnect)")
     updateState { it.copy(connectingDevices = it.connectingDevices + deviceAddress) }
 
+    val connectionOwner = CredentialsManager.getCredentials(this)?.let { SyncAccount(it) }
     val manager = BleConnectionManager(this)
+    fun allowedBelt() = connectionManagers[deviceAddress] === manager &&
+      beltAuthorized(connectionOwner?.id, epoch, CredentialsManager.accountEpoch.value, autoConnect, saved)
+    fun detach() {
+      if (connectionManagers[deviceAddress] !== manager) return
+      cancelReconnect(deviceAddress)
+      handleDeviceDisconnected(deviceAddress, retry = false)
+    }
     val jobs = mutableListOf<Job>()
+    jobs += serviceScope.launch {
+      CredentialsManager.accountEpoch.collect { current ->
+        if (epoch != current && manager.connectedDeviceInfo.value?.type == SensorType.TREADMILL) detach()
+      }
+    }
 
     jobs +=
       serviceScope.launch {
@@ -448,11 +487,15 @@ class SensorService : Service() {
     jobs +=
       serviceScope.launch {
         manager.connectedDeviceInfo.collect { device ->
+          if (device?.type == SensorType.TREADMILL && !allowedBelt()) {
+            detach()
+            return@collect
+          }
           if (device != null) {
             updateState { state ->
               val deviceState =
                 state.connectedDevices[deviceAddress]?.copy(device = device)
-                  ?: DeviceState(device = device)
+                  ?: DeviceState(device = device, beltEpoch = epoch)
               state.copy(connectedDevices = state.connectedDevices + (deviceAddress to deviceState))
             }
             updateNotification()
@@ -482,6 +525,25 @@ class SensorService : Service() {
           updateNotification()
         }
       }
+
+    jobs += serviceScope.launch {
+      manager.currentTreadmill.collect { reading ->
+        if (allowedBelt()) updateDeviceState(deviceAddress) { it.copy(currentTreadmill = reading) }
+      }
+    }
+    jobs += serviceScope.launch {
+      val owner = connectionOwner ?: return@launch
+      manager.treadmillReadings.collect { reading ->
+        if (!allowedBelt()) return@collect
+        val speed = reading.speedKmh ?: return@collect
+        beltOwners[deviceAddress] = owner
+        if (owner.preferences(this@SensorService, "treadmill").getBoolean("enabled", true)) {
+          applyBeltStep(deviceAddress, onTreadmillSpeed(belts[deviceAddress], reading.timestamp.toEpochMilli(), speed))
+        } else {
+          belts.remove(deviceAddress)
+        }
+      }
+    }
 
     jobs +=
       serviceScope.launch {
@@ -528,7 +590,8 @@ class SensorService : Service() {
     }
   }
 
-  private fun handleDeviceDisconnected(deviceAddress: String) {
+  private fun handleDeviceDisconnected(deviceAddress: String, retry: Boolean = true) {
+    finishBelt(deviceAddress)
     Log.d(TAG, "Device disconnected: $deviceAddress")
 
     val wasHrDevice =
@@ -567,7 +630,7 @@ class SensorService : Service() {
     }
     updateNotification()
 
-    val shouldAutoReconnect = AutoReconnectPrefs.isAutoReconnectEnabled(this, deviceAddress)
+    val shouldAutoReconnect = retry && AutoReconnectPrefs.isAutoReconnectEnabled(this, deviceAddress)
     if (shouldAutoReconnect) {
       Log.d(TAG, "Auto-reconnect enabled for $deviceAddress, scheduling reconnect")
       scheduleReconnect(deviceAddress)
@@ -587,6 +650,7 @@ class SensorService : Service() {
   private fun scheduleReconnect(deviceAddress: String) {
     reconnectJobs[deviceAddress]?.cancel()
 
+    val retryEpoch = CredentialsManager.accountEpoch.value
     val attempt = (reconnectAttempts[deviceAddress] ?: 0) + 1
     reconnectAttempts[deviceAddress] = attempt
 
@@ -614,7 +678,7 @@ class SensorService : Service() {
     reconnectJobs[deviceAddress] =
       serviceScope.launch {
         delay(delayMs)
-        if (AutoReconnectPrefs.isAutoReconnectEnabled(this@SensorService, deviceAddress) &&
+        if (retryEpoch == CredentialsManager.accountEpoch.value && AutoReconnectPrefs.isAutoReconnectEnabled(this@SensorService, deviceAddress) &&
           isBleEnabled(this@SensorService)
         ) {
           reconnectJobs.remove(deviceAddress)
@@ -639,9 +703,15 @@ class SensorService : Service() {
     enabled: Boolean,
   ) {
     val deviceState = _serviceState.value.connectedDevices[deviceAddress]
-    if (enabled && deviceState != null) {
+    if (deviceState == null) return
+    val owner = if (deviceState.device.type == SensorType.TREADMILL) {
+      if (deviceState.beltEpoch != CredentialsManager.accountEpoch.value) return
+      CredentialsManager.getCredentials(this)?.let { SyncAccount(it).id } ?: return
+    } else null
+    if (enabled) {
       val saved =
         SavedDevice(
+          ownerId = owner,
           address = deviceAddress,
           name = deviceState.device.name,
           type = deviceState.device.type,
@@ -649,7 +719,7 @@ class SensorService : Service() {
       AutoReconnectPrefs.addDevice(this, saved)
       Log.d(TAG, "Auto-reconnect enabled for ${saved.name} ($deviceAddress)")
     } else {
-      AutoReconnectPrefs.removeDevice(this, deviceAddress)
+      AutoReconnectPrefs.removeDevice(this, deviceAddress, owner)
       cancelReconnect(deviceAddress)
       Log.d(TAG, "Auto-reconnect disabled for $deviceAddress")
     }
@@ -734,6 +804,7 @@ class SensorService : Service() {
       serviceScope.launch {
         while (true) {
           delay(SYNC_INTERVAL_MS)
+          belts.toMap().forEach { (address, session) -> applyBeltStep(address, onTreadmillTick(session, System.currentTimeMillis())) }
           syncPendingSamples()
         }
       }
@@ -1288,6 +1359,7 @@ class SensorService : Service() {
   }
 
   private fun cleanup() {
+    beltOwners.keys.toList().forEach { finishBelt(it) }
     syncJob?.cancel()
     phoneStepJob?.cancel()
 
@@ -1342,6 +1414,7 @@ class SensorService : Service() {
       val intent =
         Intent(context, SensorService::class.java).apply {
           action = ACTION_CONNECT
+          putExtra("ownerEpoch", CredentialsManager.accountEpoch.value)
           putExtra(EXTRA_DEVICE_ADDRESS, deviceAddress)
         }
       context.startForegroundService(intent)

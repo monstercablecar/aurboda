@@ -11,6 +11,7 @@ import java.time.Instant
 enum class SensorType {
   HEART_RATE,
   RUNNING_SPEED_CADENCE,
+  TREADMILL,
 }
 
 data class HeartRateSample(
@@ -26,6 +27,12 @@ data class CadenceSample(
   val strideLengthCm: Int? = null,
   val totalDistanceMeters: Float? = null,
   val isRunning: Boolean = false,
+)
+
+data class SpeedSample(
+  val timestamp: Instant,
+  val kmh: Float,
+  val climbMeters: Double,
 )
 
 data class DiscoveredDevice(
@@ -58,16 +65,32 @@ data class SavedDevice(
   val address: String,
   val name: String?,
   val type: SensorType,
-)
+  val ownerId: String? = null,
+) {
+  fun allowedFor(owner: String?): Boolean = type != SensorType.TREADMILL || (owner != null && ownerId == owner)
+}
+
+internal fun beltAuthorized(owner: String?, start: Long, current: Long, automatic: Boolean, saved: SavedDevice?): Boolean =
+  owner != null && start == current && (!automatic || (saved?.type == SensorType.TREADMILL && saved.allowedFor(owner)))
 
 private const val PREFS_NAME = "ble_auto_reconnect"
 private const val KEY_SAVED_DEVICES = "saved_devices"
 private const val AUTO_RECONNECT_TAG = "AutoReconnectPrefs"
 
+internal fun List<SavedDevice>.withoutPreference(address: String, owner: String?): List<SavedDevice> =
+  filterNot { it.address == address && (if (it.type == SensorType.TREADMILL) it.ownerId == owner else owner == null) }
+
 object AutoReconnectPrefs {
   private val json = Json { ignoreUnknownKeys = true }
 
   fun getSavedDevices(context: Context): List<SavedDevice> {
+    val all = allDevices(context)
+    if (all.none { it.type == SensorType.TREADMILL }) return all
+    val owner = net.aurboda.CredentialsManager.getCredentials(context)?.let { net.aurboda.SyncAccount(it).id }
+    return all.filter { it.allowedFor(owner) }
+  }
+
+  private fun allDevices(context: Context): List<SavedDevice> {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val raw = prefs.getString(KEY_SAVED_DEVICES, null) ?: return emptyList()
     return try {
@@ -82,9 +105,7 @@ object AutoReconnectPrefs {
     context: Context,
     device: SavedDevice,
   ) {
-    val current = getSavedDevices(context).toMutableList()
-    current.removeAll { it.address == device.address }
-    current.add(device)
+    val current = allDevices(context).withoutPreference(device.address, device.ownerId) + device
     save(context, current)
     Log.d(AUTO_RECONNECT_TAG, "Added auto-reconnect device: ${device.name} (${device.address})")
   }
@@ -92,9 +113,9 @@ object AutoReconnectPrefs {
   fun removeDevice(
     context: Context,
     address: String,
+    owner: String?,
   ) {
-    val current = getSavedDevices(context).toMutableList()
-    current.removeAll { it.address == address }
+    val current = allDevices(context).withoutPreference(address, owner)
     save(context, current)
     Log.d(AUTO_RECONNECT_TAG, "Removed auto-reconnect device: $address")
   }

@@ -291,6 +291,10 @@ export interface CentralDb
   getUsernameByWebAuthnUserHandle: (userHandle: string) => Promise<string | null>
 }
 
+export const DEVICE_LINKS_TABLE = `CREATE TABLE IF NOT EXISTS device_links(
+ provider TEXT NOT NULL, external_id TEXT NOT NULL, username VARCHAR(255) NOT NULL,
+ generation UUID NOT NULL DEFAULT gen_random_uuid(), PRIMARY KEY(provider,external_id), UNIQUE(provider,username))`
+
 const DEFAULT_CENTRAL_DB = 'aurboda'
 
 const getDbParams = () => ({
@@ -635,6 +639,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_OIDC_CODES_TABLE)
       await client.query(CREATE_AUTH_TABLES)
       await client.query(UPLOAD_KEYS_TABLE)
+      await client.query(DEVICE_LINKS_TABLE)
       for (const stmt of CREATE_OIDC_INDEXES) await client.query(stmt)
 
       await client.query(CREATE_SHARED_NUTRIENT_RECOMMENDATIONS_TABLE)

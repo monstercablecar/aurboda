@@ -113,6 +113,10 @@ export function DataSources() {
           data is usually enough.
         </p>
       </div>
+      <p>
+        <a href="/data-sources/withings">Withings measurements</a> ·{' '}
+        <a href="/data-sources/wahoo">Wahoo workouts</a>
+      </p>
 
       <SleepSources />
 

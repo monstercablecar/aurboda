@@ -52,6 +52,7 @@ export const CENTRAL_USER_DELETES: Record<string, CentralUserDelete> = {
   oauth_grants: deleteWhereUsername('oauth_grants'),
   auth_sessions: deleteWhereUsername('auth_sessions'),
   upload_keys: deleteWhereUsername('upload_keys'),
+  device_links: deleteWhereUsername('device_links'),
   oidc_codes: deleteOidcCodeRows,
   oidc_flows: deleteOidcFlowRows,
   oidc_links: deleteOidcLinkRows,

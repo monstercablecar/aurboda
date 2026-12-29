@@ -180,6 +180,8 @@ export const dataSourceSchema = z
     'location-detection',
     'open_meteo',
     'zero',
+    'wahoo',
+    'withings',
   ])
   .meta({
     description: 'Source of the data',

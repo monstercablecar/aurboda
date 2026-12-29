@@ -1,6 +1,7 @@
 package net.aurboda
 
 import net.aurboda.ble.CLIENT_CHARACTERISTIC_CONFIG_UUID
+import net.aurboda.ble.FITNESS_MACHINE_SERVICE_UUID
 import net.aurboda.ble.HEART_RATE_MEASUREMENT_UUID
 import net.aurboda.ble.HEART_RATE_SERVICE_UUID
 import net.aurboda.ble.HR_MONITOR_NAME_PATTERNS
@@ -8,6 +9,8 @@ import net.aurboda.ble.RSC_MEASUREMENT_UUID
 import net.aurboda.ble.RUNNING_SPEED_CADENCE_SERVICE_UUID
 import net.aurboda.ble.STEP_SENSOR_NAME_PATTERNS
 import net.aurboda.ble.SensorType
+import net.aurboda.ble.TREADMILL_DATA_UUID
+import net.aurboda.ble.detectSensorType
 import net.aurboda.ble.detectSensorTypeFromName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -47,6 +50,18 @@ class BleScannerTest {
     }
 
     @Test
+    fun `fitness machine service UUID matches Bluetooth SIG specification`() {
+        val expected = UUID.fromString("00001826-0000-1000-8000-00805f9b34fb")
+        assertEquals(expected, FITNESS_MACHINE_SERVICE_UUID)
+    }
+
+    @Test
+    fun `treadmill data characteristic UUID matches Bluetooth SIG specification`() {
+        val expected = UUID.fromString("00002acd-0000-1000-8000-00805f9b34fb")
+        assertEquals(expected, TREADMILL_DATA_UUID)
+    }
+
+    @Test
     fun `client characteristic config descriptor UUID matches Bluetooth SIG specification`() {
         // CCCD UUID is 0x2902
         val expected = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
@@ -63,6 +78,8 @@ class BleScannerTest {
             RUNNING_SPEED_CADENCE_SERVICE_UUID,
             HEART_RATE_MEASUREMENT_UUID,
             RSC_MEASUREMENT_UUID,
+            FITNESS_MACHINE_SERVICE_UUID,
+            TREADMILL_DATA_UUID,
             CLIENT_CHARACTERISTIC_CONFIG_UUID
         ).forEach { uuid ->
             val uuidString = uuid.toString()
@@ -88,6 +105,16 @@ class BleScannerTest {
     fun `detectSensorTypeFromName returns null for unknown device`() {
         val result = detectSensorTypeFromName("Random Bluetooth Device")
         assertNull(result)
+    }
+
+    @Test
+    fun `detectSensorTypeFromName detects a Star Trac treadmill`() {
+        assertEquals(SensorType.TREADMILL, detectSensorTypeFromName("STAR TRAC 10TRx"))
+    }
+
+    @Test
+    fun `detectSensorTypeFromName detects a device named as an FTMS server`() {
+        assertEquals(SensorType.TREADMILL, detectSensorTypeFromName("FTMS Treadmill"))
     }
 
     @Test
@@ -203,6 +230,42 @@ class BleScannerTest {
     @Test
     fun `detectSensorTypeFromName is case insensitive for lowercase`() {
         assertEquals(SensorType.RUNNING_SPEED_CADENCE, detectSensorTypeFromName("zwift runpod"))
+    }
+
+    private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
+
+    @Test
+    fun `detectSensorType takes an FTMS treadmill as a treadmill`() {
+        assertEquals(
+            SensorType.TREADMILL,
+            detectSensorType(listOf(FITNESS_MACHINE_SERVICE_UUID), bytes(0x01, 0x01, 0x00), "Some Console"),
+        )
+    }
+
+    @Test
+    fun `detectSensorType takes FTMS without service data as a treadmill, also beside heart rate`() {
+        assertEquals(
+            SensorType.TREADMILL,
+            detectSensorType(listOf(FITNESS_MACHINE_SERVICE_UUID, HEART_RATE_SERVICE_UUID), null, null),
+        )
+    }
+
+    @Test
+    fun `detectSensorType leaves out an FTMS indoor bike`() {
+        assertNull(detectSensorType(listOf(FITNESS_MACHINE_SERVICE_UUID), bytes(0x01, 0x20, 0x00), "FTMS Bike"))
+    }
+
+    @Test
+    fun `detectSensorType offers the heart rate service of an FTMS rower as a heart rate monitor`() {
+        assertEquals(
+            SensorType.HEART_RATE,
+            detectSensorType(listOf(FITNESS_MACHINE_SERVICE_UUID, HEART_RATE_SERVICE_UUID), bytes(0x01, 0x10, 0x00), "Rower"),
+        )
+    }
+
+    @Test
+    fun `detectSensorType falls back to the name without FTMS`() {
+        assertEquals(SensorType.HEART_RATE, detectSensorType(emptyList(), null, "Polar H10"))
     }
 
     @Test

@@ -8,6 +8,7 @@ import type { FeedDeliver } from './routes/feed-router.ts'
 
 import { auditOperation, summarizeAuditError } from './api/audit-body.ts'
 import { accountSignupDeps, isValidUsername, registerAuthRoutes } from './api/auth-routes.ts'
+import { registerDeviceRoutes } from './api/device-routes.ts'
 import { gateFederation } from './api/federation-gate.ts'
 import { createAdminMiddleware, createAuditLogMiddleware, createAuthMiddleware } from './api/middleware.ts'
 import { registerOAuthRoutes } from './api/oauth-routes.ts'
@@ -1344,6 +1345,14 @@ const main = async () => {
     (token, source) => centralDb.authTransaction((tx) => resolveUpload(tx, token, source)),
   )
   registerUploadKeys(httpd, authMiddleware, centralDb)
+  registerDeviceRoutes(
+    httpd,
+    authMiddleware,
+    apiBaseUrl,
+    activityNotifier,
+    async (user) =>
+      !isDeletedUser(user) && !(await isReadOnly(user)) && !(await centralDb.getPasswordResetId(user)),
+  )
   const adminMiddleware = createAdminMiddleware(centralDb, unauthorized, forbidden)
   httpd.use(createAccountPasswordRouter(authMiddleware, adminMiddleware, centralDb, rateLimits.failedLogins))
 

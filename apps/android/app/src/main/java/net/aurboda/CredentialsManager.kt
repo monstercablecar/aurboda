@@ -41,6 +41,7 @@ object CredentialsManager {
         if (previous != null && (previous.serverUrl.trimEnd('/') != serverUrl.trimEnd('/') || previous.username != username)) invalidateNativeUsage(context)
         synchronized(widgetLock) {
             if (previous?.apiUrl != "${serverUrl.trimEnd('/')}/api" || previous.username != username) {
+                accountEpoch.value++
                 net.aurboda.widget.resetHealthWidgets(context)
             }
             Log.d(TAG, "Saving credentials for user: $username, server: $serverUrl")
@@ -74,6 +75,7 @@ object CredentialsManager {
         invalidateNativeUsage(context)
         Log.d(TAG, "Clearing credentials")
         synchronized(widgetLock) {
+            accountEpoch.value++
             getEncryptedPrefs(context).edit().clear().apply()
             net.aurboda.widget.resetHealthWidgets(context)
             widgetSession.value++
@@ -81,6 +83,7 @@ object CredentialsManager {
     }
 
     private val widgetLock = Any()
+    internal val accountEpoch = kotlinx.coroutines.flow.MutableStateFlow(0L)
     internal val widgetSession = kotlinx.coroutines.flow.MutableStateFlow(0L)
 
     // Network calls run outside the lock. Check and publish together with respect to login/logout.

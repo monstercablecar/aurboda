@@ -134,9 +134,11 @@ export const getGarminOAuthConnectUrl = async (): Promise<string> => {
   return response.data.url
 }
 
-export type OAuthProvider = 'garmin' | 'gravl' | 'oura' | 'strava'
+export type OAuthProvider = 'garmin' | 'gravl' | 'oura' | 'strava' | 'withings' | 'wahoo'
 
 const OAUTH_COMPLETE_PATHS: Record<OAuthProvider, string> = {
+  withings: '/auth/withings/complete',
+  wahoo: '/auth/wahoo/complete',
   garmin: '/auth/garmin/oauth/complete',
   gravl: '/auth/gravl/complete',
   oura: '/auth/oura/complete',
